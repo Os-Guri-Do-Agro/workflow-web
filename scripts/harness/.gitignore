@@ -9,6 +9,7 @@ after*/
 states/
 schema.sql
 fake-storage-data/
+prints/
 
 # saídas do seed por banco (marketing-db.sh)
 seed-out.*.json

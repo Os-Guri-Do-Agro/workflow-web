@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import timeService, {
   type AbandonedEntry,
   type ResolveAction,
@@ -22,7 +22,7 @@ const resolving = ref(false)
 let installed = false
 
 export function useAbandonedEntry() {
-  const { afterEntryChange } = useTimeTracking()
+  const { afterEntryChange, running } = useTimeTracking()
 
   async function check(): Promise<void> {
     try {
@@ -43,10 +43,31 @@ export function useAbandonedEntry() {
       // Descartar ou fechar o timer largado mexe no foco do dia: a sequência
       // entra junto (ver `afterEntryChange`).
       await afterEntryChange()
+    } catch (error) {
+      // A entrada pode ter sido fechada em outro lugar (outra aba, o celular)
+      // com o diálogo aberto aqui: o servidor recusa ("já foi encerrada") e a
+      // pergunta perdeu o objeto. Confere de novo; se aquela pendência sumiu,
+      // não há erro a mostrar. Recusa de verdade (horário no futuro) continua
+      // subindo para a tela dizer.
+      await check()
+      if (pending.value?.entry.id === entry.entry.id) throw error
+      await afterEntryChange()
     } finally {
       resolving.value = false
     }
   }
+
+  // O timer parou ou trocou em outro lugar (outra aba, o celular, o socket):
+  // a pergunta era sobre aquela entrada aberta. Sem isto o diálogo ficava de
+  // pé com uma entrada já fechada, e toda opção dava "Não foi possível
+  // resolver esse cronômetro". Um watch por montagem (o diálogo é montado uma
+  // vez no AppShell), preso ao ciclo de vida de quem chamou.
+  watch(
+    () => running.value?.id ?? null,
+    (id) => {
+      if (pending.value && pending.value.entry.id !== id) void check()
+    },
+  )
 
   /** Fecha sem decidir: a pendência volta na próxima verificação, de propósito. */
   function dismiss(): void {
