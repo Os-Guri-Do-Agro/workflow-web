@@ -2,7 +2,9 @@
 /**
  * Teste por plataforma (spec teste-por-plataforma, D9 e D10): Web, iOS e
  * Android, marcados por quem testou SEM abrir a tarefa. A tarefa só entra em
- * Revisados com as três; sem web, a pessoa marca Web mesmo assim (D2).
+ * Revisados com as plataformas que as TAGS dela pedem (`required`, de
+ * `requiredPlatforms`): tag app pede iOS e Android, web pede Web, api não pede
+ * nada. Só as pedidas aparecem; sem nenhuma, quem monta não mostra o controle.
  *
  * - `card`: a faixa no rodapé do card de "Em teste". Três botões de largura
  *   igual; em card estreito os nomes somem e ficam o ícone e a marca.
@@ -31,6 +33,7 @@ import { relativeTime } from '@/utils/relative-time'
 import {
   TEST_PLATFORMS,
   missingPlatforms,
+  orderPlatforms,
   platformNames,
   type TestPlatformSpec,
 } from '@/features/tasks/test-platforms'
@@ -44,8 +47,13 @@ const props = withDefaults(
     companyId?: string | null
     readonly?: boolean
     variant?: 'card' | 'field'
+    /**
+     * O que a tarefa pede (`requiredPlatforms(task)`). `null` = as três (o
+     * comportamento de antes das tags).
+     */
+    required?: TestPlatform[] | null
   }>(),
-  { checks: null, companyId: null, readonly: false, variant: 'card' },
+  { checks: null, companyId: null, readonly: false, variant: 'card', required: null },
 )
 
 const emit = defineEmits<{
@@ -67,8 +75,18 @@ watch(
 
 const current = computed<TestCheckView[]>(() => local.value ?? props.checks ?? [])
 const byPlatform = computed(() => new Map(current.value.map((c) => [c.platform, c])))
-const missing = computed(() => missingPlatforms(current.value))
-const doneCount = computed(() => TEST_PLATFORMS.length - missing.value.length)
+/** As plataformas que aparecem: só as pedidas, na ordem da tela. */
+const shown = computed(() => {
+  const wanted = new Set(props.required ? orderPlatforms(props.required) : TEST_PLATFORMS.map((p) => p.value))
+  return TEST_PLATFORMS.filter((spec) => wanted.has(spec.value))
+})
+const missing = computed(() =>
+  missingPlatforms(
+    current.value,
+    shown.value.map((spec) => spec.value),
+  ),
+)
+const doneCount = computed(() => shown.value.length - missing.value.length)
 const saving = ref(false)
 
 const order = (p: TestPlatform) => TEST_PLATFORMS.findIndex((s) => s.value === p)
@@ -84,7 +102,7 @@ function describe(spec: TestPlatformSpec, check: TestCheckView | null): string {
 
 /** Uma linha por plataforma, já com o check (ou `null`) e o nome acessível. */
 const rows = computed(() =>
-  TEST_PLATFORMS.map((spec) => {
+  shown.value.map((spec) => {
     const check = byPlatform.value.get(spec.value) ?? null
     return {
       spec,
@@ -96,7 +114,7 @@ const rows = computed(() =>
   }),
 )
 
-const groupLabel = computed(() => `Testes por plataforma: ${doneCount.value} de ${TEST_PLATFORMS.length}`)
+const groupLabel = computed(() => `Testes por plataforma: ${doneCount.value} de ${shown.value.length}`)
 
 const hint = computed(() =>
   missing.value.length ? `Falta testar em ${platformNames(missing.value)}` : 'Pronto para Revisados',

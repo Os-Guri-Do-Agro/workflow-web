@@ -1,5 +1,5 @@
 import api from '../api'
-import type { ActivityTag } from '@/features/tasks/activity-types'
+import type { ActivityTag, TestPlatform } from '@/features/tasks/activity-types'
 
 /** Tag do catálogo com a contagem de uso, que ordena o autocomplete. */
 export interface TagWithUsage extends ActivityTag {
@@ -69,10 +69,14 @@ class TagService {
     )
   }
 
-  /** Renomear vale para todas as tarefas que usam a tag. 409 se o nome colidir. */
+  /**
+   * Renomear (409 se o nome colidir), recolorir ou mudar o teste por
+   * plataforma. Vale para todas as tarefas que usam a tag, inclusive as que já
+   * estão em "Em teste".
+   */
   update(
     id: string,
-    data: { name?: string; color?: string },
+    data: { name?: string; color?: string; testPlatforms?: TestPlatform[] },
     companyId?: string,
   ): Promise<TagWithUsage> {
     return this.handleRequest(

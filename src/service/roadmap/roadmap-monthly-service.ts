@@ -1,5 +1,5 @@
 import api from '../api'
-import type { ActivityStatus, TestCheckView } from '@/features/tasks/activity-types'
+import type { ActivityStatus, TestCheckView, TestPlatform } from '@/features/tasks/activity-types'
 
 /** `test` precisa da migration 20261105220000_roadmap_teste (sem ela, gravar responde 503). */
 export type RoadmapCategory = 'milestone' | 'meeting' | 'delivery' | 'recording' | 'test' | 'note' | 'risk'
@@ -47,8 +47,13 @@ export interface RoadmapDelivery {
   priorityNumber: number
   overdue: boolean
   responsibles: { id: string; name: string }[]
-  /** Web, iOS e Android testados. `null`/ausente = recurso indisponível. */
+  /** Plataformas testadas. `null`/ausente = recurso indisponível. */
   testChecks?: TestCheckView[] | null
+  /**
+   * O que as tags da tarefa pedem para testar (o roadmap não recebe as tags).
+   * `[]` = não pede teste; ausente = API anterior (as três).
+   */
+  requiredTestPlatforms?: TestPlatform[]
 }
 
 /** Tarefa em "Em teste" agora (com ou sem prazo): o painel "Em teste agora". */

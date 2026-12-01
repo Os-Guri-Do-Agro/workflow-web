@@ -95,7 +95,7 @@ import {
   type TestCheckView,
   type TestSignalView,
 } from '../activity-types'
-import { checksAfterMove, reviewBlockReason } from '../test-platforms'
+import { checksAfterMove, requiredByTags, requiredPlatforms, reviewBlockReason } from '../test-platforms'
 import TaskDescriptionEditor from './TaskDescriptionEditor.vue'
 import TaskAttachments from './TaskAttachments.vue'
 import TaskDocs from './TaskDocs.vue'
@@ -607,6 +607,19 @@ const showChecks = computed(() => {
   const status = activity.value?.status
   return isTesting.value || ((status === 'REVIEWED' || status === 'DONE') && checks.length > 0)
 })
+
+/**
+ * O que as tags pedem. Em Revisados e Concluído o registro mostra também o que
+ * foi marcado fora do pedido (a tag mudou depois do teste, por exemplo).
+ */
+const requiredChecks = computed(() => {
+  const required = requiredPlatforms(activity.value)
+  if (isTesting.value) return required
+  const marked = (activity.value?.testChecks ?? []).map((c) => c.platform)
+  return [...new Set([...required, ...marked])]
+})
+/** "app (iOS e Android) · web (Web)": de onde vem cada teste. */
+const checksSource = computed(() => requiredByTags(activity.value?.tags))
 
 /** Gravado pelo próprio controle: aqui só acerta o cache e o card do board. */
 function onChecksChanged(checks: TestCheckView[] | null): void {
@@ -1141,13 +1154,23 @@ onBeforeUnmount(() => {
                 <dt>Testes</dt>
                 <dd>
                   <TestPlatformChecks
+                    v-if="requiredChecks.length"
                     variant="field"
                     :task-id="taskId"
                     :checks="activity.testChecks ?? null"
+                    :required="requiredChecks"
                     :company-id="companyIdRef"
                     :readonly="!canEdit || !isTesting"
                     @changed="onChecksChanged"
                   />
+                  <p v-else class="checks-none">
+                    Nenhuma tag desta tarefa pede teste de plataforma: ela vai para Revisados sem
+                    checklist.
+                  </p>
+                  <p class="checks-source">
+                    <template v-if="checksSource">Pedido pelas tags: {{ checksSource }}. </template>
+                    <RouterLink to="/settings#tags" class="checks-link">Ajustar nas tags</RouterLink>
+                  </p>
                 </dd>
               </template>
 
@@ -1844,6 +1867,36 @@ onBeforeUnmount(() => {
 
 .props__text {
   color: var(--text-2);
+}
+
+/* Testes: sem tag que peça plataforma, uma frase no lugar do checklist; embaixo,
+   de onde vem cada teste e o atalho para ajustar a tag. */
+.checks-none,
+.checks-source {
+  width: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.checks-none {
+  padding-top: 7px;
+  color: var(--text-2);
+}
+
+.checks-source {
+  color: var(--text-3);
+}
+
+.checks-link {
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.checks-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .props__tags {

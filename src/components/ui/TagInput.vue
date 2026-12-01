@@ -19,6 +19,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Loader2, Plus, Tag as TagIcon } from 'lucide-vue-next'
 import TagChip from './TagChip.vue'
+import PlatformIcon from '@/components/tasks/PlatformIcon.vue'
+import { TEST_PLATFORMS, platformNames } from '@/features/tasks/test-platforms'
 import { useTags } from '@/composables/useTags'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
@@ -317,6 +319,20 @@ onBeforeUnmount(() =>
         @click="attach(tag)"
       >
         <TagChip :tag="tag" />
+        <!-- O teste que a tag pede antes de Revisados (Configurações > Tags). -->
+        <span
+          v-if="tag.testPlatforms?.length"
+          class="taginput__tests"
+          :title="`Pede teste em ${platformNames(tag.testPlatforms)}`"
+        >
+          <PlatformIcon
+            v-for="spec in TEST_PLATFORMS.filter((p) => tag.testPlatforms?.includes(p.value))"
+            :key="spec.value"
+            :path="spec.icon"
+            :size="12"
+          />
+          <span class="taginput__sr">Pede teste em {{ platformNames(tag.testPlatforms) }}</span>
+        </span>
         <span class="taginput__usage">
           {{ tag.usageCount === 1 ? '1 tarefa' : `${tag.usageCount} tarefas` }}
         </span>
@@ -456,6 +472,24 @@ onBeforeUnmount(() =>
 .taginput__usage {
   color: var(--text-4);
   font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Ícones do teste que a tag pede: Web, iOS, Android. */
+.taginput__tests {
+  display: inline-flex;
+  margin-left: auto;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-3);
+}
+
+.taginput__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 

@@ -53,6 +53,7 @@ import { tagColorVar, type TagLike } from '@/components/ui/tag-palette'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import TestSignalDot from '@/components/tasks/TestSignalDot.vue'
 import TestPlatformChecks from '@/components/tasks/TestPlatformChecks.vue'
+import { requiredPlatforms } from '@/features/tasks/test-platforms'
 import { splitTaskTitle } from '@/features/tasks/task-title'
 import { ACTIVITY_STATUSES, dueSignal, prioritySpec } from '@/features/tasks/task-meta'
 import type { ActivityStatus, TestCheckView, TestSignalView } from '@/features/tasks/activity-types'
@@ -164,9 +165,13 @@ const titleParts = computed(() => splitTaskTitle(title.value))
 const showSignal = computed(
   () => props.status === 'IN_TESTING' && !isVirtual.value && !props.pending,
 )
-// Checklist Web/iOS/Android: mesma regra, e só se a API já tem o recurso
-// (`testChecks` nulo = migration ainda não aplicada).
-const showChecks = computed(() => showSignal.value && Array.isArray(props.task.testChecks))
+// Checklist Web/iOS/Android: mesma regra, só se a API já tem o recurso
+// (`testChecks` nulo = migration ainda não aplicada) e só com o que as tags
+// pedem. Tarefa sem tag (ou só "api") não ganha faixa nenhuma.
+const required = computed(() => requiredPlatforms(props.task))
+const showChecks = computed(
+  () => showSignal.value && Array.isArray(props.task.testChecks) && required.value.length > 0,
+)
 
 const tags = computed(() => (props.task.tags ?? []).map((link) => link.tag))
 const shownTags = computed(() => tags.value.slice(0, MAX_TAGS))
@@ -517,6 +522,7 @@ function cancelFromKey() {
       v-if="showChecks"
       :task-id="task.id"
       :checks="task.testChecks ?? null"
+      :required="required"
       :company-id="companyId"
       :readonly="readonly"
       @changed="emit('checks', $event)"

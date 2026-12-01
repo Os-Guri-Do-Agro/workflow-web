@@ -14,7 +14,7 @@ import { computed, ref, watch } from 'vue'
 import { ChevronDown, ImagePlus, Plus, Target, X } from 'lucide-vue-next'
 import CommentsPanel from '@/components/collaboration/CommentsPanel.vue'
 import PlatformIcon from '@/components/tasks/PlatformIcon.vue'
-import { TEST_PLATFORMS } from '@/features/tasks/test-platforms'
+import { TEST_PLATFORMS, requiredPlatforms } from '@/features/tasks/test-platforms'
 import { statusSpec } from '@/features/tasks/task-meta'
 import { safeStorage } from '@/utils/safe-storage'
 import { todayDateOnly } from '@/utils/date'
@@ -246,8 +246,13 @@ const testing = computed(() => props.rm.inTesting.value)
 function checked(task: RoadmapInTesting, platform: string): boolean {
   return (task.testChecks ?? []).some((c) => c.platform === platform)
 }
+/** Só as plataformas que as tags da tarefa pedem (a API manda a conta pronta). */
+function platformsOf(task: RoadmapInTesting) {
+  const wanted = new Set(requiredPlatforms(task))
+  return TEST_PLATFORMS.filter((p) => wanted.has(p.value))
+}
 function checkedCount(task: RoadmapInTesting): number {
-  return TEST_PLATFORMS.filter((p) => checked(task, p.value)).length
+  return platformsOf(task).filter((p) => checked(task, p.value)).length
 }
 
 // ── Objetivo do mês ─────────────────────────────────────────────────────
@@ -484,13 +489,13 @@ const showComments = ref(false)
               </small>
             </button>
             <span
-              v-if="task.testChecks"
+              v-if="task.testChecks && platformsOf(task).length"
               class="rmv-platforms"
-              :aria-label="`${checkedCount(task)} de 3 plataformas testadas`"
+              :aria-label="`${checkedCount(task)} de ${platformsOf(task).length} plataformas testadas`"
               role="img"
             >
               <span
-                v-for="p in TEST_PLATFORMS"
+                v-for="p in platformsOf(task)"
                 :key="p.value"
                 class="rmv-platform"
                 :class="{ 'rmv-platform--on': checked(task, p.value) }"

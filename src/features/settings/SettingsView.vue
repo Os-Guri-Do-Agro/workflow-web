@@ -24,6 +24,7 @@ import {
   EyeOff,
   UserRound,
   Rocket,
+  Tag as TagIcon,
 } from 'lucide-vue-next'
 import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useIdleAlerts } from '@/composables/useIdleAlerts'
@@ -42,6 +43,7 @@ import IdleDiagnostics from '@/features/settings/components/IdleDiagnostics.vue'
 import WorkScheduleCard from '@/features/settings/components/WorkScheduleCard.vue'
 import ProfileAvatarCard from '@/features/settings/components/ProfileAvatarCard.vue'
 import DeployIntegrationsCard from '@/features/settings/components/DeployIntegrationsCard.vue'
+import TagTestSettingsCard from '@/features/settings/components/TagTestSettingsCard.vue'
 
 const { success: toastSuccess, error: toastError } = useToast()
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -448,6 +450,12 @@ const SECOES: Secao[] = [
     label: 'Notificações',
     icon: Bell,
     termos: 'discord webhook aviso canal atraso',
+  },
+  {
+    id: 'tags',
+    label: 'Tags',
+    icon: TagIcon,
+    termos: 'tag etiqueta teste plataforma web ios android app revisados checklist em teste',
   },
   {
     id: 'deploys',
@@ -1089,6 +1097,11 @@ watch(
 
       <!-- Repositórios — oculto enquanto a feature de Repos está em desenvolvimento -->
       <!-- <div class="settings-card"><RepositoriesSection /></div> -->
+
+      <!-- Tags: o que cada tag pede de teste antes de Revisados (empresa ativa). -->
+      <section v-show="mostra('tags')" id="tags" class="settings-card">
+        <TagTestSettingsCard />
+      </section>
 
       <!-- Deploys (Amplify / Railway): só ADMIN configura; o card explica para os outros. -->
       <section v-show="mostra('deploys')" id="deploys" class="settings-card">

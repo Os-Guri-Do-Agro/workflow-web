@@ -59,6 +59,12 @@ export interface ActivityTag {
   name: string
   slug: string
   color: string | null
+  /**
+   * O que a tarefa com esta tag precisa testar antes de Revisados. A tarefa
+   * pede a união das tags (`requiredPlatforms` em `test-platforms.ts`).
+   * Ausente = API anterior ao recurso (vale o antigo: as três).
+   */
+  testPlatforms?: TestPlatform[]
 }
 
 /** Como a tag chega dentro da atividade (a API devolve a linha da pivot). */

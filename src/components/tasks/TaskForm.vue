@@ -31,6 +31,7 @@ import TaskDescriptionEditor from '@/features/tasks/components/TaskDescriptionEd
 // de tarefa, e recorrência é um campo da tarefa — não uma feature vizinha.
 import RecurrenceRuleEditor from '@/features/tasks/recurring/components/RecurrenceRuleEditor.vue'
 import { ACTIVITY_PRIORITIES, ACTIVITY_STATUSES, priorityLevel } from '@/features/tasks/task-meta'
+import { platformNames, requiredPlatforms } from '@/features/tasks/test-platforms'
 import type { ActivityStatus } from '@/features/tasks/activity-types'
 import type { RecurrenceRule } from '@/features/tasks/recurring/recurrence-types'
 import { monthKeyOf, monthLabel } from '@/features/tasks/recurring/recurrence-engine'
@@ -56,6 +57,8 @@ interface TaskFormTag {
   name: string
   slug: string
   color: string | null
+  /** O que a tag pede de teste antes de Revisados (vem do catálogo). */
+  testPlatforms?: Array<'WEB' | 'IOS' | 'ANDROID'>
 }
 
 /** Subtarefa em rascunho, antes de a tarefa pai existir. */
@@ -385,6 +388,26 @@ const removeFile = (index: number) => {
     ...props.modelValue,
     attachments: props.modelValue.attachments.filter((_, i) => i !== index),
   })
+}
+
+/**
+ * O que a tarefa vai pedir de teste em "Em teste", pelas tags escolhidas: a
+ * pessoa vê na hora que "app" vai pedir iOS e Android, e que sem tag não há
+ * checklist.
+ */
+const testsHint = computed(() => {
+  const tags = props.modelValue.tags
+  if (!tags.length) return 'Sem tag, a tarefa vai para Revisados sem teste de plataforma.'
+  const required = requiredPlatforms({ tags })
+  if (!required.length) return 'Nenhuma destas tags pede teste de plataforma.'
+  const names = tags.filter((tag) => tag.testPlatforms?.length).map((tag) => tag.name)
+  const by = names.length ? `, ${names.length === 1 ? 'pela tag' : 'pelas tags'} ${listNames(names)}` : ''
+  return `Em teste, vai pedir teste em ${platformNames(required)}${by}.`
+})
+
+/** "a", "a e b", "a, b e c". */
+function listNames(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}` : (names[0] ?? '')
 }
 
 const onTagsChange = (tags: TaskFormTag[]) => {
@@ -733,6 +756,10 @@ const submit = () => {
           :company-id="companyId"
           @update:model-value="onTagsChange"
         />
+        <p class="field-hint">
+          {{ testsHint }}
+          <RouterLink to="/settings#tags" class="field-hint-link" @click="emit('close')">Ajustar tags</RouterLink>
+        </p>
       </div>
 
       <!-- Subtarefas: quebrar em passos na hora de criar, não depois -->
@@ -1405,6 +1432,18 @@ const submit = () => {
   margin: 0;
   font-size: 11.5px;
   color: var(--err);
+}
+
+.field-hint-link {
+  margin-left: 4px;
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.field-hint-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .file-list {

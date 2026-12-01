@@ -706,14 +706,20 @@ Specs: [board-revisados-sinal-e-dialog.md](../docs/specs/2026/q4/q4-1/board-revi
 - `components/tasks/TestPlatformChecks.vue`: o checklist.
   - variante `card`: a faixa no rodapé do card de Em teste;
   - variante `field`: a linha "Testes" do dialog.
-- `features/tasks/test-platforms.ts`: fonte única das três plataformas (ordem, nome e o ícone de `@mdi/js`) e da regra `reviewBlockReason`.
+- `features/tasks/test-platforms.ts`: fonte única das três plataformas (ordem, nome e o ícone de `@mdi/js`), do que a tarefa pede (`requiredPlatforms`) e da regra `reviewBlockReason`.
+- `features/settings/components/TagTestSettingsCard.vue`: Configurações > Tags, o que cada tag pede de teste.
 
 Os dois controles gravam sozinhos e avisam por evento (`signal`, `checks`); `TasksView`, `BoardView` e o dialog guardam o valor novo.
 
 Cinco regras que não são óbvias:
 
-1. **Revisados só com as três plataformas.**
-   - A API recusa com 409 no `move` e no `status`.
+1. **Revisados só com as plataformas que as TAGS pedem** (dez/2026).
+   - Cada tag tem `testPlatforms` (Web, iOS, Android), ajustável em Configurações > Tags (`#tags`). A tarefa pede a UNIÃO das tags dela (`requiredPlatforms`, a mesma conta da API em `src/tag/tag-test-platforms.ts`).
+   - Sem tag, ou só com tags que não pedem nada (api, urgente), não há checklist: o card fica sem faixa, o painel diz que não pede teste e Revisados é livre.
+   - Tag nova nasce com a sugestão pelo nome (app/mobile -> iOS e Android; web, site, portal, admin, cms, painel, back-office, landing -> Web; ios; android; o resto, nada). A migration `20261201120000_tag_test_platforms` aplicou a mesma regra nas tags que existiam.
+   - O painel mostra de onde vem cada teste ("Pedido pelas tags: app (iOS e Android)") com o atalho "Ajustar nas tags"; o formulário de criação diz o que a tarefa vai pedir; a sugestão de tag mostra os ícones.
+   - Tag sem o campo (API anterior ao recurso): vale o antigo, as três.
+   - A API recusa com 409 no `move` e no `status`, com a frase das que FALTAM entre as pedidas.
    - O front recusa ANTES, sem request, quando o card sai de Em teste com o checklist carregado. Isso vale no board do mês, no agrupado por pessoa, no "Mover para", no `/board`, no dialog e na massa da Lista.
    - Vindo de outra coluna, quem decide é a API.
    - A recusa no `handleMove` é síncrona: o `onEnd` do `KanbanBoard`/`TaskLanes` ressincroniza pela prop e o card volta sozinho.
