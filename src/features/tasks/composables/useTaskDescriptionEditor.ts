@@ -4,6 +4,7 @@ import Placeholder from '@tiptap/extension-placeholder'
 import TaskList from '@tiptap/extension-task-list'
 import TaskItem from '@tiptap/extension-task-item'
 import CharacterCount from '@tiptap/extension-character-count'
+import { filesFromPaste } from '@/utils/clipboard-files'
 
 interface TaskDescriptionEditorOptions {
   placeholder?: string
@@ -75,6 +76,19 @@ export function useTaskDescriptionEditor(options: TaskDescriptionEditorOptions =
       TaskItem.configure({ nested: true }),
       CharacterCount,
     ],
+    editorProps: {
+      /**
+       * Print colado (só imagem, sem texto junto): a descrição não aceita
+       * imagem, então o editor não cola nada e deixa o evento seguir. Quem
+       * transforma o print em anexo é o `usePasteFiles` da tela (o campo é
+       * marcado com `data-paste-files="attach"`). Com texto junto (células do
+       * Excel, que vêm com uma imagem delas), cola o texto como sempre.
+       */
+      handlePaste: (_view, event) => {
+        if (!filesFromPaste(event).length) return false
+        return !(event.clipboardData?.getData('text/plain') ?? '').trim()
+      },
+    },
     onUpdate: ({ editor: instance }) => options.onUpdate?.(instance.getHTML()),
     onBlur: () => options.onBlur?.(),
   })

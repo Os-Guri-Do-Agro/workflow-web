@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   X,
   Plus,
@@ -35,6 +35,9 @@ import type { ActivityStatus } from '@/features/tasks/activity-types'
 import type { RecurrenceRule } from '@/features/tasks/recurring/recurrence-types'
 import { monthKeyOf, monthLabel } from '@/features/tasks/recurring/recurrence-engine'
 import { isMarkdownFilename } from '@/utils/file-kind'
+import { attachableFromPaste, isTouchOnly, pasteShortcutLabel } from '@/utils/clipboard-files'
+import PasteImageButton from '@/components/ui/PasteImageButton.vue'
+import { useToast } from '@/composables/useToast'
 
 // Shapes locais (regra de boundary: componente compartilhado não importa tipos
 // de features/*). O membro chega em dois formatos conforme o caller: plano
@@ -185,13 +188,21 @@ const plainAttachments = computed(() =>
 const docTitleFrom = (filename: string) =>
   filename.replace(/\.(md|markdown)$/i, '').replace(/[-_]+/g, ' ')
 
-/** Aceita vários arquivos; `.md` vai para a lista de destino, o resto é anexo. */
+/** Seletor de arquivos: o mesmo caminho do Ctrl+V e do "Colar print". */
 const onFileChange = async (e: Event) => {
-  attachmentError.value = ''
   const input = e.target as HTMLInputElement
   const picked = Array.from(input.files ?? [])
   input.value = ''
-  if (!picked.length) return
+  await addFiles(picked)
+}
+
+/**
+ * Aceita vários arquivos; `.md` vai para a lista de destino, o resto é anexo.
+ * Devolve quantos entraram (os acima de 25 MB ficam de fora, com aviso).
+ */
+const addFiles = async (picked: File[]): Promise<number> => {
+  attachmentError.value = ''
+  if (!picked.length) return 0
 
   const tooBig = picked.filter((f) => f.size > MAX_BYTES)
   if (tooBig.length) {
@@ -232,7 +243,88 @@ const onFileChange = async (e: Event) => {
   }
 
   emit('update:modelValue', next)
+  return ok.length
 }
+
+// ─── Colar print ─────────────────────────────────────────────────────────────
+
+const rootEl = ref<HTMLElement | null>(null)
+const pasteShortcut = pasteShortcutLabel()
+const touchOnly = isTouchOnly()
+const { success: showSuccess } = useToast()
+
+/**
+ * Print colado com o formulário aberto vira anexo, esteja o cursor onde
+ * estiver (título, descrição, nenhum campo). Texto junto (células do Excel)
+ * continua colando o texto num campo de texto: a regra é de
+ * `attachableFromPaste`.
+ *
+ * Fica na fase de CAPTURA do documento e para o evento: com o painel de uma
+ * tarefa aberto atrás do diálogo, o `usePasteFiles` dele levaria o mesmo print
+ * para aquela tarefa. Aqui o print é só da tarefa que está nascendo.
+ */
+function onDocumentPaste(event: ClipboardEvent) {
+  if (props.loading) return
+  // Outro diálogo por cima deste (ex.: uma confirmação): a colagem não é daqui.
+  const modals = document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')
+  const top = modals.length ? modals[modals.length - 1]! : null
+  if (top && rootEl.value && !top.contains(rootEl.value)) return
+  const files = attachableFromPaste(event)
+  if (!files.length) return
+  event.preventDefault()
+  event.stopPropagation()
+  void addPasted(files)
+}
+
+/** Colado não aparece onde está o cursor (a lista fica lá embaixo): avisa. */
+async function addPasted(files: File[]) {
+  const added = await addFiles(files)
+  if (!added) return
+  showSuccess(added === 1 ? `"${files[0]!.name}" anexado` : `${added} arquivos anexados`)
+}
+
+function onPasteFail(message: string) {
+  attachmentError.value = message
+}
+
+onMounted(() => document.addEventListener('paste', onDocumentPaste, true))
+onBeforeUnmount(() => document.removeEventListener('paste', onDocumentPaste, true))
+
+// ─── Miniaturas ──────────────────────────────────────────────────────────────
+
+/**
+ * Prévia das imagens escolhidas ou coladas: com três prints com nome
+ * "Captura ...", só a miniatura diz qual é qual. O endereço é criado uma vez
+ * por arquivo e liberado quando ele sai da lista (ou o formulário fecha).
+ */
+const previews = new Map<File, string>()
+
+function previewOf(file: File): string | null {
+  if (!file.type.startsWith('image/')) return null
+  let url = previews.get(file)
+  if (!url) {
+    url = URL.createObjectURL(file)
+    previews.set(file, url)
+  }
+  return url
+}
+
+watch(
+  () => props.modelValue.attachments,
+  (list) => {
+    for (const [file, url] of previews) {
+      if (!list.includes(file)) {
+        URL.revokeObjectURL(url)
+        previews.delete(file)
+      }
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  for (const url of previews.values()) URL.revokeObjectURL(url)
+  previews.clear()
+})
 
 /** Troca o destino de um `.md` já escolhido. Documento é exclusivo: só um. */
 const setMarkdownDest = async (pick: MarkdownPick, dest: 'doc' | 'file') => {
@@ -461,7 +553,7 @@ const submit = () => {
 </script>
 
 <template>
-  <div class="form-card">
+  <div ref="rootEl" class="form-card">
     <!-- Head -->
     <header class="head">
       <div class="head-main">
@@ -775,6 +867,7 @@ const submit = () => {
             <Paperclip :size="13" />
             <span>Selecionar arquivos...</span>
           </button>
+          <PasteImageButton class="paste-btn" @files="addPasted" @fail="onPasteFail" />
           <input
             ref="fileInputRef"
             type="file"
@@ -825,6 +918,12 @@ const submit = () => {
             v-for="entry in plainAttachments"
             :key="`${entry.file.name}-${entry.index}`"
           >
+            <img
+              v-if="previewOf(entry.file)"
+              :src="previewOf(entry.file)!"
+              alt=""
+              class="file-thumb"
+            />
             <span class="file-name">{{ entry.file.name }}</span>
             <span class="file-size">{{ formatSize(entry.file.size) }}</span>
             <button
@@ -843,7 +942,13 @@ const submit = () => {
           Até 25 MB por arquivo. Documento fica legível dentro da tarefa; anexo
           fica como arquivo para baixar.
         </p>
-        <p v-else class="field-hint">Até 25 MB por arquivo.</p>
+        <p v-else-if="touchOnly" class="field-hint">
+          Copiou um print? Toque em "Colar print" e ele entra como anexo. Até 25 MB por arquivo.
+        </p>
+        <p v-else class="field-hint">
+          Tirou um print? Aperte {{ pasteShortcut }} aqui, até com o cursor na descrição, e ele
+          entra como anexo. Até 25 MB por arquivo.
+        </p>
       </div>
     </div>
 
@@ -1279,6 +1384,21 @@ const submit = () => {
 
 .file-input {
   display: none;
+}
+
+.paste-btn {
+  flex-shrink: 0;
+  min-height: 36px;
+}
+
+.file-thumb {
+  flex: none;
+  width: 32px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .field-err {

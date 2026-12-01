@@ -35,6 +35,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import activityService from '@/service/activities/activity-service'
 import { getApiErrorMessage } from '@/service/api'
 import { usePasteFiles } from '@/composables/usePasteFiles'
+import PasteImageButton from '@/components/ui/PasteImageButton.vue'
+import { isTouchOnly, pasteShortcutLabel } from '@/utils/clipboard-files'
 import { useToast } from '@/composables/useToast'
 import {
   formatBytes,
@@ -86,11 +88,15 @@ interface Uploading {
 }
 
 const uploading = ref<Uploading[]>([])
+const rootEl = ref<HTMLElement | null>(null)
+const shortcut = pasteShortcutLabel()
+const touchOnly = isTouchOnly()
 const dragging = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 let uploadSeq = 0
 
-async function uploadOne(file: File): Promise<void> {
+/** `true` quando o arquivo subiu; a falha já foi avisada aqui dentro. */
+async function uploadOne(file: File): Promise<boolean> {
   const entry: Uploading = {
     id: `up-${uploadSeq++}`,
     name: file.name,
@@ -111,10 +117,12 @@ async function uploadOne(file: File): Promise<void> {
         if (found) found.percent = percent
       },
     })
+    return true
   } catch (err) {
     // O servidor recusa por tamanho ou extensão bloqueada. A mensagem dele já é
     // em pt-BR e diz o que fazer, então repassamos em vez de inventar.
     showError(getApiErrorMessage(err, `Não foi possível enviar "${file.name}"`))
+    return false
   } finally {
     // Sai da lista de qualquer jeito: item de upload que fracassou e fica
     // pendurado na tela é pior que não aparecer.
@@ -125,13 +133,30 @@ async function uploadOne(file: File): Promise<void> {
 /**
  * Colar print direto na tarefa. É o caso mais comum de anexo aqui (evidência
  * de bug, tela do cliente) e era o mais caro: sem isto, a captura precisa
- * virar arquivo no Paint antes de existir.
+ * virar arquivo no Paint antes de existir. Vale também com o cursor na
+ * descrição (o campo entrega o print para cá). Com o `root`, um modal aberto
+ * por cima (a subtarefa) leva o print só para ele, não para a tarefa de trás.
  */
-usePasteFiles((files) => void handleFiles(files), {
+usePasteFiles((files) => void handleFiles(files, { pasted: true }), {
   enabled: computed(() => props.canEdit),
+  root: () => rootEl.value,
 })
 
-async function handleFiles(files: FileList | File[] | null): Promise<void> {
+/**
+ * Colado não tem o retorno visual de escolher um arquivo (a pessoa pode estar
+ * com o cursor na descrição, longe desta seção): avisa o que entrou.
+ */
+function announcePasted(sent: File[]): void {
+  if (!sent.length) return
+  showSuccess(
+    sent.length === 1 ? `"${sent[0]!.name}" anexado à tarefa` : `${sent.length} arquivos anexados à tarefa`,
+  )
+}
+
+async function handleFiles(
+  files: FileList | File[] | null,
+  options: { pasted?: boolean } = {},
+): Promise<void> {
   if (!files?.length || !props.canEdit) return
 
   const picked = Array.from(files)
@@ -142,8 +167,9 @@ async function handleFiles(files: FileList | File[] | null): Promise<void> {
   // lote inteiro por causa de um markdown seria pior: o resto já pode subir.
   if (rest.length) {
     // Paralelo: cada arquivo tem a sua barra e o seu erro.
-    await Promise.all(rest.map((file) => uploadOne(file)))
+    const results = await Promise.all(rest.map((file) => uploadOne(file)))
     emit('changed')
+    if (options.pasted) announcePasted(rest.filter((_, i) => results[i]))
   }
 
   if (markdown.length) pendingMarkdown.value = markdown
@@ -261,7 +287,7 @@ function openViewer(index: number): void {
 </script>
 
 <template>
-  <section class="files">
+  <section ref="rootEl" class="files">
     <header class="files__head">
       <h3 class="files__title">
         <FolderOpen :size="12" />
@@ -319,6 +345,11 @@ function openViewer(index: number): void {
       <span class="files__hint">
         Até 25 MB por arquivo. Um .md pergunta se vira documento ou anexo.
       </span>
+      <!-- Acima do input que cobre a área: clicar aqui não abre o seletor. -->
+      <div class="files__paste">
+        <PasteImageButton @files="handleFiles($event, { pasted: true })" @fail="showError" />
+        <span v-if="!touchOnly" class="files__paste-hint">ou {{ shortcut }} em qualquer lugar da tarefa</span>
+      </div>
     </div>
 
     <ul v-if="uploading.length" class="files__uploading">
@@ -629,6 +660,22 @@ function openViewer(index: number): void {
 .files__hint {
   font-size: 11px;
   color: var(--text-4);
+}
+
+.files__paste {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+
+.files__paste-hint {
+  color: var(--text-3);
+  font-size: 11.5px;
 }
 
 /* O input cobre a área toda: clique e foco por teclado caem nele, sem

@@ -981,6 +981,14 @@ No servidor, `POST /activity/:id/attachment` **continua recusando `.md` com 400*
 
 Anexo `.md` é legível: o `FileViewer` baixa o texto e renderiza por `renderMarkdown`. Sem isso, escolher "anexo" devolveria um link opaco.
 
+**Print colado vira anexo** (`utils/clipboard-files.ts`, `composables/usePasteFiles.ts`, botão `components/ui/PasteImageButton.vue`):
+
+- **Onde:** na criação (`TaskForm`, Ctrl+V em qualquer ponto do formulário e o botão "Colar print" ao lado do seletor, com miniatura) e na tarefa existente (`TaskAttachments`, Ctrl+V em qualquer lugar da tarefa e o mesmo botão na área de anexos). O print chega como "Captura <data hora>.png".
+- **Na descrição também:** a descrição não aceita imagem (a allowlist do servidor barra `<img>`), então o editor (`useTaskDescriptionEditor`, `handlePaste`) não cola nada e o campo, marcado com `data-paste-files="attach"`, entrega o print para o `usePasteFiles` virar anexo.
+- **Texto ganha de imagem num campo de texto:** células do Excel e trechos do Word vêm com texto E uma imagem deles; com o foco num campo de texto e texto junto, cola o texto (`attachableFromPaste`). Print de tela vem só com a imagem e anexa de qualquer lugar.
+- **Um destino só:** com `root`, o `usePasteFiles` só recebe dentro do diálogo modal da frente (antes, com o modal da subtarefa aberto, o print subia na subtarefa E na tarefa de trás). O `TaskForm` trata o paste na fase de captura e para o evento, para a tarefa aberta atrás do diálogo de criação não levar o mesmo print.
+- Prova: `scripts/harness/paste-print-e2e.mjs` (API real do harness + fake-storage).
+
 ### Sub-components de Variables (F3)
 
 Em [`features/companies/components/`](./features/companies/components/):

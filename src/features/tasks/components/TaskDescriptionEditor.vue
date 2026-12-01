@@ -245,10 +245,12 @@ defineExpose({ flush, reset, dirty })
 </script>
 
 <template>
+  <!-- data-paste-files: print colado aqui vira anexo da tarefa (usePasteFiles). -->
   <div
     class="task-desc"
     :class="[`task-desc--${variant}`, { 'task-desc--disabled': disabled }]"
     :style="{ '--task-desc-min-h': minHeight }"
+    data-paste-files="attach"
   >
     <!-- Sempre montado: o menu do TipTap move o próprio elemento para fora do
          componente, e desmontá-lo quando o campo vira leitura quebrava o patch
