@@ -13,11 +13,7 @@
       "destination": "https://srhub.up.railway.app/public/booking/og/:slug/:eventSlug"
     },
     {
-      "source": "/assets/(.*)",
-      "destination": "/assets/$1"
-    },
-    {
-      "source": "/(.*)",
+      "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }
   ],

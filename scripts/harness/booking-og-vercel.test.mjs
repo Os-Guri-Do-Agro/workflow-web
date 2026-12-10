@@ -54,12 +54,29 @@ function sourceRegex(source) {
 
 const rewrites = vercel.rewrites
 const botRules = rewrites.filter((r) => r.has)
-const catchAllIndex = rewrites.findIndex((r) => r.source === '/(.*)')
+const catchAllIndex = rewrites.findIndex((r) => r.destination === '/index.html')
 
 test('as regras de robô vêm antes do catch-all do SPA', () => {
   assert.equal(botRules.length, 2)
   assert.equal(catchAllIndex, rewrites.length - 1)
   for (const rule of botRules) assert.ok(rewrites.indexOf(rule) < catchAllIndex)
+})
+
+// A Vercel encadeia rewrites: um "/assets/(.*)" para ele mesmo NÃO para a
+// cadeia, e o asset que sumiu num deploy caía no index.html (guardado um ano
+// pelo cabeçalho immutable). Em produção, 10/12/2026: 200 text/html. O catch-all
+// precisa excluir /assets/ e nenhum outro rewrite pode tocar em /assets/.
+test('asset que não existe dá 404: o catch-all do SPA não pega /assets/', () => {
+  const spa = new RegExp(`^${rewrites[catchAllIndex].source}$`)
+  for (const path of ['/', '/board', '/agendar/emilio', '/financeiro/configuracoes', '/assetsx', '/x/assets/y.js']) {
+    assert.ok(spa.test(path), `o SPA devia pegar ${path}`)
+  }
+  for (const path of ['/assets/index-Abc123.js', '/assets/sumiu.css', '/assets/']) {
+    assert.ok(!spa.test(path), `o SPA não pode pegar ${path}`)
+  }
+  for (const rule of rewrites) {
+    assert.ok(!rule.source.startsWith('/assets'), `rewrite em /assets: ${rule.source}`)
+  }
 })
 
 test('só em /agendar/:slug e /agendar/:slug/:eventSlug, para a rota og da API', () => {
