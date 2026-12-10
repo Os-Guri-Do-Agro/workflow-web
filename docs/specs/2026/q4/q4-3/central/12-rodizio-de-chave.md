@@ -1,6 +1,6 @@
 # Spec: Rodízio da chave de cifra dos segredos (sem perda e sem tirar do ar)
 
-**Status:** Aprovado. Implementado pelo agente CHAVES em 10/12/2026, aguardando integração do orquestrador e execução do procedimento de produção com o dono
+**Status:** Concluído. Implementado pelo agente CHAVES e executado em produção pelo orquestrador em 10/12/2026 (kid novo `e468caae`)
 **Autor:** Claude (Opus 5.5), agente CHAVES
 **Criado em:** 2026-12-10
 **Versão:** 1.0
@@ -165,3 +165,11 @@ e confira com `--kids` que `ENCRYPTION_KEYS_PREVIOUS` mostra o kid antigo antes 
 ## Change Log
 
 - 2026-12-10, v1.0: criada e implementada (agente CHAVES).
+- 2026-12-10, v1.1: procedimento executado em produção, ~18h05 a 18h25 (Brasília -1).
+  - Passo 0: `--kids` deu a pública (`e1b85b27`), sem PREVIOUS.
+  - Passo 1: deploy da API 87681b6.
+  - Passo 2: PREVIOUS = pública e chave nova gerada direto para a Railway (kid `e468caae`, valor nunca impresso).
+  - Passo 3: dry-run com 5 segredos de Variáveis a recifrar e 0 falhas; gravação com 5 recifrados; dry-run final com 0 a recifrar.
+  - Passo 4: PREVIOUS removida.
+  - Pegadinha: `railway variable delete` NÃO dispara redeploy (o `set` dispara). Foi preciso `railway redeploy -y` para a instância subir sem a variável. A API subiu limpa e o dry-run final passou com o ambiente final.
+  - Pendência do dono: copiar `ENCRYPTION_KEY` do painel da Railway para o gerenciador de senhas e trocar o que a chave pública pode ter exposto (PATs do GitHub, segredos das Variáveis).

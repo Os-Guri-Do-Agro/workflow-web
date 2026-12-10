@@ -96,6 +96,15 @@ Terceira leva (10/12, "padrão experiência da Apple", até 9 agentes): `08-tela
 
 **Estado em 10/12, 16h:** partes 1 a 3 em produção (API 803dd4e, front 3da38fc; migration `20261210120000` aplicada e resolvida). Partes 4 a 13 prontas no código, na onda de testes única antes da publicação 2 (migration `20261210200000_central_parte_2`, só acréscimos).
 
+**Estado em 10/12, 18h30: partes 1 a 13 em produção.**
+- API 87681b6, front 183d616.
+- Migration `20261210200000_central_parte_2` aplicada antes do deploy; falta o `migrate resolve` dela, que é do dono.
+- Rodízio da chave feito (spec 12, kid `e468caae`).
+- A onda final pegou dois bugs reais:
+  - o mascote do assistente cobria o Salvar das Configurações do Financeiro (regra "Canto do mascote" no src/CLAUDE.md);
+  - o 404 de asset da Vercel não funcionava (catch-all agora `/((?!assets/).*)`).
+- A conferir em aparelho real: o primeiro toque depois de fechar a folha arrastando (spec 13).
+
 Decisões novas:
 
 | # | Decisão | Motivo |
