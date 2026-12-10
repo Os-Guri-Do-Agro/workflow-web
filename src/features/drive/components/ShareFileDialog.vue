@@ -7,14 +7,16 @@
  * texto de primeira classe e não tooltip, e a lista de links ativos fica na
  * mesma tela que os cria (link esquecido é o risco real, não link criado).
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, Copy, Link2, Share2, ShieldAlert, Trash2, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import { useToast } from '@/composables/useToast'
+import { undoToast } from '@/composables/ux'
 import { getApiErrorMessage } from '@/service/api'
 import driveService, { type DriveShareLink } from '@/service/drive/drive-service'
-import { fullDate } from '@/features/drive/format'
+import { shareExpiry } from '@/features/drive/link-time'
+import { pendingRevokes, revokeShareNow } from '@/features/drive/share-revoke'
 import type { DriveFile } from '@/features/drive/types'
 
 const props = defineProps<{ file: DriveFile | null }>()
@@ -41,7 +43,44 @@ const open = computed({
   },
 })
 
-const activeLinks = computed(() => links.value.filter((l) => !l.revoked))
+/**
+ * Relógio da tela (a cada 30 s com o diálogo aberto): link que vence com a
+ * janela aberta passa para "Expirou" sem precisar reabrir.
+ */
+const now = ref(new Date())
+let clock: number | undefined
+watch(
+  open,
+  (isOpen) => {
+    window.clearInterval(clock)
+    clock = undefined
+    if (!isOpen) return
+    now.value = new Date()
+    clock = window.setInterval(() => (now.value = new Date()), 30_000)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => window.clearInterval(clock))
+
+interface ShownLink {
+  link: DriveShareLink
+  expired: boolean
+  /** "Sem prazo", "Expira em 17/12 às 14:30" ou "Expirou em 03/12 às 10:00". */
+  expiry: string
+}
+
+/** Fora os revogados e os que estão no toast de "Desfazer" da revogação. */
+const shownLinks = computed<ShownLink[]>(() =>
+  links.value
+    .filter((l) => !l.revoked && !pendingRevokes.has(l.id))
+    .map((link) => {
+      const { expired, label } = shareExpiry(link.expiresAt, now.value)
+      return { link, expired, expiry: label }
+    }),
+)
+/** Expirado não é ativo: a API já recusa o download. */
+const activeLinks = computed(() => shownLinks.value.filter((s) => !s.expired))
+const expiredLinks = computed(() => shownLinks.value.filter((s) => s.expired))
 
 function absoluteUrl(link: DriveShareLink): string {
   return `${window.location.origin}${link.path}`
@@ -127,17 +166,39 @@ async function copy(
   }
 }
 
-async function revoke(link: DriveShareLink) {
-  if (!props.file) return
-  try {
-    await driveService.revokeShare(props.file.id, link.id)
-    links.value = links.value.map((l) =>
-      l.id === link.id ? { ...l, revoked: true } : l,
-    )
-    success('Link revogado. Quem tiver o endereço não consegue mais baixar.')
-  } catch (error) {
-    showError(getApiErrorMessage(error, 'Não foi possível revogar o link'))
-  }
+/**
+ * Revogar com "Desfazer" (X3, modo adiado): o link sai da lista na hora e a
+ * revogação só vai ao servidor quando o toast fecha sem Desfazer (ou a aba
+ * fecha). Até lá nada mudou no servidor, então voltar atrás é só reexibir.
+ */
+function revoke(link: DriveShareLink) {
+  const file = props.file
+  if (!file) return
+  const fileId = file.id
+  pendingRevokes.add(link.id)
+  undoToast({
+    message: 'Link revogado',
+    description: 'Quem tiver o endereço não consegue mais baixar.',
+    undo: () => {
+      pendingRevokes.delete(link.id)
+    },
+    commit: async () => {
+      try {
+        await revokeShareNow(fileId, link.id)
+      } finally {
+        pendingRevokes.delete(link.id)
+      }
+      if (props.file?.id === fileId) {
+        links.value = links.value.map((l) =>
+          l.id === link.id ? { ...l, revoked: true } : l,
+        )
+      }
+    },
+    commitErrorMessage: 'Não deu para revogar o link. Ele continua ativo; tente de novo.',
+    onCommitError: () => {
+      pendingRevokes.delete(link.id)
+    },
+  })
 }
 </script>
 
@@ -198,14 +259,11 @@ async function revoke(link: DriveShareLink) {
           Nenhum link ativo. Gere um acima para compartilhar este arquivo.
         </p>
 
-        <div v-for="link in activeLinks" :key="link.id" class="sf-link">
+        <div v-for="{ link, expiry } in activeLinks" :key="link.id" class="sf-link">
           <div class="sf-link-main">
             <code class="sf-link-url">{{ absoluteUrl(link) }}</code>
             <p class="sf-link-meta">
-              <template v-if="link.expiresAt">
-                Expira em {{ fullDate(link.expiresAt) }}
-              </template>
-              <template v-else>Sem prazo</template>
+              {{ expiry }}
               <span aria-hidden="true"> · </span>
               {{ link.downloadCount }}
               {{ link.downloadCount === 1 ? 'download' : 'downloads' }}
@@ -226,6 +284,35 @@ async function revoke(link: DriveShareLink) {
               type="button"
               class="sf-icon sf-icon--danger press"
               aria-label="Revogar link"
+              title="Revogar"
+              @click="revoke(link)"
+            >
+              <Trash2 :size="15" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Vencido não baixa mais: fica à parte, apagado, sem copiar. -->
+        <div
+          v-for="{ link, expiry } in expiredLinks"
+          :key="link.id"
+          class="sf-link sf-link--expired"
+        >
+          <div class="sf-link-main">
+            <code class="sf-link-url">{{ absoluteUrl(link) }}</code>
+            <p class="sf-link-meta">
+              <span class="sf-tag">Expirado</span>
+              {{ expiry }}
+              <span aria-hidden="true"> · </span>
+              {{ link.downloadCount }}
+              {{ link.downloadCount === 1 ? 'download' : 'downloads' }}
+            </p>
+          </div>
+          <div class="sf-link-acts">
+            <button
+              type="button"
+              class="sf-icon sf-icon--danger press"
+              aria-label="Revogar link expirado"
               title="Revogar"
               @click="revoke(link)"
             >
@@ -399,6 +486,26 @@ async function revoke(link: DriveShareLink) {
 .sf-link-main {
   flex: 1;
   min-width: 0;
+}
+
+.sf-link--expired {
+  background: transparent;
+  border-style: dashed;
+}
+
+.sf-link--expired .sf-link-url {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.sf-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-weight: 600;
 }
 
 .sf-link-url {

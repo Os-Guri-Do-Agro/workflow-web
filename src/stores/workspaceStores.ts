@@ -4,6 +4,8 @@ import dashboardService from '@/service/dashboard/dashboard-service'
 import companiesServices from '@/service/companies/companies-services'
 import { useActiveCompanyId } from '@/stores/authStores'
 import { isOverdue } from '@/utils/date'
+import { queryClient } from '@/service/query-client'
+import { onSessionReset } from '@/service/session-hooks'
 import type { TestCheckView, TestSignalView } from '@/features/tasks/activity-types'
 
 export interface CompanySummary {
@@ -87,6 +89,23 @@ function errorMessage(e: unknown, fallback: string): string {
   return fallback
 }
 
+/**
+ * A mesma chave do `useWorkspaceDashboard` (Ctrl K, painel): o `/board` lê da
+ * store, mas o pré-carregamento do link (`composables/ux/route-prefetchers.ts`,
+ * spec central/09, X4) aquece o Vue Query. A store grava a resposta lá e, sem
+ * dado próprio, começa pelo que está lá (voltar ao `/board` sem esqueleto).
+ */
+export const WORKSPACE_QUERY_KEY = ['dashboard', 'workspace'] as const
+
+/** Cópia profunda: a store muta os cards no lugar e o cache não pode receber isso. */
+function cloneWorkspace<T>(data: T): T | null {
+  try {
+    return JSON.parse(JSON.stringify(data)) as T
+  } catch {
+    return null
+  }
+}
+
 export interface WorkspaceData {
   summary: {
     totalCompanies: number
@@ -116,6 +135,14 @@ export interface WorkspaceData {
     type: string
   }>
 }
+
+/** `GET /company` no ar (um por vez) e a hora da última lista que chegou. */
+let companiesInFlight: Promise<CompanySummary[]> | null = null
+let companiesLoadedAt = 0
+// Logout sem recarregar: a lista da conta anterior não vale como "recente".
+onSessionReset(() => {
+  companiesLoadedAt = 0
+})
 
 export const useWorkspaceStore = defineStore('workspace', {
   state: () => ({
@@ -187,6 +214,8 @@ export const useWorkspaceStore = defineStore('workspace', {
       try {
         const response = await dashboardService.getWorkspace()
         this.workspaceData = response
+        const copy = cloneWorkspace(response)
+        if (copy) queryClient.setQueryData(WORKSPACE_QUERY_KEY, copy)
         
         // Extrair lista simplificada de empresas
         this.companies = response.companies.map((c: WorkspaceCompany) => c.company)
@@ -211,30 +240,67 @@ export const useWorkspaceStore = defineStore('workspace', {
       }
     },
     
-    async fetchCompanies() {
-      try {
-        const response = (await companiesServices.getCompany()) as
-          | RawCompanyMembership[]
-          | { data?: RawCompanyMembership[] }
-        const companiesList: RawCompanyMembership[] = Array.isArray(response)
-          ? response
-          : response?.data ?? []
+    /**
+     * Sem dado na store, começa pelo cache do Vue Query (pré-carregado no hover
+     * do link ou de uma visita anterior). Devolve se pôde mostrar algo. Quem
+     * chama continua buscando por trás (`fetchWorkspace`).
+     */
+    hydrateFromCache(): boolean {
+      if (this.workspaceData?.activities?.length) return true
+      const cached = queryClient.getQueryData<WorkspaceData>(WORKSPACE_QUERY_KEY)
+      if (!cached?.activities || !Array.isArray(cached.companies)) return false
+      // Cache de antes do monthId nos itens: melhor esperar a resposta nova.
+      if (cached.activities.some((a) => !a.monthId)) return false
+      const copy = cloneWorkspace(cached)
+      if (!copy) return false
+      this.workspaceData = copy
+      if (!this.companies.length) this.companies = copy.companies.map((c) => c.company)
+      return true
+    },
 
-        this.companies = companiesList.map((item) => ({
-          id: item.company.id,
-          name: item.company.name,
-          cnpj: item.company.cnpj,
-          myRole: item.role,
-          createdAt: item.company.createdAt,
-        }))
-
-        this.syncActiveRole()
-
-        return this.companies
-      } catch (e) {
-        this.error = errorMessage(e, 'Erro ao buscar empresas')
-        throw e
+    /**
+     * `GET /company` com uma ida só por vez (spec central/09: saía duas vezes em
+     * toda carga, do AppShell e do seletor de empresa). Quem chama enquanto uma
+     * busca está no ar recebe a mesma promessa. `maxAgeMs` reaproveita a lista
+     * que chegou há pouco (seletor de empresa, Ctrl K) sem nova ida; sem ele, a
+     * busca sai (criar empresa, trocar de conta: quem precisa do dado novo).
+     */
+    fetchCompanies(options: { maxAgeMs?: number } = {}): Promise<CompanySummary[]> {
+      if (companiesInFlight) return companiesInFlight
+      const maxAge = options.maxAgeMs ?? 0
+      if (maxAge > 0 && companiesLoadedAt && Date.now() - companiesLoadedAt <= maxAge) {
+        return Promise.resolve(this.companies)
       }
+      const request = (async () => {
+        try {
+          const response = (await companiesServices.getCompany()) as
+            | RawCompanyMembership[]
+            | { data?: RawCompanyMembership[] }
+          const companiesList: RawCompanyMembership[] = Array.isArray(response)
+            ? response
+            : response?.data ?? []
+
+          this.companies = companiesList.map((item) => ({
+            id: item.company.id,
+            name: item.company.name,
+            cnpj: item.company.cnpj,
+            myRole: item.role,
+            createdAt: item.company.createdAt,
+          }))
+          companiesLoadedAt = Date.now()
+
+          this.syncActiveRole()
+
+          return this.companies
+        } catch (e) {
+          this.error = errorMessage(e, 'Erro ao buscar empresas')
+          throw e
+        } finally {
+          companiesInFlight = null
+        }
+      })()
+      companiesInFlight = request
+      return request
     },
     
     /**

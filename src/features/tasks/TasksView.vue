@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, nextTick, toRaw } from 'vue'
+import { ref, computed, watch, onMounted, nextTick, toRaw, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   History,
@@ -55,6 +55,10 @@ import { checksAfterMove, reviewBlockReason } from '@/features/tasks/test-platfo
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import type { ActivityMovedPayload } from '@/service/realtime/realtime-service'
 import { useQueryClient } from '@tanstack/vue-query'
+import { toast as sonner } from 'vue-sonner'
+import { undoToast, optimisticErrorMessage } from '@/composables/ux'
+import { useCommentUnread } from '@/composables/useCommentUnread'
+import { CARD_UNREAD_KEY } from '@/components/tasks/card-unread'
 // ── Repetição (ver docs/specs/tarefas-recorrentes-frontend.md)
 // Recorrência é um CAMPO da tarefa, então ela vive aqui dentro, no board do mês,
 // e não numa tela paralela: dois lugares para procurar a mesma tarefa seria
@@ -309,6 +313,14 @@ const companyName = computed(
 )
 const monthId = computed(() => route.params.month as string)
 
+// Comentários novos no card (spec central/10): UMA chamada por board, entregue
+// ao TaskCard por injeção (KanbanBoard e TaskLanes não repassam prop).
+const { byId: unreadById } = useCommentUnread(companyId)
+provide(CARD_UNREAD_KEY, (id: string) => {
+  const item = unreadById.value.get(id)
+  return item && item.count > 0 ? { count: item.count, mentioned: !!item.mentioned } : null
+})
+
 // ── Vue Query — data loads independently, no blocking ──
 const {
   data: tasksData,
@@ -329,6 +341,13 @@ const { data: backlogData } = useBacklog(companyId)
 const patchOrigin = new Map<string, { status: BoardStatus; index: number; task?: BoardTask }>()
 
 /**
+ * Tarefas excluídas com o "Desfazer" ainda na tela (spec central/09, X3): o
+ * `DELETE` só sai quando o toast fecha. Até lá um refetch (socket, foco, outra
+ * escrita) traria o card de volta; o `syncFromQuery` as deixa de fora.
+ */
+const pendingDeletes = new Set<string>()
+
+/**
  * Sync da query para o ref local (que o arraste otimista muta).
  *
  * Os cards VIRTUAIS são retirados aqui: com a API de rotinas, o servidor manda
@@ -347,7 +366,7 @@ function syncFromQuery(val: unknown) {
     // card na hora (renomear no próprio card, patch do painel); o refetch
     // traz a verdade do servidor por cima logo depois.
     real[status] = (source[status] ?? [])
-      .filter((t: BoardTask) => !isBoardVirtualCard(t))
+      .filter((t: BoardTask) => !isBoardVirtualCard(t) && !pendingDeletes.has(t.id))
       .map((t: BoardTask) => ({ ...toRaw(t) }))
   }
   tasks.value = real
@@ -939,8 +958,12 @@ const handleMove = async (payload: KanbanMovePayload) => {
     // próximo arraste tentaria materializar de novo uma data que já é tarefa.
     if (isOccurrenceId(taskId)) await refreshTasks()
   } catch (error: unknown) {
-    showError(apiErrorMessage(error, 'Erro ao mover atividade'))
+    // A tela volta ao que o servidor tem e diz o que fazer (X2, X9), com o
+    // "Tentar de novo" do padrão (mesma frase do `useOptimisticMutation`).
     await refreshTasks() // revert on failure
+    sonner.error(optimisticErrorMessage(error, 'Não deu para mover a tarefa. Ela voltou para onde estava.'), {
+      action: { label: 'Tentar de novo', onClick: () => void handleMove(payload) },
+    })
   }
 }
 
@@ -1058,10 +1081,7 @@ const handleRenameTask = async (taskId: string, newTitle: string, previousTitle?
   }
 }
 
-// ── Delete ──
-const confirmDelete = ref(false)
-const taskToDelete = ref<BoardTask | null>(null)
-const deleting = ref<string | null>(null)
+// ── Delete (com Desfazer; ver `deleteWithUndo`) ──
 
 const openDeleteConfirm = (task: BoardTask) => {
   // Excluir um card gerado dispensa SÓ aquele dia; a repetição continua. Não
@@ -1075,27 +1095,47 @@ const openDeleteConfirm = (task: BoardTask) => {
       )
     return
   }
-  taskToDelete.value = task
-  confirmDelete.value = true
+  deleteWithUndo(task)
 }
 
-const deleteTask = async () => {
-  if (!taskToDelete.value) return
-  const id = taskToDelete.value.id
-  deleting.value = id
-  try {
-    await activityService.deleteActivity(id)
-    await refreshTasks()
-    confirmDelete.value = false
-    showSuccess('Tarefa excluída')
-    // Excluída pelo "…" do painel: o painel não pode ficar aberto sobre nada.
-    if (openTaskId.value === id) closePanel()
-  } catch (error: unknown) {
-    showError(apiErrorMessage(error, 'Erro ao excluir'))
-  } finally {
-    deleting.value = null
-    taskToDelete.value = null
-  }
+/**
+ * Excluir é na hora, com "Desfazer" por 6 s (spec central/09, X3), no lugar do
+ * "Tem certeza?". O card sai do board e o painel fecha; o `DELETE` só vai ao
+ * servidor quando o toast fecha sem Desfazer (modo adiado do `undoToast`; fechar
+ * a aba antes manda na hora). Desfazer devolve o card ao MESMO lugar sem tocar
+ * no servidor. Se o `DELETE` falhar, o card volta pelo refetch e o toast explica.
+ */
+function deleteWithUndo(task: BoardTask) {
+  const id = task.id
+  const found = findBoardTask(id)
+  const status = (found?.status ?? null) as BoardStatus | null
+  const index = status ? (tasks.value[status] ?? []).findIndex((t) => t.id === id) : -1
+  const removed = removeFromColumns(id)
+  pendingDeletes.add(id)
+  if (openTaskId.value === id) closePanel()
+
+  undoToast({
+    message: 'Tarefa excluída',
+    description: task.title || undefined,
+    undo: () => {
+      pendingDeletes.delete(id)
+      if (removed && status) {
+        const list = tasks.value[status] ?? (tasks.value[status] = [])
+        if (!list.some((t) => t.id === id)) list.splice(Math.max(0, Math.min(index, list.length)), 0, removed)
+      } else {
+        void refreshTasks()
+      }
+    },
+    commit: async () => {
+      try {
+        await activityService.deleteActivity(id)
+      } finally {
+        pendingDeletes.delete(id)
+        void refreshTasks()
+      }
+    },
+    commitErrorMessage: 'Não deu para excluir a tarefa. Ela voltou para o board.',
+  })
 }
 
 // ── Tarefa em dialog sobre o board (spec board-revisados-sinal-e-dialog, D9) ──
@@ -1459,7 +1499,7 @@ useTaskKeyboard({
   root: () => boardWrap.value,
   openTaskId: () => openTaskId.value,
   grouped: () => groupedByPerson.value,
-  blocked: () => confirmDelete.value || dialog.value || shortcutsOpen.value,
+  blocked: () => dialog.value || shortcutsOpen.value,
   onCreate: createFromKeyboard,
   onSearch: () => toolbar.value?.focusSearch(),
   onHelp: () => {
@@ -1997,17 +2037,6 @@ const skeletonLanes = [
       </template>
     </div>
 
-    <!-- Delete dialog (primitive do design system, não v-dialog) -->
-    <ConfirmDialog
-      v-model="confirmDelete"
-      danger
-      title="Excluir tarefa"
-      :message="`Tem certeza que deseja excluir “${taskToDelete?.title ?? ''}”? Essa ação não pode ser desfeita.`"
-      confirm-label="Excluir"
-      :loading="!!deleting"
-      @confirm="deleteTask"
-    />
-
     <!-- "Mover todas para Concluído" (coluna Revisados) -->
     <ConfirmDialog
       v-model="confirmRelease"
@@ -2028,6 +2057,7 @@ const skeletonLanes = [
       :label="editingRecurrenceId ? 'Editar repetição' : 'Nova tarefa'"
       size="lg"
       :loading="creating"
+      sheet-on-phone
     >
       <TaskForm
         v-if="dialog"

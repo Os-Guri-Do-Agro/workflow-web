@@ -1,3 +1,41 @@
+<script lang="ts">
+import { prefetchQuerySafely, type RoutePrefetch } from '@/composables/ux'
+import { timeKeys } from '@/composables/useTimeTracking'
+import { periodRange, readStoredKind } from '@/features/time/composables/useTimePeriod'
+import timeServiceForPrefetch from '@/service/time/time-service'
+
+/** Primeira página da lista da aba Pessoal (o `PAGE_SIZE` da tela). */
+const FIRST_PAGE = 50
+
+/**
+ * Pré-carregamento do /time (spec central/09, X4): no hover do link, junto com
+ * o código da rota, saem a lista de entradas e o resumo da aba Pessoal com a
+ * MESMA chave que a tela monta (`entriesFilters` e `useTimeSummary`: período
+ * guardado em `time.period.me`, mês corrente, sem filtro de empresa). Equipe e
+ * Fechamento (`?tab=`) não usam essas consultas, então ali nada sai.
+ */
+export const prefetch: RoutePrefetch = ({ route, queryClient }) => {
+  const tab = String(route.query.tab ?? '')
+  if (tab === 'team' || tab === 'report') return
+  const kind = readStoredKind('me')
+  const range = periodRange(kind, new Date())
+  const entriesFilters = { ...range, take: FIRST_PAGE }
+  const summaryFilters = { tzOffset: new Date().getTimezoneOffset(), ...range }
+  return Promise.all([
+    prefetchQuerySafely(queryClient, {
+      queryKey: timeKeys.entriesList(entriesFilters),
+      queryFn: () => timeServiceForPrefetch.getEntries(entriesFilters),
+      staleTime: 1000 * 15,
+    }),
+    prefetchQuerySafely(queryClient, {
+      queryKey: timeKeys.summaryFor(summaryFilters),
+      queryFn: () => timeServiceForPrefetch.summary(summaryFilters),
+      staleTime: kind === 'all' ? 1000 * 60 * 5 : 1000 * 15,
+    }),
+  ])
+}
+</script>
+
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -294,7 +332,7 @@ const period = useTimePeriod()
 const filterCompanyId = ref<string | null | 'all'>('all')
 
 // F4 — paginação incremental. "Carregar mais" aumenta o take em blocos de 50.
-const PAGE_SIZE = 50
+const PAGE_SIZE = FIRST_PAGE
 const limit = ref(PAGE_SIZE)
 
 const entriesFilters = computed(() => {
@@ -309,7 +347,11 @@ const entriesFilters = computed(() => {
   return base
 })
 
-const entries = useTimeEntries(entriesFilters)
+// Entradas e resumos alimentam só a aba Pessoal: Equipe e Fechamento não os
+// mostram, e antes cada abertura dessas abas buscava os quatro mesmo assim
+// (spec 08, M7). Voltar para Pessoal serve do cache (gcTime de 30 min).
+const onPersonalTab = computed(() => activeTab.value === 'me')
+const entries = useTimeEntries(entriesFilters, onPersonalTab)
 
 watch([() => period.kind.value, () => period.anchor.value, filterCompanyId], () => {
   limit.value = PAGE_SIZE
@@ -383,7 +425,7 @@ const groups = computed<DayGroup[]>(() => {
  * empresa a tela volta a derivar da amostra — e diz isso, em vez de exibir
  * número calado e errado.
  */
-const summary = useTimeSummary(period.range, period.staleTime)
+const summary = useTimeSummary(period.range, period.staleTime, onPersonalTab)
 
 const isCompanyFiltered = computed(() => filterCompanyId.value !== 'all')
 
@@ -459,7 +501,7 @@ const billablePct = computed(() =>
  * Ritmo do período. Fora do modo "Hoje" o range do ritmo é o próprio período,
  * então esta query tem a MESMA chave do resumo e o Vue Query a serve do cache.
  */
-const pulseSummary = useTimeSummary(period.pulseRange, period.staleTime)
+const pulseSummary = useTimeSummary(period.pulseRange, period.staleTime, onPersonalTab)
 
 const pulseByDay = computed<Map<string, number>>(() => {
   if (period.kind.value !== 'today') return byDaySec.value
@@ -490,7 +532,7 @@ const pulseTitle = computed(() => `Ritmo (${period.shortLabel.value})`)
 // montagens, senão cada visita à tela refazia o resumo de 26 semanas.
 const constancyRange = computed(() => constancyWindow())
 
-const constancySummary = useTimeSummary(constancyRange, 1000 * 60 * 5)
+const constancySummary = useTimeSummary(constancyRange, 1000 * 60 * 5, onPersonalTab)
 
 const constancyByDay = computed<Map<string, number>>(
   () => new Map((constancySummary.data.value?.byDay ?? []).map((d) => [d.day, d.totalSec])),

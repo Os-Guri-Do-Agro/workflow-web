@@ -5,12 +5,19 @@
  * ocultos) mais o que no desktop mora na topbar e não coube no topo do celular:
  * tema, configurações e criar empresa.
  *
- * É um dialog modal de verdade: foco entra no botão de fechar, Esc fecha, o
- * scrim fecha e o foco volta para quem abriu (o botão "Mais" da tab bar).
+ * Folha de baixo comum (`components/ui/BottomSheet.vue`, spec central/13):
+ * puxador, arrastar para fechar (pelo puxador, pelo cabeçalho e pelo corpo
+ * rolado até o topo), Esc, toque fora, foco preso e devolvido a quem abriu (o
+ * botão "Mais" da tab bar) e área segura. O foco entra no botão de fechar (menu)
+ * ou na busca do lançador ("Todas as ferramentas").
+ *
+ * Os roteiros contam com `.more-sheet` (envolve o corpo), `[data-sheet-mode]` e
+ * `[data-action="all-tools"]`: não mudar sem mudar `scripts/harness/modos-e2e.cjs`.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowLeft, FolderPlus, Grip, Settings, Shuffle, Sparkles, X } from 'lucide-vue-next'
+import BottomSheet from '@/components/ui/BottomSheet.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import NavList from './NavList.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -38,21 +45,26 @@ const canCreateCompany = computed(() => workspace.isAdmin)
  */
 const view = ref<'menu' | 'tools'>('menu')
 
-const closeRef = ref<HTMLButtonElement | null>(null)
-let opener: HTMLElement | null = null
+/** Corpo da folha (`.more-sheet`): a busca do lançador mora aqui. */
+const sheetRef = ref<HTMLElement | null>(null)
 
+function focusLauncherSearch() {
+  sheetRef.value?.querySelector<HTMLInputElement>('[data-testid="launcher-search"]')?.focus({ preventScroll: true })
+}
+
+/**
+ * Guardar e devolver o foco é da `BottomSheet` (ela lembra quem abriu). Aqui só
+ * se escolhe onde o foco entra: no menu, o botão de fechar (`autofocus`, que a
+ * folha procura); em "Todas as ferramentas", a busca, como no lançador. A folha
+ * foca o próprio painel no quadro seguinte à abertura, então a busca espera
+ * esse quadro para não ser atropelada.
+ */
 watch(open, async (isOpen) => {
-  if (isOpen) {
-    view.value = props.startView
-    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    await nextTick()
-    // Abrindo em "Todas as ferramentas", o foco vai para a busca (como no lançador).
-    if (view.value === 'tools') sheetRef.value?.querySelector<HTMLInputElement>('[data-testid="launcher-search"]')?.focus()
-    else closeRef.value?.focus()
-  } else if (opener) {
-    opener.focus()
-    opener = null
-  }
+  if (!isOpen) return
+  view.value = props.startView
+  if (view.value !== 'tools') return
+  await nextTick()
+  requestAnimationFrame(focusLauncherSearch)
 })
 
 function pickMode(mode: ModeId) {
@@ -70,31 +82,23 @@ function chooseAgain() {
 async function showTools() {
   view.value = 'tools'
   await nextTick()
-  sheetRef.value?.querySelector<HTMLInputElement>('[data-testid="launcher-search"]')?.focus()
+  focusLauncherSearch()
+}
+
+const closeRef = ref<HTMLButtonElement | null>(null)
+
+async function showMenu() {
+  view.value = 'menu'
+  await nextTick()
+  // O botão "Voltar" sumiu com a troca de vista: o foco não pode cair no vazio.
+  closeRef.value?.focus({ preventScroll: true })
 }
 
 function close() {
   open.value = false
 }
 
-/** Tab não sai da folha enquanto ela está aberta (dialog modal). */
-const sheetRef = ref<HTMLElement | null>(null)
-function trapTab(e: KeyboardEvent) {
-  if (e.key !== 'Tab' || !sheetRef.value) return
-  const focusables = [
-    ...sheetRef.value.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, [tabindex]:not([tabindex="-1"])'),
-  ].filter((el) => el.offsetParent !== null)
-  if (!focusables.length) return
-  const first = focusables[0]!
-  const last = focusables[focusables.length - 1]!
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault()
-    last.focus()
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault()
-    first.focus()
-  }
-}
+const title = computed(() => (view.value === 'tools' ? 'Todas as ferramentas' : 'Menu'))
 
 function createCompany() {
   close()
@@ -109,115 +113,90 @@ function openAssistant() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="sheet">
-      <div v-if="open" class="more-scrim" @click.self="close" @keydown.esc.stop="close" @keydown="trapTab">
-        <section ref="sheetRef" class="more-sheet" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">
-          <div class="more-grip" aria-hidden="true" />
-          <header class="more-head">
-            <button
-              v-if="view === 'tools'"
-              type="button"
-              class="more-close"
-              aria-label="Voltar ao menu"
-              @click="view = 'menu'"
-            >
-              <ArrowLeft :size="20" aria-hidden="true" />
-            </button>
-            <h2 id="more-sheet-title" class="more-title">{{ view === 'tools' ? 'Todas as ferramentas' : 'Menu' }}</h2>
-            <ThemeToggle />
-            <button ref="closeRef" type="button" class="more-close" aria-label="Fechar menu" @click="close">
-              <X :size="20" aria-hidden="true" />
-            </button>
-          </header>
-          <div v-if="view === 'menu'" class="more-body">
-            <!-- Seletor de modo no topo da folha (M10): a barra de baixo segue o modo. -->
-            <div v-if="app.canSwitch.value" class="more-modes" role="group" aria-label="Modo">
-              <button
-                v-for="m in app.availableModes.value"
-                :key="m"
-                type="button"
-                class="more-mode"
-                :class="{ 'is-current': m === app.mode.value }"
-                :aria-pressed="m === app.mode.value"
-                :data-sheet-mode="m"
-                @click="pickMode(m)"
-              >
-                <ModePlate :mode="m" :size="26" radius="var(--radius-xs)" />
-                <span>{{ MODES[m].title }}</span>
-              </button>
-            </div>
-            <div class="more-links" :class="{ 'more-links--two': app.realChoice.value }">
-              <button type="button" class="more-link" data-action="all-tools" @click="showTools">
-                <Grip :size="16" aria-hidden="true" />
-                <span>Todas as ferramentas</span>
-              </button>
-              <button v-if="app.realChoice.value" type="button" class="more-link" @click="chooseAgain">
-                <Shuffle :size="16" aria-hidden="true" />
-                <span>Escolher modo…</span>
-              </button>
-            </div>
-            <NavList />
-          </div>
-          <div v-else class="more-body more-body--tools">
-            <LauncherPanel :autofocus="false" @close="close" />
-          </div>
-          <footer class="more-foot">
-            <button type="button" class="more-action" @click="openAssistant">
-              <Sparkles :size="18" aria-hidden="true" />
-              <span>Assistente</span>
-            </button>
-            <RouterLink to="/settings" class="more-action">
-              <Settings :size="18" aria-hidden="true" />
-              <span>Configurações</span>
-            </RouterLink>
-            <button v-if="canCreateCompany" type="button" class="more-action" @click="createCompany">
-              <FolderPlus :size="18" aria-hidden="true" />
-              <span>Começar outro projeto</span>
-            </button>
-          </footer>
-        </section>
+  <BottomSheet v-model:open="open" :label="title" max-height="min(86dvh, 720px)">
+    <template #header>
+      <div class="more-head">
+        <button v-if="view === 'tools'" type="button" class="more-close" aria-label="Voltar ao menu" @click="showMenu">
+          <ArrowLeft :size="20" aria-hidden="true" />
+        </button>
+        <h2 class="more-title">{{ title }}</h2>
+        <ThemeToggle />
+        <button
+          ref="closeRef"
+          type="button"
+          class="more-close"
+          aria-label="Fechar menu"
+          :autofocus="view === 'menu' || undefined"
+          @click="close"
+        >
+          <X :size="20" aria-hidden="true" />
+        </button>
       </div>
-    </Transition>
-  </Teleport>
+    </template>
+
+    <div ref="sheetRef" class="more-sheet" :class="{ 'more-sheet--tools': view === 'tools' }" :data-view="view">
+      <template v-if="view === 'menu'">
+        <!-- Seletor de modo no topo da folha (M10): a barra de baixo segue o modo. -->
+        <div v-if="app.canSwitch.value" class="more-modes" role="group" aria-label="Modo">
+          <button
+            v-for="m in app.availableModes.value"
+            :key="m"
+            type="button"
+            class="more-mode"
+            :class="{ 'is-current': m === app.mode.value }"
+            :aria-pressed="m === app.mode.value"
+            :data-sheet-mode="m"
+            @click="pickMode(m)"
+          >
+            <ModePlate :mode="m" :size="26" radius="var(--radius-xs)" />
+            <span>{{ MODES[m].title }}</span>
+          </button>
+        </div>
+        <div class="more-links" :class="{ 'more-links--two': app.realChoice.value }">
+          <button type="button" class="more-link" data-action="all-tools" @click="showTools">
+            <Grip :size="16" aria-hidden="true" />
+            <span>Todas as ferramentas</span>
+          </button>
+          <button v-if="app.realChoice.value" type="button" class="more-link" @click="chooseAgain">
+            <Shuffle :size="16" aria-hidden="true" />
+            <span>Escolher modo…</span>
+          </button>
+        </div>
+        <NavList />
+      </template>
+      <LauncherPanel v-else :autofocus="false" @close="close" />
+    </div>
+
+    <template #footer>
+      <div class="more-foot">
+        <button type="button" class="more-action" @click="openAssistant">
+          <Sparkles :size="18" aria-hidden="true" />
+          <span>Assistente</span>
+        </button>
+        <RouterLink to="/settings" class="more-action">
+          <Settings :size="18" aria-hidden="true" />
+          <span>Configurações</span>
+        </RouterLink>
+        <button v-if="canCreateCompany" type="button" class="more-action" @click="createCompany">
+          <FolderPlus :size="18" aria-hidden="true" />
+          <span>Começar outro projeto</span>
+        </button>
+      </div>
+    </template>
+  </BottomSheet>
 </template>
 
 <style scoped>
-.more-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 2500;
-  background: var(--scrim);
-  display: flex;
-  align-items: flex-end;
-}
-
-.more-sheet {
-  width: 100%;
-  max-height: min(86dvh, 720px);
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-top-left-radius: var(--radius-xl);
-  border-top-right-radius: var(--radius-xl);
-  border-top: 1px solid var(--border);
-  box-shadow: var(--shadow-overlay);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.more-grip {
-  width: 36px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--border-strong);
-  margin: 8px auto 2px;
-}
-
+/* Cabeçalho na zona de pegar da folha (arrastar por ele fecha; os botões
+   continuam botões). A linha de baixo ocupa a largura toda, como antes: o
+   `.bs-header` tem 16px de lado e 8px embaixo, que a margem negativa devolve. */
 .more-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px 8px 18px;
+  margin: 0 -16px -8px;
+  padding: 0 10px 8px 18px;
+  border-bottom: 1px solid var(--border);
 }
 
 .more-title {
@@ -251,22 +230,21 @@ function openAssistant() {
   outline-offset: -2px;
 }
 
-.more-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 2px 4px 10px;
-  border-top: 1px solid var(--border);
+/* O corpo rolável é o `.bs-body` da folha (16px de lado); o menu usa 4px,
+   como antes, e o lançador encosta nas bordas. */
+.more-sheet {
+  margin: 0 -12px -6px;
+  padding-top: 2px;
+}
+
+.more-sheet--tools {
+  margin: 0 -16px -16px;
+  padding-top: 0;
 }
 
 /* Alvo de toque de 44px nos itens do menu, que no desktop são de 36px. */
-.more-body :deep(.nav-item) {
+.more-sheet :deep(.nav-item) {
   min-height: 44px;
-}
-
-.more-body--tools {
-  padding: 0;
 }
 
 .more-modes {
@@ -342,12 +320,14 @@ function openAssistant() {
   outline-offset: 2px;
 }
 
+/* Dentro do `.bs-footer` (que já tem a linha de cima e a área segura). */
 .more-foot {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--border);
+  margin-inline: -2px;
 }
 
 .more-action {
@@ -376,35 +356,8 @@ function openAssistant() {
   outline-offset: 2px;
 }
 
-/* Folha com a curva de folha do iOS (spec central/09, X6): sobe em 320 ms e
-   desce em 200 ms; o fundo escurece junto, pela opacidade. Só opacidade e
-   transformação se movem. O raiz e a folha têm a MESMA duração: o Vue mede a
-   transição pelo raiz para tirar a folha da tela. */
-.sheet-enter-active,
-.sheet-enter-active .more-sheet {
-  transition:
-    opacity var(--motion-slow, 320ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1)),
-    transform var(--motion-slow, 320ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1));
-}
-
-.sheet-leave-active,
-.sheet-leave-active .more-sheet {
-  transition:
-    opacity var(--motion, 200ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1)),
-    transform var(--motion, 200ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1));
-}
-
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
-}
-
-.sheet-enter-from .more-sheet,
-.sheet-leave-to .more-sheet {
-  transform: translateY(100%);
-}
-
-/* Retorno na hora ao apertar (X1). */
+/* Subir, descer e escurecer o fundo são da `BottomSheet` (`ux-sheet`, X6).
+   Retorno na hora ao apertar (X1). */
 .more-mode,
 .more-link {
   transition: transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
@@ -420,10 +373,6 @@ function openAssistant() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sheet-enter-active,
-  .sheet-leave-active,
-  .sheet-enter-active .more-sheet,
-  .sheet-leave-active .more-sheet,
   .more-mode,
   .more-link {
     transition: none;

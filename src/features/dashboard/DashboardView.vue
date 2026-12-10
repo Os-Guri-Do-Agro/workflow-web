@@ -1,3 +1,23 @@
+<script lang="ts">
+import { prefetchQuerySafely, type RoutePrefetch } from '@/composables/ux'
+import { safeStorage as prefetchStorage } from '@/utils/safe-storage'
+import { HOME_TAB_KEY } from './home-tabs'
+import { todayQuery } from './today/useToday'
+
+/**
+ * Pré-carregamento da casa (spec central/09, X4): no hover do link para `/`
+ * ou `/dashboard`, junto com o código da rota, sai o `GET /user/today` com a
+ * MESMA chave e busca do `useToday` (`todayQuery`). Só quando a aba que vai
+ * abrir é o Hoje: Jornada e Painel não usam essa consulta.
+ */
+export const prefetch: RoutePrefetch = ({ route, queryClient }) => {
+  if (route.hash === '#sequencia') return
+  const saved = prefetchStorage.getItem(HOME_TAB_KEY)
+  if (saved && saved !== 'today') return
+  return prefetchQuerySafely(queryClient, todayQuery())
+}
+</script>
+
 <script setup lang="ts">
 /**
  * Casa dos modos Board e Tudo (`/` e `/dashboard`). Três abas, cada uma com um
@@ -36,7 +56,7 @@ const route = useRoute()
 const router = useRouter()
 
 // ─── Abas ────────────────────────────────────────────────────────────────────
-const TAB_KEY = 'dashboard.tab'
+const TAB_KEY = HOME_TAB_KEY
 const VALID: HomeTab[] = ['today', 'journey', 'panel']
 function initialTab(): HomeTab {
   if (route.hash === '#sequencia') return 'journey'
@@ -59,6 +79,14 @@ function openJourney() {
   setTab('journey')
   void router.replace({ hash: '#sequencia' })
 }
+
+// CLS no celular (spec central/09, X5): com uma coluna só (até 1100 px), o
+// resumo da sequência fica EMBAIXO do Hoje. Se ele aparecesse antes da lista,
+// a resposta do `/user/today` (mais alta que o esqueleto) o empurraria para
+// baixo na frente da pessoa (o 0,11 medido a 375 px). Ele espera a primeira
+// resposta do Hoje (dado ou erro) e entra já no lugar final. No computador ele
+// mora na coluna do lado e aparece na hora.
+const todayReady = ref(false)
 
 // Sem a rota da sequência na API, a aba Jornada não existe (só a vitrine
 // sobraria, e ela sozinha não justifica uma aba).
@@ -128,8 +156,15 @@ const duoSingle = computed(() => showcaseHidden.value || !teamShown.value)
     />
 
     <!-- Hoje -->
-    <div v-if="tab === 'today'" id="home-panel-today" class="today" role="tabpanel" aria-labelledby="home-tab-today">
-      <TodayPanel class="today-main" />
+    <div
+      v-if="tab === 'today'"
+      id="home-panel-today"
+      class="today"
+      :class="{ 'today--waiting': !todayReady }"
+      role="tabpanel"
+      aria-labelledby="home-tab-today"
+    >
+      <TodayPanel class="today-main" @ready="todayReady = true" />
       <div class="today-side">
         <StreakSummaryCard @open-journey="openJourney" />
       </div>
@@ -211,6 +246,11 @@ const duoSingle = computed(() => showcaseHidden.value || !teamShown.value)
 @media (max-width: 1100px) {
   .today {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Uma coluna: o que fica embaixo do Hoje espera a primeira resposta dele (CLS). */
+  .today--waiting > .today-side {
+    display: none;
   }
 
   .dash-duo {

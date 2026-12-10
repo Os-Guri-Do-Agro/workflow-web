@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { toast as sonner } from 'vue-sonner'
 import { ArrowDownRight, ArrowUpRight, Plus, Repeat, Trash2 } from 'lucide-vue-next'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
-import { useToast } from '@/composables/useToast'
-import { getApiErrorMessage } from '@/service/api'
+import { isRefreshingList, useDelayedFlag, useOptimisticMutation } from '@/composables/ux'
 import { deleteRecurring, restoreRecurring } from '@/service/finance/finance-service'
 import type { FinanceRecurring } from '@/service/finance/finance-types'
 import CompanyChips from '../components/CompanyChips.vue'
@@ -15,7 +12,7 @@ import FinancePage from '../components/FinancePage.vue'
 import LoadError from '../components/LoadError.vue'
 import RecurringDialog from '../components/RecurringDialog.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
-import { useFinanceInvalidate, useRecurring } from '../composables/useFinanceQueries'
+import { financeKeys, useFinanceInvalidate, useRecurring } from '../composables/useFinanceQueries'
 import { useCompanyScope } from '../composables/useFinanceScope'
 import { formatCents, monthShort, signedCents } from '../finance-labels'
 
@@ -24,7 +21,6 @@ import { formatCents, monthShort, signedCents } from '../finance-labels'
  * mensais de cada empresa. O lançamento do mês nasce sozinho (cron das 6h e na
  * criação da regra), como "a pagar" ou "a receber".
  */
-const toast = useToast()
 /** Abaixo de 900 px (celular e tablet) a tabela vira lista de cartões: a coluna do valor nunca some na rolagem. */
 const compact = useCompactViewport()
 const fin = useFinanceMe()
@@ -36,6 +32,8 @@ const managerCompanies = computed(() =>
   fin.me.value.companies.filter((c) => c.role === 'MANAGER' && scope.companyIds.value.includes(c.companyId)),
 )
 const list = useRecurring(scope.companyIds, () => fin.access.value.ledger)
+/** Trocar de empresa mantém a lista anterior; só o fio discreto no topo. */
+const refreshing = useDelayedFlag(isRefreshingList(list), { delay: 150, minDuration: 300 })
 const nameOf = (id: string) => fin.me.value.companies.find((c) => c.companyId === id)?.name ?? ''
 
 const rules = computed(() =>
@@ -62,32 +60,34 @@ function openRule(r: FinanceRecurring) {
   dialogOpen.value = true
 }
 
-const removeTarget = ref<FinanceRecurring | null>(null)
-const removing = ref(false)
-async function remove() {
-  const r = removeTarget.value
-  if (!r || removing.value) return
-  removing.value = true
-  try {
-    await deleteRecurring(r.id)
-    removeTarget.value = null
-    await invalidate()
-    sonner.success(`${r.description} foi para a lixeira. Os lançamentos já gerados ficam.`, {
-      action: {
-        label: 'Desfazer',
-        onClick: () => {
-          void restoreRecurring(r.id)
-            .then(() => invalidate())
-            .then(() => toast.success('Recorrente de volta.'))
-            .catch((err) => toast.error(getApiErrorMessage(err, 'Não foi possível desfazer.')))
-        },
-      },
-    })
-  } catch (e) {
-    toast.error(getApiErrorMessage(e, 'Não foi possível apagar o recorrente.'))
-  } finally {
-    removing.value = false
-  }
+/**
+ * Apagar um recorrente (spec 09, X3): vai para a lixeira e volta por ela, então
+ * não pergunta antes. Some da lista na hora e o toast oferece "Desfazer".
+ */
+const removeMutation = useOptimisticMutation({
+  mutationFn: (r: FinanceRecurring) => deleteRecurring(r.id),
+  optimistic: (r) => [
+    { queryKey: ['finance', 'recurring'], update: (rows: FinanceRecurring[]) => rows.filter((x) => x.id !== r.id) },
+  ],
+  invalidate: [financeKeys.all],
+  error: 'Não deu para apagar o recorrente. A lista voltou como estava.',
+  undo: {
+    message: (r) => `Recorrente ${r.description} na lixeira`,
+    run: async (r) => {
+      // O apagar ainda correndo: espera chegar, senão a volta chega antes da ida.
+      await inFlight.get(r)
+      await restoreRecurring(r.id)
+      await invalidate()
+    },
+  },
+})
+
+const inFlight = new Map<FinanceRecurring, Promise<unknown>>()
+
+function remove(r: FinanceRecurring) {
+  const sent = removeMutation.mutateAsync(r).catch(() => undefined)
+  inFlight.set(r, sent)
+  void sent.finally(() => setTimeout(() => inFlight.delete(r), 10_000))
 }
 
 const MONTH_STATE: Record<string, string> = {
@@ -111,6 +111,7 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
       <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
     </template>
 
+    <div v-if="refreshing" class="fm-refresh" role="progressbar" aria-label="Atualizando a lista" />
     <div v-if="list.isLoading.value" class="frv-loading" aria-busy="true">
       <Skeleton type="row" />
       <Skeleton type="row" />
@@ -205,7 +206,7 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
                   class="mk-icon-btn"
                   :aria-label="`Apagar ${r.description}`"
                   title="Mandar para a lixeira"
-                  @click="removeTarget = r"
+                  @click="remove(r)"
                 >
                   <Trash2 :size="15" aria-hidden="true" />
                 </button>
@@ -222,16 +223,6 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
       :companies="editing ? fin.me.value.companies : managerCompanies"
       :can-edit="editing ? roleOf(editing.companyId) === 'MANAGER' : managerCompanies.length > 0"
       :default-company-id="scope.selected.value.length === 1 ? scope.selected.value[0] : null"
-    />
-    <ConfirmDialog
-      :model-value="!!removeTarget"
-      title="Apagar o recorrente?"
-      :message="removeTarget ? `O recorrente ${removeTarget.description} para de gerar lançamentos. Os que já foram gerados ficam como estão.` : ''"
-      confirm-label="Mandar para a lixeira"
-      danger
-      :loading="removing"
-      @update:model-value="(v: boolean) => { if (!v) removeTarget = null }"
-      @confirm="remove"
     />
   </FinancePage>
 </template>

@@ -1,9 +1,23 @@
 <script setup lang="ts">
+/**
+ * Sino das notificações. No computador é um popover de 360 px preso ao botão;
+ * no celular (abaixo de 900 px, a mesma régua que troca a moldura) vira a folha
+ * de baixo comum (`components/ui/BottomSheet.vue`, spec central/13): puxador,
+ * arrastar para fechar, Esc, foco preso e devolvido ao sino, área segura.
+ *
+ * O cabeçalho e a lista são os MESMOS nos dois (`createReusableTemplate`): a
+ * lógica de abrir, marcar como lida e dispensar mora uma vez só. Os roteiros
+ * usam `.inbox-trigger`, `.inbox-item`, `.inbox-item-main`, `.inbox-item-title`
+ * (nos dois) e `.inbox-panel` (só no computador).
+ */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { createReusableTemplate } from '@vueuse/core'
 import { Bell, CheckCheck, Inbox, Loader2, Trash2 } from 'lucide-vue-next'
+import BottomSheet from '@/components/ui/BottomSheet.vue'
 import { useInbox } from '@/composables/useInbox'
 import { useToast } from '@/composables/useToast'
+import { useCompactViewport } from '@/composables/useCompactViewport'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import type { AppNotification } from '@/service/inbox/inbox-service'
 import { inboxTypeLabel } from '@/utils/event-labels'
@@ -12,6 +26,12 @@ const router = useRouter()
 const { error: showError, success } = useToast()
 const workspaceStore = useWorkspaceStore()
 const { notifications, unreadCount, markRead, markAllRead, dismiss } = useInbox()
+
+const [DefineInboxHeader, ReuseInboxHeader] = createReusableTemplate()
+const [DefineInboxBody, ReuseInboxBody] = createReusableTemplate()
+
+/** Celular e tablet: folha de baixo no lugar do popover. */
+const compact = useCompactViewport()
 
 const isOpen = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
@@ -84,7 +104,9 @@ async function handleDismiss(notification: AppNotification) {
 }
 
 function onDocumentClick(event: MouseEvent) {
-  if (!isOpen.value) return
+  // Na folha (celular) o toque fora é do fundo escuro dela; e a folha mora no
+  // `body`, fora do `rootRef`: sem esta saída, tocar num aviso fechava a folha.
+  if (!isOpen.value || compact.value) return
   if (rootRef.value && !rootRef.value.contains(event.target as Node)) close()
 }
 
@@ -108,10 +130,74 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentClick)
 
 <template>
   <div ref="rootRef" class="inbox">
+    <!-- Cabeçalho e lista, um só desenho para o popover e para a folha (não
+         desenham nada aqui; aparecem onde o `Reuse*` está). Dentro da raiz para o
+         componente continuar com um elemento raiz só. -->
+    <DefineInboxHeader>
+      <header class="inbox-header" :class="{ 'inbox-header--sheet': compact }">
+        <div>
+          <p class="inbox-eyebrow">Inbox</p>
+          <h2 class="inbox-title">Notificações</h2>
+        </div>
+        <button
+          class="inbox-action"
+          type="button"
+          :disabled="!hasUnread || isMutating"
+          @click="handleMarkAllRead"
+        >
+          <CheckCheck :size="13" />
+          <span>Ler todas</span>
+        </button>
+      </header>
+    </DefineInboxHeader>
+
+    <DefineInboxBody>
+      <div v-if="isLoading" class="inbox-state">
+        <Loader2 :size="18" class="inbox-spin" />
+        <span>Carregando notificações...</span>
+      </div>
+
+      <div v-else-if="items.length === 0" class="inbox-state">
+        <Inbox :size="22" />
+        <span>Nada novo por aqui.</span>
+      </div>
+
+      <div v-else class="inbox-list" :class="{ 'inbox-list--sheet': compact }">
+        <article
+          v-for="item in items"
+          :key="item.id"
+          class="inbox-item"
+          :class="{ 'inbox-item--unread': !item.read }"
+        >
+          <button class="inbox-item-main" type="button" @click="handleOpenNotification(item)">
+            <span class="inbox-dot" />
+            <span class="inbox-copy">
+              <span class="inbox-item-title">{{ item.title }}</span>
+              <span v-if="item.body" class="inbox-item-body">{{ item.body }}</span>
+              <span class="inbox-item-meta">{{ inboxTypeLabel(item.type) }} · {{ formatDate(item.createdAt) }}</span>
+            </span>
+          </button>
+          <button
+            class="inbox-dismiss"
+            type="button"
+            title="Dispensar"
+            aria-label="Dispensar notificação"
+            :disabled="isMutating"
+            @click.stop="handleDismiss(item)"
+          >
+            <Trash2 :size="13" />
+          </button>
+        </article>
+      </div>
+    </DefineInboxBody>
+
     <button
       class="inbox-trigger"
       :class="{ 'inbox-trigger--active': isOpen }"
       title="Notificações"
+      aria-label="Notificações"
+      :aria-haspopup="compact ? 'dialog' : undefined"
+      :aria-expanded="isOpen"
       type="button"
       @click="toggleOpen"
     >
@@ -120,61 +206,21 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentClick)
     </button>
 
     <Transition name="inbox-pop">
-      <section v-if="isOpen" class="inbox-panel" aria-label="Notificações">
-        <header class="inbox-header">
-          <div>
-            <p class="inbox-eyebrow">Inbox</p>
-            <h2 class="inbox-title">Notificações</h2>
-          </div>
-          <button
-            class="inbox-action"
-            type="button"
-            :disabled="!hasUnread || isMutating"
-            @click="handleMarkAllRead"
-          >
-            <CheckCheck :size="13" />
-            <span>Ler todas</span>
-          </button>
-        </header>
-
-        <div v-if="isLoading" class="inbox-state">
-          <Loader2 :size="18" class="inbox-spin" />
-          <span>Carregando notificações...</span>
-        </div>
-
-        <div v-else-if="items.length === 0" class="inbox-state">
-          <Inbox :size="22" />
-          <span>Nada novo por aqui.</span>
-        </div>
-
-        <div v-else class="inbox-list">
-          <article
-            v-for="item in items"
-            :key="item.id"
-            class="inbox-item"
-            :class="{ 'inbox-item--unread': !item.read }"
-          >
-            <button class="inbox-item-main" type="button" @click="handleOpenNotification(item)">
-              <span class="inbox-dot" />
-              <span class="inbox-copy">
-                <span class="inbox-item-title">{{ item.title }}</span>
-                <span v-if="item.body" class="inbox-item-body">{{ item.body }}</span>
-                <span class="inbox-item-meta">{{ inboxTypeLabel(item.type) }} · {{ formatDate(item.createdAt) }}</span>
-              </span>
-            </button>
-            <button
-              class="inbox-dismiss"
-              type="button"
-              title="Dispensar"
-              :disabled="isMutating"
-              @click.stop="handleDismiss(item)"
-            >
-              <Trash2 :size="13" />
-            </button>
-          </article>
-        </div>
+      <section v-if="isOpen && !compact" class="inbox-panel" aria-label="Notificações">
+        <ReuseInboxHeader />
+        <ReuseInboxBody />
       </section>
     </Transition>
+
+    <!-- Celular: a mesma lista numa folha de baixo. -->
+    <BottomSheet v-if="compact" v-model:open="isOpen" label="Notificações" max-height="min(86dvh, 720px)">
+      <template #header>
+        <ReuseInboxHeader />
+      </template>
+      <div class="inbox-sheet" data-testid="inbox-sheet">
+        <ReuseInboxBody />
+      </div>
+    </BottomSheet>
   </div>
 </template>
 
@@ -396,6 +442,67 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentClick)
 .inbox-dismiss:hover {
   background: var(--surface-3);
   color: var(--err);
+}
+
+/* ── Folha do celular ──────────────────────────────────────────────────────
+   O cabeçalho mora na zona de pegar da folha (`.bs-header`, 16px de lado e 8px
+   embaixo); a margem negativa estica a linha de baixo de borda a borda. O
+   corpo rolável é o `.bs-body`, então a lista não rola sozinha aqui. Alvos de
+   44 px no toque (X7). */
+.inbox-header--sheet {
+  margin: 0 -16px -8px;
+  padding: 0 12px 10px 18px;
+}
+
+.inbox-header--sheet .inbox-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.inbox-header--sheet .inbox-action {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inbox-sheet .inbox-state {
+  min-height: 200px;
+}
+
+.inbox-list--sheet {
+  overflow: visible;
+  margin: 0 -10px;
+  padding: 6px 0 0;
+}
+
+.inbox-list--sheet .inbox-item-main {
+  min-height: 52px;
+  padding: 12px 8px 12px 12px;
+}
+
+.inbox-list--sheet .inbox-item-title {
+  font-size: 14px;
+}
+
+.inbox-list--sheet .inbox-item-body {
+  font-size: 13px;
+}
+
+.inbox-list--sheet .inbox-dismiss {
+  width: 44px;
+  height: 44px;
+  margin: 4px 0 0;
+  border-radius: var(--radius-md);
+}
+
+/* Toque não tem hover: o fundo de "passou por cima" ficava preso no último
+   aviso tocado. */
+@media (hover: none) {
+  .inbox-list--sheet .inbox-item:hover {
+    background: transparent;
+  }
 }
 
 .inbox-pop-enter-active,

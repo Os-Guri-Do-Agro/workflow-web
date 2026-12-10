@@ -3,6 +3,7 @@ import { useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import { toast as sonner } from 'vue-sonner'
 import { useToast } from '@/composables/useToast'
+import { undoToast } from '@/composables/ux'
 import { useTaskTimer } from '@/composables/useTaskTimer'
 import { getApiErrorMessage } from '@/service/api'
 import activityService from '@/service/activities/activity-service'
@@ -30,8 +31,9 @@ const UNDO_MS = 6000
  *
  * Todas OTIMISTAS: a lista muda na hora pelo `setQueryData` do `['today']` e
  * volta ao que era, com o motivo num aviso, se a API recusar. As reversíveis
- * mostram "Desfazer" por 6 s em vez de perguntar antes: concluir, marcar a
- * conta como paga (é registro, volta a "a pagar") e dar a conversa por vista.
+ * mostram "Desfazer" por 6 s em vez de perguntar antes: concluir, adiar (o
+ * `undoToast` comum, com Ctrl+Z), marcar a conta como paga (é registro, volta a
+ * "a pagar") e dar a conversa por vista.
  * A menção só fica lida no sino quando o "Desfazer" fecha (não há "marcar como
  * não lido" na API); abrir a conversa lê na hora.
  *
@@ -170,31 +172,50 @@ export function useTodayActions() {
     void refreshTasks()
   }
 
+  /** Põe o prazo `day` na tarefa da lista (com os campos que dependem dele). */
+  const withDue = (d: TodayResponse, id: string, day: string | null, dueDate: string | null, dueInDays: number | null) =>
+    mapTasks(d, (items) =>
+      items.map((x) => (x.id === id ? { ...x, dueDay: day, dueDate, dueInDays, bucket: bucketFor(x.status, dueInDays) } : x)),
+    )
+
+  /**
+   * Adiar (X2 e X3): a tarefa muda de seção na hora, o "Desfazer" aparece junto
+   * (não espera a rede) e a gravação sai em paralelo. Desfazer devolve o prazo
+   * de antes na tela e no servidor. Se a API recusar o adiamento, a tela volta,
+   * o "Desfazer" some e o aviso explica.
+   */
   async function postpone(t: TodayTask, option: PostponeOption, today: string) {
+    if (pending.value.has(t.id)) return
     const dueInDays = today ? daysBetween(today, option.date) : null
-    const ok = await optimistic(
+    const nextDue = dueDatePatchValue(option.date)
+    // O prazo de antes, para o Desfazer (sem dia = sem prazo).
+    const prevDue = t.dueDay ? dueDatePatchValue(t.dueDay) : (t.dueDate ?? null)
+
+    const saved = optimistic(
       t.id,
-      (d) =>
-        mapTasks(d, (items) =>
-          items.map((x) =>
-            x.id === t.id
-              ? {
-                  ...x,
-                  dueDay: option.date,
-                  dueDate: dueDatePatchValue(option.date),
-                  dueInDays,
-                  bucket: bucketFor(x.status, dueInDays),
-                }
-              : x,
-          ),
-        ),
-      () => activityService.patchActivity(t.id, { dueDate: dueDatePatchValue(option.date) }, t.companyId),
+      (d) => withDue(d, t.id, option.date, nextDue, dueInDays),
+      () => activityService.patchActivity(t.id, { dueDate: nextDue }, t.companyId),
       'Não deu para adiar',
     )
-    if (ok) {
-      success(`${keyOf(t)} adiada para ${option.label.toLowerCase()}`)
-      void refreshTasks()
-    }
+
+    const handle = undoToast({
+      message: `${keyOf(t)} adiada para ${option.label.toLowerCase()}`,
+      undo: async () => {
+        // A volta só vai ao servidor depois que a ida terminou (senão chegaria antes dela).
+        if (!(await saved)) return
+        const ok = await optimistic(
+          t.id,
+          (d) => withDue(d, t.id, t.dueDay, prevDue, t.dueInDays),
+          () => activityService.patchActivity(t.id, { dueDate: prevDue }, t.companyId),
+          'Não deu para desfazer o adiamento',
+        )
+        if (ok) void refreshTasks()
+      },
+    })
+
+    if (await saved) void refreshTasks()
+    // A API recusou: a tela já voltou e o erro já apareceu; o "Desfazer" não tem o que desfazer.
+    else handle.dismiss()
   }
 
   function toggleTimer(t: { id: string; title: string; companyId: string | null }) {

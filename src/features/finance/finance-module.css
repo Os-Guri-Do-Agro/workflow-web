@@ -577,3 +577,52 @@
     transition: none;
   }
 }
+
+/* Lista com filtro (spec central/09, X4): trocar filtro mantém a lista anterior
+   e só este fio de 2 px diz que a nova está chegando. Altura zero e margem de
+   baixo igual ao vão da coluna (14 px no `.fm-page`, 12 px no `.fnv-main`):
+   aparecer e sumir não empurra nada; o fio é desenhado no meio do vão de cima. */
+.fm-refresh {
+  --fm-refresh-gap: 14px;
+
+  position: relative;
+  height: 0;
+  margin-bottom: calc(-1 * var(--fm-refresh-gap));
+  pointer-events: none;
+}
+
+.fnv-main > .fm-refresh {
+  --fm-refresh-gap: 12px;
+}
+
+.fm-refresh::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--fm-refresh-gap) / -2 - 1px);
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background:
+    linear-gradient(90deg, transparent, var(--accent-ink), transparent) no-repeat,
+    color-mix(in srgb, var(--accent) 16%, transparent);
+  background-size: 40% 100%, 100% 100%;
+  animation: fm-refresh 1.1s var(--motion-ease) infinite;
+}
+
+@keyframes fm-refresh {
+  from {
+    background-position: -70% 0, 0 0;
+  }
+
+  to {
+    background-position: 170% 0, 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-refresh::before {
+    background: color-mix(in srgb, var(--accent-ink) 50%, transparent);
+    animation: none;
+  }
+}

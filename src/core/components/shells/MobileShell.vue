@@ -37,6 +37,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { canUseTool, MODES, toolById } from '@/config/nav-catalog'
 import ModeWelcome from '@/features/modes/ModeWelcome.vue'
 import { launcherOpen } from '@/features/modes/launcher-state'
+import { useKeyboardInset } from './shared/keyboard-inset'
 
 defineEmits<{
   'open-command-palette': []
@@ -196,6 +197,15 @@ const activeTab = computed<string | null>(() => {
 
 const timerLabel = computed(() => (isRunning.value ? formatTimer(elapsedSec.value) : 'Tempo'))
 
+/**
+ * Teclado virtual aberto (spec central/13): o `main` reserva embaixo a altura
+ * que ele cobre (a barra de baixo fica atrás dele) e o campo em foco rola para
+ * a vista. `--keyboard-inset` fica no `<html>` para painel e folha com
+ * rolagem própria fazerem o mesmo.
+ */
+const { inset: keyboardInsetPx } = useKeyboardInset()
+const keyboardOpen = computed(() => keyboardInsetPx.value > 0)
+
 const TABBAR_INSET = 'calc(58px + env(safe-area-inset-bottom, 0px))'
 
 /**
@@ -272,7 +282,12 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <main ref="mainRef" class="m-main" :class="{ 'm-main--tabs': !tabbarHidden }" @scroll.passive="onMainScroll">
+    <main
+      ref="mainRef"
+      class="m-main"
+      :class="{ 'm-main--tabs': !tabbarHidden, 'm-main--keyboard': keyboardOpen }"
+      @scroll.passive="onMainScroll"
+    >
       <ModeWelcome />
       <slot />
     </main>
@@ -454,6 +469,23 @@ onBeforeUnmount(() => {
    rolar não muda a altura de nada (sem pulo). */
 .m-main--tabs {
   padding-bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Teclado aberto: a barra de baixo e a área segura ficam atrás dele; o espaço
+   reservado passa a ser a altura que ele cobre, para o último campo da tela
+   (comentário, formulário) poder rolar até acima do teclado. */
+.m-main--keyboard,
+.m-main--tabs.m-main--keyboard {
+  padding-bottom: var(--keyboard-inset, 0px);
+}
+
+/* App instalado (tela cheia) deitado: o entalhe fica na lateral. O topo e a
+   barra de baixo já desviam; o conteúdo também. */
+@media (orientation: landscape) {
+  .m-main {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
 }
 
 .m-tabs {

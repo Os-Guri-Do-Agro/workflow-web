@@ -30,6 +30,14 @@ import { kindOf, type FileLike } from '@/utils/file-kind'
  *    então não existe caminho que baixe um vídeo gigante para achar um frame.
  * 4. Falha nunca aparece como erro: cai na capa tipográfica, que é um estado
  *    legítimo e não um defeito.
+ *
+ * ## URL vencida (spec central/08, D14)
+ *
+ * A `previewUrl` vale 1 h. A capa de IMAGEM não entra no cache (guardar a URL
+ * por id era o que fazia a miniatura quebrar depois de 1 h, mesmo com a
+ * listagem já trazendo outra): o componente aponta o `src` direto para a URL
+ * atual. Nos tipos derivados, uma falha chama `renew` uma vez antes de cair na
+ * capa tipográfica; a URL nova chega pelo `previewUrl` e refaz a capa.
  */
 
 export type CoverKind = 'image' | 'canvas' | 'text' | 'none'
@@ -233,6 +241,11 @@ async function textCover(url: string, signal: AbortSignal): Promise<FileCover> {
 export function useFileCover(
   file: Ref<CoverTarget>,
   enabled: Ref<boolean>,
+  /**
+   * Pede uma URL nova quando a derivação falha. `true` = a URL nova vem pelo
+   * `previewUrl` (o watch refaz a capa); `false` = desistir e usar a tipográfica.
+   */
+  renew?: (failedUrl: string) => Promise<boolean>,
 ): Ref<FileCover | null> {
   const cover = ref<FileCover | null>(coverCache.get(file.value.id) ?? null)
   let controller: AbortController | null = null
@@ -260,14 +273,14 @@ export function useFileCover(
       return
     }
 
-    // Imagem não passa pela fila: é só apontar o `src`.
+    // Imagem não passa pela fila nem pelo cache: é só apontar o `src` para a
+    // URL ATUAL (a do cache venceria em 1 h).
     if (kind === 'image') {
-      const result: FileCover = { kind: 'image', value: url }
-      cacheCover(target.id, result)
-      cover.value = result
+      cover.value = { kind: 'image', value: url }
       return
     }
 
+    let failed = false
     await acquireRenderSlot()
     try {
       if (signal.aborted) return
@@ -287,14 +300,21 @@ export function useFileCover(
       // resto da sessão só porque o usuário trocou de pasta no meio do render.
       // Sem cache, a próxima visita tenta de novo, que é o certo.
       if (signal.aborted) return
-      // Falha real: capa é enfeite, então cai na tipográfica, que é um estado
-      // desenhado de propósito e não um erro para o usuário.
-      const fallback: FileCover = { kind: 'none', value: '' }
-      cacheCover(target.id, fallback)
-      cover.value = fallback
+      failed = true
     } finally {
       releaseRenderSlot()
     }
+    if (!failed) return
+
+    // A URL pode ter vencido: uma renovação (fora do slot de render, que é de
+    // quem rasteriza). Se veio URL nova, o watch do `previewUrl` refaz a capa.
+    if (renew && (await renew(url))) return
+    if (signal.aborted) return
+    // Falha real: capa é enfeite, então cai na tipográfica, que é um estado
+    // desenhado de propósito e não um erro para o usuário.
+    const fallback: FileCover = { kind: 'none', value: '' }
+    cacheCover(target.id, fallback)
+    cover.value = fallback
   }
 
   watch(

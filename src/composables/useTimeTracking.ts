@@ -216,12 +216,17 @@ export function useTimeTracking() {
   }
 }
 
-/** Lista reativa de entradas (aceita filtros reativos). */
-export function useTimeEntries(filters: MaybeRef<EntriesFilters> = {}) {
+/**
+ * Lista reativa de entradas (aceita filtros reativos). `enabled` deixa a tela
+ * buscar só quando a parte que mostra a lista está aberta (no /time, a aba
+ * Pessoal: Equipe e Fechamento não mostram entradas; spec 08, M7).
+ */
+export function useTimeEntries(filters: MaybeRef<EntriesFilters> = {}, enabled: MaybeRef<boolean> = true) {
   return useQuery({
     queryKey: computed(() => timeKeys.entriesList(unref(filters))),
     queryFn: () => timeService.getEntries(unref(filters)),
     staleTime: 1000 * 15,
+    enabled: computed(() => unref(enabled)),
   })
 }
 
@@ -235,6 +240,8 @@ export function useTimeSummary(
   // Período "Tudo" é a consulta cara do backend e o histórico antigo não muda:
   // quem chama pode pedir cache mais longo. Ver `useTimePeriod.staleTime`.
   staleTime: MaybeRef<number> = 1000 * 15,
+  // Como em `useTimeEntries`: só busca quando a parte que mostra está aberta.
+  enabled: MaybeRef<boolean> = true,
 ) {
   const withTz = computed(() => {
     const f = unref(filters)
@@ -244,5 +251,6 @@ export function useTimeSummary(
     queryKey: computed(() => timeKeys.summaryFor(withTz.value)),
     queryFn: () => timeService.summary(withTz.value),
     staleTime: computed(() => unref(staleTime)),
+    enabled: computed(() => unref(enabled)),
   })
 }

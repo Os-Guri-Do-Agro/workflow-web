@@ -49,6 +49,19 @@ function writeSnapshot(data: TodayResponse) {
 }
 
 /**
+ * Chave, busca e validade do `GET /user/today`: a MESMA fábrica serve o
+ * `useToday` e o pré-carregamento da rota (`export const prefetch` do
+ * DashboardView, spec central/09, X4). Mudou uma, mudou as duas.
+ */
+export function todayQuery() {
+  return {
+    queryKey: todayKeys.all,
+    queryFn: () => todayService.get(),
+    staleTime: 20_000,
+  }
+}
+
+/**
  * O `GET /user/today` (spec central/05) com o relógio da tela.
  *
  * - Atualiza a cada 60 s só com a aba visível (`refetchIntervalInBackground`
@@ -65,9 +78,7 @@ export function useToday() {
   const queryClient = useQueryClient()
   const snap = readSnapshot()
   const query = useQuery({
-    queryKey: todayKeys.all,
-    queryFn: () => todayService.get(),
-    staleTime: 20_000,
+    ...todayQuery(),
     refetchInterval: TODAY_REFRESH_MS,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,

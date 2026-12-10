@@ -29,7 +29,10 @@ import shareService from '@/service/share/share-service'
 import aiService from '@/service/ai/ai-service'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { useToast } from '@/composables/useToast'
+import { undoToast } from '@/composables/ux'
+import { todayDateOnly } from '@/utils/date'
 import { monthKeyOf, parseDate } from '../roadmap-meta'
+import { lookaheadYear, mergeMonths } from '../roadmap-lookahead'
 
 export interface RoadmapTotals {
   activities: number
@@ -83,15 +86,39 @@ export function useRoadmap() {
   // Sem papel resolvido ainda, a tela não bloqueia: o backend é quem nega.
   const canEdit = computed(() => (workspace.activeRole ? workspace.canEdit : true))
 
-  async function loadMonths() {
-    const response = await roadmapMonthlyService.getYear(year.value)
-    months.value = response.months.map((month) => ({
+  /**
+   * Meses do ano seguinte que a agenda "Próximos 14 dias" alcança (de 18/12 em
+   * diante). Só leitura de agenda: a visão Ano e o resumo continuam em `months`.
+   */
+  const lookahead = ref<RoadmapMonth[]>([])
+  /** `months` + `lookahead`: é o que a visão Mês desenha (calendário e agenda). */
+  const agendaMonths = computed(() => mergeMonths(months.value, lookahead.value))
+
+  /** Focos removidos com o "Desfazer" ainda aberto: uma recarga não os traz de volta. */
+  const hiddenFocus = new Set<string>()
+
+  function normalizeMonth(month: RoadmapMonth): RoadmapMonth {
+    return {
       ...month,
-      focusItems: [...month.focusItems].sort((a, b) => a.order - b.order),
+      focusItems: [...month.focusItems].filter((f) => !hiddenFocus.has(f.id)).sort((a, b) => a.order - b.order),
       entries: [...month.entries],
       photos: [...month.photos],
       deliveries: [...(month.deliveries ?? [])],
-    }))
+    }
+  }
+
+  async function loadMonths() {
+    const shown = year.value
+    const nextYear = lookaheadYear(todayDateOnly(), shown)
+    const [response, next] = await Promise.all([
+      roadmapMonthlyService.getYear(shown),
+      // O ano seguinte é extra: se falhar, a agenda só não cruza o ano.
+      nextYear ? roadmapMonthlyService.getYear(nextYear).catch(() => null) : Promise.resolve(null),
+    ])
+    // Resposta de um ano que já não está à vista (troca rápida de ano) é descartada.
+    if (shown !== year.value) return
+    months.value = response.months.map(normalizeMonth)
+    lookahead.value = (next?.months ?? []).map(normalizeMonth)
     inTestingAvailable.value = Array.isArray(response.inTesting)
     inTesting.value = response.inTesting ?? []
   }
@@ -101,6 +128,8 @@ export function useRoadmap() {
     if (!id) return
     try {
       const payload = (await quarterService.getCompanyRoadMap(id)) as Record<string, unknown>
+      // Troca de empresa no meio da carga: a resposta é da anterior.
+      if (id !== companyId.value) return
       milestones.value = asArray<RoadmapMilestoneDto>(payload?.milestones)
         .filter((m) => m && typeof m.date === 'string')
         .map((m) => ({ ...m, testStart: m.testStart ?? null }))
@@ -112,16 +141,22 @@ export function useRoadmap() {
     }
   }
 
+  // Só a ÚLTIMA carga mexe em `loading`, `loaded` e `loadError`: trocar de ano
+  // duas vezes seguidas não deixa a resposta atrasada apagar o estado da nova.
+  let loadSeq = 0
   async function load() {
+    const mine = ++loadSeq
     loading.value = true
     try {
       await Promise.all([loadMonths(), loadMilestones()])
+      if (mine !== loadSeq) return
       loadError.value = ''
       loaded.value = true
     } catch (err) {
+      if (mine !== loadSeq) return
       loadError.value = apiErrorMessage(err, 'Não foi possível carregar o roadmap')
     } finally {
-      loading.value = false
+      if (mine === loadSeq) loading.value = false
     }
   }
 
@@ -140,8 +175,9 @@ export function useRoadmap() {
     if (now && now !== before) void load()
   })
 
+  /** Procura no ano à vista e, depois, no ano seguinte da agenda (janeiro visto em dezembro). */
   function monthByKey(key: string): RoadmapMonth | undefined {
-    return months.value.find((m) => m.key === key)
+    return months.value.find((m) => m.key === key) ?? lookahead.value.find((m) => m.key === key)
   }
 
   async function ensureMonthId(key: string): Promise<string> {
@@ -255,15 +291,43 @@ export function useRoadmap() {
     }
   }
 
-  async function removeFocus(monthKey: string, focusId: string): Promise<void> {
+  /**
+   * Remover foco é reversível (X3): some da tela na hora e o "Desfazer" fica
+   * 6 s. A API não tem restaurar, então é o modo ADIADO: o `DELETE` só sai
+   * quando o toast fecha sem Desfazer (ou a aba fecha). Se o `DELETE` falhar,
+   * o foco volta ao mesmo lugar.
+   */
+  function removeFocus(monthKey: string, focusId: string): void {
     const month = monthByKey(monthKey)
     if (!month?.id) return
-    try {
-      await roadmapMonthlyService.removeFocus(month.id, focusId)
-      month.focusItems = month.focusItems.filter((f) => f.id !== focusId)
-    } catch (err) {
-      showError(apiErrorMessage(err, 'Não foi possível remover o foco'))
+    const monthId = month.id
+    const index = month.focusItems.findIndex((f) => f.id === focusId)
+    if (index < 0) return
+    const item = month.focusItems[index]!
+    hiddenFocus.add(focusId)
+    month.focusItems = month.focusItems.filter((f) => f.id !== focusId)
+
+    // Volta pelo mês ATUAL da lista (uma recarga no meio troca os objetos).
+    const putBack = () => {
+      hiddenFocus.delete(focusId)
+      const target = monthByKey(monthKey)
+      if (!target || target.focusItems.some((f) => f.id === focusId)) return
+      const next = [...target.focusItems]
+      next.splice(Math.min(index, next.length), 0, item)
+      target.focusItems = next
     }
+
+    undoToast({
+      message: 'Foco removido',
+      description: item.text,
+      undo: putBack,
+      commit: async () => {
+        await roadmapMonthlyService.removeFocus(monthId, focusId)
+        hiddenFocus.delete(focusId)
+      },
+      commitErrorMessage: 'Não deu para remover o foco. Ele voltou para a lista.',
+      onCommitError: putBack,
+    })
   }
 
   async function uploadPhotos(monthKey: string, files: File[]): Promise<void> {
@@ -388,6 +452,7 @@ export function useRoadmap() {
   return {
     year,
     months,
+    agendaMonths,
     inTesting,
     inTestingAvailable,
     milestones,

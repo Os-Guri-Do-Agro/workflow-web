@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, watch, nextTick, provide } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Search, User, X } from 'lucide-vue-next'
 import { useWorkspaceStore, type ActivityItem } from '@/stores/workspaceStores'
@@ -21,6 +21,9 @@ import { taskKey } from '@/features/tasks/task-key'
 import { useCollapsedColumns } from '@/features/tasks/composables/useCollapsedColumns'
 import { useBoardPager } from '@/features/tasks/composables/useBoardPager'
 import { useCardLongPress } from '@/features/tasks/composables/useCardLongPress'
+import { toast as sonner } from 'vue-sonner'
+import { optimisticErrorMessage } from '@/composables/ux'
+import { CARD_UNREAD_KEY, CompanyUnreadSource, type CardUnread } from '@/components/tasks/card-unread'
 
 const { error: showError, success: showSuccess } = useToast()
 
@@ -183,6 +186,27 @@ const companies = computed(() => {
       name: c.company.name,
     })) || []
   )
+})
+
+// Comentários novos no card (spec central/10): o board agregado mistura
+// empresas, então é UM `useCommentUnread` por empresa (`CompanyUnreadSource` no
+// template), nunca um por card. O card lê pela injeção.
+const unreadByCompany = reactive<Record<string, Map<string, CardUnread>>>({})
+
+function onUnreadChange(companyId: string, map: Map<string, CardUnread> | null) {
+  if (map) unreadByCompany[companyId] = map
+  else delete unreadByCompany[companyId]
+}
+
+const companyOfTask = computed(() => {
+  const map = new Map<string, string>()
+  for (const a of workspace.workspaceData?.activities ?? []) map.set(a.id, a.companyId)
+  return map
+})
+
+provide(CARD_UNREAD_KEY, (id: string) => {
+  const companyId = companyOfTask.value.get(id)
+  return (companyId && unreadByCompany[companyId]?.get(id)) || null
 })
 
 /** Valor sentinela: "sem responsável" precisa ser selecionável, e null já é "todos". */
@@ -364,6 +388,9 @@ watch(
 async function loadData() {
   const hasStaleData = workspace.workspaceData?.activities.some((a) => !a.monthId)
   if (hasStaleData) workspace.workspaceData = null
+  // Pré-carregado no hover do link ou visto há pouco: aparece na hora e a busca
+  // abaixo atualiza por trás (spec central/09, X4).
+  workspace.hydrateFromCache()
   // Skeleton só quando não há nada para mostrar. Com o painel de detalhe aberto
   // por cima, cada autosave devolve um `activity:updated` que cai aqui: trocar o
   // board inteiro por skeleton a cada gravação piscava a tela atrás do painel.
@@ -495,8 +522,10 @@ async function updateTaskStatus(task: ActivityItem, newStatus: ColumnStatus) {
     // coluna Revisados antes da migração).
     task.status = previousStatus
     task.testSignal = previousSignal
-    const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-    showError(message ?? 'Não foi possível mover a atividade')
+    // A frase e o "Tentar de novo" do padrão (spec central/09, X2 e X9).
+    sonner.error(optimisticErrorMessage(error, 'Não deu para mover a tarefa. Ela voltou para onde estava.'), {
+      action: { label: 'Tentar de novo', onClick: () => void updateTaskStatus(task, newStatus) },
+    })
   }
 }
 
@@ -575,6 +604,12 @@ function onSheetSelect(status: ColumnStatus) {
 
 <template>
   <div class="board-page">
+    <CompanyUnreadSource
+      v-for="c in companies"
+      :key="c.id"
+      :company-id="c.id"
+      @change="onUnreadChange"
+    />
     <!-- Header -->
     <header class="page-header">
       <div class="header-main">

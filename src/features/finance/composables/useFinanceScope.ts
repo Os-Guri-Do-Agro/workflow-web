@@ -1,7 +1,8 @@
 import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { safeStorage } from '@/utils/safe-storage'
-import { addMonths, currentYm, isYm, previousYm } from '../finance-labels'
+import { monthFrom, yearFrom } from '../entries-filter'
+import { addMonths, currentYm, previousYm } from '../finance-labels'
 
 /**
  * Empresas e período das telas do Financeiro.
@@ -36,6 +37,28 @@ export interface ScopeCompany {
   name: string
 }
 
+/** A última escolha de empresas guardada no navegador. */
+export function storedScope(): string[] {
+  return stored.value
+}
+
+/**
+ * Empresas escolhidas (pura, também usada pelo pré-carregamento da rota): a da
+ * URL, senão a última guardada; só as que a tela mostra. Tela de UMA empresa:
+ * a primeira válida, ou a primeira da lista.
+ */
+export function scopeSelection(list: ScopeCompany[], urlValue: unknown, storedIds: string[], single = false): string[] {
+  const ids = (parseIds(urlValue) ?? storedIds).filter((id) => list.some((c) => c.companyId === id))
+  if (!single) return ids
+  const first = ids[0] ?? list[0]?.companyId
+  return first ? [first] : []
+}
+
+/** Ids que vão para a API: a escolha ou, em "Todas", todas as da tela. */
+export function scopeApiIds(list: ScopeCompany[], selected: string[]): string[] {
+  return selected.length ? selected : list.map((c) => c.companyId)
+}
+
 /** Troca só as chaves de `patch` na query (null apaga). */
 export function useQueryPatch() {
   const route = useRoute()
@@ -59,19 +82,11 @@ export function useCompanyScope(companies: MaybeRefOrGetter<ScopeCompany[]>, sin
   const patch = useQueryPatch()
 
   const list = computed(() => toValue(companies))
-  const valid = (ids: string[]) => ids.filter((id) => list.value.some((c) => c.companyId === id))
 
-  const selected = computed<string[]>(() => {
-    const fromUrl = parseIds(route.query.empresas)
-    const ids = valid(fromUrl ?? stored.value)
-    if (!single) return ids
-    // Uma só: a primeira válida da escolha, ou a primeira da lista.
-    const first = ids[0] ?? list.value[0]?.companyId
-    return first ? [first] : []
-  })
+  const selected = computed<string[]>(() => scopeSelection(list.value, route.query.empresas, stored.value, single))
 
   /** Ids que vão para a API: a escolha ou, em "Todas", todas as da tela. */
-  const companyIds = computed(() => (selected.value.length ? selected.value : list.value.map((c) => c.companyId)))
+  const companyIds = computed(() => scopeApiIds(list.value, selected.value))
   const companyId = computed(() => companyIds.value[0] ?? '')
   const isAll = computed(() => !single && selected.value.length === 0)
   /** Mais de uma empresa na tela: as linhas mostram de qual empresa são. */
@@ -109,10 +124,7 @@ export function useCompanyScope(companies: MaybeRefOrGetter<ScopeCompany[]>, sin
 export function useMonthParam(param = 'mes', fallback: () => string = currentYm) {
   const route = useRoute()
   const patch = useQueryPatch()
-  const month = computed(() => {
-    const q = route.query[param]
-    return isYm(q) ? q : fallback()
-  })
+  const month = computed(() => monthFrom(route.query, param, fallback))
   const isDefault = computed(() => month.value === fallback())
   function setMonth(ym: string | null) {
     void patch({ [param]: ym && ym !== fallback() ? ym : null, pagina: null })
@@ -131,10 +143,7 @@ export function useYearParam(param = 'ano') {
   const route = useRoute()
   const patch = useQueryPatch()
   const thisYear = () => Number(currentYm().slice(0, 4))
-  const year = computed(() => {
-    const q = Number(route.query[param])
-    return Number.isInteger(q) && q >= 2000 && q <= 2100 ? q : thisYear()
-  })
+  const year = computed(() => yearFrom(route.query, param))
   const isDefault = computed(() => year.value === thisYear())
   function setYear(y: number | null) {
     void patch({ [param]: y && y !== thisYear() ? String(y) : null })

@@ -48,6 +48,7 @@ import SharePanel from './components/host/SharePanel.vue'
 import ShareReminder from './components/host/ShareReminder.vue'
 import TeamMeetingPanel from './components/team/TeamMeetingPanel.vue'
 import { useBookingRealtime, useBookingSettings, useHostBookings } from './composables/useBookingSettings'
+import { MEETING_PARAM, meetingIdFrom } from './booking-deeplink'
 import { useShareKit } from './composables/useShareKit'
 import { browserTimeZone, formatTime, relativeDayLabel } from './booking-time'
 import './styles/booking.css'
@@ -76,13 +77,22 @@ const page = computed(() => data.value?.page ?? null)
 
 const tab = computed<Tab>({
   get: () => {
+    // Endereço de uma reunião (`?reuniao=`, C21): o detalhe mora na aba Reuniões.
+    if (meetingIdFrom(route.query)) return 'reunioes'
     const q = String(route.query.tab ?? '')
     return (TABS.some((t) => t.key === q) ? q : 'reunioes') as Tab
   },
   set: (value) => {
-    void router.replace({ query: { ...route.query, tab: value === 'reunioes' ? undefined : value } })
+    void router.replace({
+      query: { ...route.query, tab: value === 'reunioes' ? undefined : value, [MEETING_PARAM]: undefined },
+    })
   },
 })
+
+/** Abre o detalhe da reunião pela URL (o painel da aba Reuniões escuta o parâmetro). */
+function openMeeting(id: string) {
+  void router.replace({ query: { ...route.query, tab: undefined, [MEETING_PARAM]: id } })
+}
 
 const googleOk = computed(() => !!data.value?.google.connected && data.value.google.healthy)
 
@@ -252,7 +262,11 @@ async function onGoogleChanged() {
         </div>
 
         <div class="bv-sum__stats">
-          <button type="button" class="bv-stat bv-stat--next" @click="tab = 'reunioes'">
+          <button
+            type="button"
+            class="bv-stat bv-stat--next"
+            @click="nextBooking ? openMeeting(nextBooking.id) : (tab = 'reunioes')"
+          >
             <span class="bv-stat__label">Próxima reunião</span>
             <span v-if="upcoming.isLoading.value" class="bv-stat__value"><span class="bk-skel" style="width: 140px; height: 15px" /></span>
             <span v-else-if="nextBooking" class="bv-stat__value">

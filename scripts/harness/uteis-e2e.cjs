@@ -88,7 +88,8 @@ let restore = async () => {}
 
   // 1. Ctrl+K pela chave
   await p.keyboard.press('Control+k')
-  await p.waitForTimeout(400)
+  // O Ctrl K carrega sob demanda (spec central/09): espera o campo antes de digitar.
+  await p.locator('.palette-input').waitFor({ timeout: 8000 })
   await p.keyboard.type(key)
   // Dentro da paleta: o Meu dia atrás dela também mostra o título.
   const found = await p
@@ -107,7 +108,7 @@ let restore = async () => {}
   await p.keyboard.press('Escape')
   await p.waitForTimeout(300)
   await p.keyboard.press('Control+k')
-  await p.waitForTimeout(300)
+  await p.locator('.palette-input').waitFor({ timeout: 8000 })
   await p.keyboard.type('cadastro do pet')
   await p.waitForTimeout(900)
   check('Ctrl+K acha pelo título sem acento/caixa', (await p.locator('.cmd-item:has-text("cadastro do pet")').count()) > 0)

@@ -1,4 +1,4 @@
-import { useQueries } from '@tanstack/vue-query'
+import { useQueries, useQueryClient } from '@tanstack/vue-query'
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import timeService, {
   type CompanyLive,
@@ -224,6 +224,7 @@ export function useTeamTime(
 ) {
   const { range, pulseRange, staleTime } = period
   const workspace = useWorkspaceStore()
+  const queryClient = useQueryClient()
   const { me } = useCurrentUser()
 
   /** Empresas do usuário; cai para a ativa enquanto o workspace não carregou. */
@@ -472,9 +473,14 @@ export function useTeamTime(
         const next = { ...runningByUser.value }
         delete next[p.userId]
         runningByUser.value = next
+        // O tempo que o colega acabou de fechar entra no total dele: sem isto o
+        // ranking só subia no próximo foco da janela. O evento não traz a
+        // empresa, então vale para os relatórios montados (só os ativos buscam).
+        void queryClient.invalidateQueries({ queryKey: ['time', 'company-report'], refetchType: 'active' })
       },
-      // Reconexão: perdeu eventos enquanto offline; recarrega o estado ao vivo.
-      reconnect: () => liveQueries.value.forEach((q) => void q.refetch()),
+      // Reconexão: NADA aqui. O `startRealtimeQuerySync` (main.ts) já refaz
+      // toda consulta ativa no `reconnect`, o `company-live` incluso; refazer
+      // de novo aqui era a segunda chamada por empresa (spec 08, M7).
     }) as (() => void) | null
   })
   onUnmounted(() => {

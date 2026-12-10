@@ -44,6 +44,7 @@ import {
   CalendarDays,
   FileText,
   ListChecks,
+  MessageSquare,
   MoreHorizontal,
   Paperclip,
   Repeat,
@@ -52,6 +53,8 @@ import {
 import { tagColorVar, type TagLike } from '@/components/ui/tag-palette'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import TestSignalDot from '@/components/tasks/TestSignalDot.vue'
+import { useInjectedCardUnread } from '@/components/tasks/card-unread'
+import { unreadLabel } from '@/components/tasks/card-unread-label'
 import TestPlatformChecks from '@/components/tasks/TestPlatformChecks.vue'
 import { requiredPlatforms } from '@/features/tasks/test-platforms'
 import { splitTaskTitle } from '@/features/tasks/task-title'
@@ -127,6 +130,12 @@ const props = withDefaults(
     omitPerson?: string | null
     /** Empresa da tarefa (o `/board` mistura empresas). Vai no sinal do teste. */
     companyId?: string | null
+    /**
+     * Comentários novos para quem vê (spec central/10, "Onde mostrar os não
+     * lidos"): o board chama `useCommentUnread` UMA vez (no `/board`, uma por
+     * empresa) e passa o da tarefa. Sem novos, `null` ou `count` 0: nada aparece.
+     */
+    unread?: { count: number; mentioned: boolean } | null
   }>(),
   {
     taskKey: null,
@@ -139,6 +148,7 @@ const props = withDefaults(
     pending: false,
     omitPerson: null,
     companyId: null,
+    unread: null,
   },
 )
 
@@ -219,6 +229,19 @@ const attachmentCount = computed(
   () => props.task._count?.attachments ?? props.task.attachments?.length ?? 0,
 )
 const docCount = computed(() => props.task._count?.docs ?? 0)
+
+const injectedUnread = useInjectedCardUnread()
+
+/** "2 comentários novos" / "Mencionaram você num comentário novo" (leitor de tela e title). */
+const unreadInfo = computed(() => {
+  // Card otimista e rotina virtual não têm conversa no servidor.
+  const source = props.unread ?? (props.pending ? null : injectedUnread?.(props.task.id) ?? null)
+  const count = source?.count ?? 0
+  if (count <= 0) return null
+  const mentioned = !!source?.mentioned
+  const label = unreadLabel(count, mentioned)
+  return label ? { count, mentioned, label } : null
+})
 
 const tagsInteractive = computed(() => props.activeTags !== null)
 
@@ -467,6 +490,18 @@ function cancelFromKey() {
           :title="`Prioridade ${priority.label}`"
         >
           <component :is="priority.icon" :size="14" />
+        </span>
+        <span
+          v-if="unreadInfo"
+          class="card__unread"
+          role="img"
+          :aria-label="unreadInfo.label"
+          :title="unreadInfo.label"
+          data-testid="card-unread"
+        >
+          <span v-if="unreadInfo.mentioned" class="card__unread-at" aria-hidden="true">@</span>
+          <MessageSquare :size="12" :stroke-width="2" aria-hidden="true" />
+          <span aria-hidden="true">{{ unreadInfo.count }}</span>
         </span>
         <span v-if="people.length" class="avatars">
           <PersonAvatar
@@ -829,6 +864,24 @@ function cancelFromKey() {
 
 .card__prio {
   display: inline-flex;
+}
+
+/* Comentários novos (spec central/10): ícone de 12px e número no acento, peso
+   700, na mesma linha de 16px da meta (não cresce o card). Só com novos. */
+.card__unread {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+}
+
+.card__unread-at {
+  font-weight: 700;
 }
 
 /* ── Avatares: PersonAvatar de 20px (foto ou iniciais no tom), sem anel colorido ── */

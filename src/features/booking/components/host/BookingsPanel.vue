@@ -12,6 +12,8 @@
  * às 18h dela.
  */
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import {
   CalendarCheck2,
   CalendarX2,
@@ -32,15 +34,19 @@ import {
 import AppSelect from '@/components/ui/AppSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useToast } from '@/composables/useToast'
-import type {
-  BookingEventType,
-  BookingSearchParams,
-  HostBooking,
-  SearchScope,
+import { isRefreshingList, useDelayedFlag } from '@/composables/ux'
+import { getApiErrorMessage } from '@/service/api'
+import {
+  bookingService,
+  type BookingEventType,
+  type BookingSearchParams,
+  type HostBooking,
+  type SearchScope,
 } from '@/service/booking/booking-service'
 import BookingAvatar from '../BookingAvatar.vue'
 import BookingDetailDialog from './BookingDetailDialog.vue'
-import { useBookingSearch } from '../../composables/useBookingSettings'
+import { bookingKeys, useBookingSearch } from '../../composables/useBookingSettings'
+import { MEETING_PARAM, findCachedBooking, meetingIdFrom } from '../../booking-deeplink'
 import {
   addDays,
   browserTimeZone,
@@ -80,8 +86,14 @@ const params = computed<BookingSearchParams>(() => ({
   page: page.value,
   pageSize: PAGE_SIZE,
 }))
-const { data, isLoading, isError, isFetching, refetch } = useBookingSearch(params)
+const search = useBookingSearch(params)
+const { data, isLoading, isError, refetch } = search
+/** Fio discreto só enquanto a lista do filtro anterior espera a nova (X4); a atualização sozinha não anima. */
+const refreshing = isRefreshingList(search)
 const { error: showError } = useToast()
+const route = useRoute()
+const router = useRouter()
+const queryClient = useQueryClient()
 
 const tz = browserTimeZone()
 const today = todayKey(tz)
@@ -158,12 +170,74 @@ function clearFilters() {
 }
 
 // ─── Detalhe ────────────────────────────────────────────────────────────────
+// O detalhe aberto mora na URL (`?reuniao=<id>`, spec central/03, C21): o
+// "Abrir" do Hoje cai direto nele, recarregar a página mantém, e fechar tira.
 const detailOpen = ref(false)
 const selected = ref<HostBooking | null>(null)
+const opening = ref(false)
+/** "abrindo a reunião..." só se a espera passar de 200 ms (X5). */
+const openingShown = useDelayedFlag(opening, { delay: 200 })
+let openSeq = 0
+
+function setMeetingParam(id: string | null) {
+  if (meetingIdFrom(route.query) === id) return
+  void router.replace({ query: { ...route.query, [MEETING_PARAM]: id ?? undefined } })
+}
+
 function openDetail(booking: HostBooking) {
+  openSeq++
+  opening.value = false
   selected.value = booking
   detailOpen.value = true
+  setMeetingParam(booking.id)
 }
+
+async function openById(id: string) {
+  if (detailOpen.value && selected.value?.id === id) return
+  const seq = ++openSeq
+  // Na lista à vista ou em outra lista do cache (as "próximas" do resumo): abre na hora.
+  const known =
+    items.value.find((b) => b.id === id) ??
+    findCachedBooking<HostBooking>(queryClient.getQueriesData({ queryKey: bookingKeys.all }), id)
+  if (known) {
+    selected.value = known
+    detailOpen.value = true
+    return
+  }
+  // Fora da lista (passada, cancelada, outra página): o detalhe vem da API e o diálogo não pede de novo.
+  opening.value = true
+  try {
+    const detail = await bookingService.bookingDetail(id)
+    if (seq !== openSeq || meetingIdFrom(route.query) !== id) return
+    selected.value = detail
+    detailOpen.value = true
+  } catch (e) {
+    if (seq !== openSeq) return
+    showError(getApiErrorMessage(e, 'Não foi possível abrir essa reunião. Ela pode ter sido apagada ou ser de outra agenda.'))
+    setMeetingParam(null)
+  } finally {
+    if (seq === openSeq) opening.value = false
+  }
+}
+
+watch(
+  () => meetingIdFrom(route.query),
+  (id) => {
+    if (id) {
+      void openById(id)
+      return
+    }
+    // O parâmetro saiu (voltar do navegador, outro link): o diálogo fecha junto.
+    openSeq++
+    opening.value = false
+    if (detailOpen.value) detailOpen.value = false
+  },
+  { immediate: true },
+)
+
+watch(detailOpen, (isOpen) => {
+  if (!isOpen) setMeetingParam(null)
+})
 
 // ─── Link (estado vazio) ────────────────────────────────────────────────────
 const copied = ref(false)
@@ -214,7 +288,8 @@ async function copyLink() {
     <p class="bp__tz" :title="`Horários mostrados no fuso do seu navegador: ${tzName}`">
       <Globe :size="13" />
       {{ tzName }}
-      <span v-if="isFetching && !isLoading" class="bp__refreshing">atualizando...</span>
+      <span v-if="openingShown" class="bp__refreshing" role="status">abrindo a reunião...</span>
+      <span v-else-if="refreshing" class="bp__refreshing">atualizando...</span>
     </p>
 
     <div v-if="isLoading" class="bp__loading" aria-busy="true">

@@ -11,11 +11,15 @@
  * O ícone da família aparece em TODOS os modos, como selo no canto: é o que
  * mantém a leitura por tipo funcionando mesmo quando a capa é uma foto.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useElementVisibility } from '@vueuse/core'
 import { iconOf, kindOf, labelOf } from '@/utils/file-kind'
 import { coverLabelOf, paletteOf } from '@/features/drive/file-palette'
 import { useFileCover } from '@/features/drive/composables/useFileCover'
+import {
+  previewUrlFor,
+  renewPreviewUrl,
+} from '@/features/drive/composables/usePreviewUrl'
 import type { DriveFile } from '@/features/drive/types'
 
 const props = withDefaults(
@@ -40,26 +44,66 @@ const root = ref<HTMLElement | null>(null)
 const elementVisible = useElementVisibility(root)
 const visible = computed(() => elementVisible.value && props.mode === 'rich')
 
+/**
+ * URL da capa: a renovada (quando a da listagem venceu) ou a da listagem.
+ * Ver `usePreviewUrl` (spec central/08, D14).
+ */
+const previewUrl = computed(() => previewUrlFor(props.file.id, props.file.previewUrl))
+
 const target = computed(() => ({
   id: props.file.id,
   filename: props.file.name,
   mimeType: props.file.mimeType,
-  previewUrl: props.file.previewUrl,
+  previewUrl: previewUrl.value,
 }))
 
-const derived = useFileCover(target, visible)
+const derived = useFileCover(target, visible, (failedUrl) =>
+  renewPreviewUrl(props.file.id, failedUrl),
+)
 const kind = computed(() => kindOf(target.value))
 const palette = computed(() => paletteOf(kind.value))
 const icon = computed(() => iconOf(target.value))
 const label = computed(() => coverLabelOf(props.file.name, labelOf(target.value)))
 
-/** Em `thumb`, a única capa possível é a imagem já assinada. */
+/**
+ * Imagem que não carregou (URL assinada vencida): `renewing` esconde o `<img>`
+ * quebrado e deixa só o fundo da família até a URL nova carregar (sem ícone
+ * quebrado nem o glifo piscando no meio); `failed` cai no glifo do tipo.
+ */
+type ImageState = 'ok' | 'renewing' | 'failed'
+const imageState = ref<ImageState>('ok')
+watch(
+  () => props.file.id,
+  () => {
+    imageState.value = 'ok'
+  },
+)
+
+/** Imagem aponta direto para a URL atual nos dois modos; o resto vem do derivado. */
 const cover = computed(() => {
-  if (props.mode === 'rich') return derived.value
-  return props.file.previewUrl && kind.value === 'image'
-    ? ({ kind: 'image', value: props.file.previewUrl } as const)
-    : null
+  if (kind.value === 'image') {
+    if (!previewUrl.value || imageState.value === 'failed') return null
+    return { kind: 'image', value: previewUrl.value } as const
+  }
+  return props.mode === 'rich' ? derived.value : null
 })
+
+async function onImageError(): Promise<void> {
+  const current = cover.value
+  // Só a imagem assinada vence; o `canvas` é data URL local.
+  if (current?.kind !== 'image') return
+  const fileId = props.file.id
+  const failedUrl = current.value
+  imageState.value = 'renewing'
+  const renewed = await renewPreviewUrl(fileId, failedUrl)
+  if (props.file.id !== fileId) return
+  // Sem URL nova (ou a mesma de antes, que não dispararia outro `load`): glifo.
+  if (!renewed || previewUrl.value === failedUrl) imageState.value = 'failed'
+}
+
+function onImageLoad(): void {
+  if (imageState.value === 'renewing') imageState.value = 'ok'
+}
 
 const isMedia = computed(
   () => cover.value?.kind === 'image' || cover.value?.kind === 'canvas',
@@ -82,8 +126,11 @@ const compact = computed(() => (props.height ?? 150) < 72)
       :src="cover!.value"
       :alt="file.name"
       class="fc-media"
+      :class="{ 'fc-media--hold': imageState === 'renewing' }"
       loading="lazy"
       decoding="async"
+      @error="onImageError"
+      @load="onImageLoad"
     />
 
     <pre v-else-if="cover?.kind === 'text'" class="fc-text">{{ cover.value }}</pre>
@@ -141,6 +188,11 @@ const compact = computed(() => (props.height ?? 150) < 72)
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+/* Renovando a URL: o fundo da família segura o lugar, sem ícone quebrado. */
+.fc-media--hold {
+  visibility: hidden;
 }
 
 .fc-text {

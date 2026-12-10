@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client'
+import type { Socket } from 'socket.io-client'
 import { apiBaseUrl } from '@/service/api'
 import type { AppNotification } from '@/service/inbox/inbox-service'
 import type { TimeEntry, TeamLiveEntry, TeamStoppedPayload } from '@/service/time/time-service'
@@ -261,8 +261,39 @@ function bindEvents(target: Socket) {
   })
 }
 
+/**
+ * O `socket.io-client` (~116 KB sem minificar) desce sob demanda, no primeiro
+ * pedido de conexão, e não no pacote de ENTRADA (spec central/09, X10): quem
+ * abre o login ou um link público não baixa. A API pública não mudou:
+ * `connect`/`subscribe` continuam síncronos e devolvem o "desinscrever" na
+ * hora; o handler entra no conjunto ANTES de o socket existir, então nenhum
+ * `connect` se perde (a ordem continua: inscreve, depois conecta).
+ */
+type IoFactory = (typeof import('socket.io-client'))['io']
+let ioLoading: Promise<IoFactory> | null = null
+function loadIo(): Promise<IoFactory> {
+  if (!ioLoading) {
+    ioLoading = import('socket.io-client').then(
+      (mod) => mod.io,
+      (error: unknown) => {
+        // Pedaço que não desceu (rede caiu no meio): o próximo pedido tenta de novo.
+        ioLoading = null
+        throw error
+      },
+    )
+  }
+  return ioLoading
+}
+
+/**
+ * Sobe a cada `disconnect` (logout): um carregamento que termina depois do
+ * logout não cria socket nenhum com a sessão que já saiu.
+ */
+let generation = 0
+
 /** Derruba o socket atual e zera o estado do módulo (sem mexer nos handlers). */
 function teardownSocket() {
+  generation++
   if (!socket) return
   socket.removeAllListeners()
   socket.disconnect()
@@ -271,10 +302,8 @@ function teardownSocket() {
   hasConnectedOnce = false
 }
 
-function getSocket() {
-  const token = localStorage.getItem('token')
-  if (!token) return null
-
+/** Cria (se preciso) e conecta o socket com o token de agora. */
+function openSocket(io: IoFactory, token: string) {
   // Token diferente do usado no handshake = outro usuário logou nesta aba. O
   // socket antigo segue autenticado como o anterior (trocar `auth` não refaz o
   // handshake de um socket já conectado), então ele tem que cair.
@@ -293,27 +322,49 @@ function getSocket() {
   }
 
   socket.auth = { token }
-  return socket
+  if (!socket.connected) socket.connect()
+}
+
+/**
+ * Pede a conexão. Devolve `false` sem token (nada a conectar), como o antigo
+ * `getSocket()` nulo. Com o pacote já carregado, conecta na hora (mesmo tick,
+ * como antes); senão, assim que ele chegar, se a sessão ainda for a mesma.
+ */
+function requestConnection(): boolean {
+  const token = localStorage.getItem('token')
+  if (!token) return false
+
+  if (socket) {
+    if (handshakeToken === token) {
+      socket.auth = { token }
+      if (!socket.connected) socket.connect()
+      return true
+    }
+    teardownSocket()
+  }
+
+  const startedAt = generation
+  void loadIo()
+    .then((io) => {
+      if (startedAt !== generation) return
+      const current = localStorage.getItem('token')
+      if (current) openSocket(io, current)
+    })
+    .catch(() => {
+      /* sem rede: o próximo connect/subscribe tenta de novo */
+    })
+  return true
 }
 
 const realtimeService = {
   connect(handlers: RealtimeHandlers = {}) {
-    const nextSocket = getSocket()
-    if (!nextSocket) return null
-
-    const unsubscribe = this.subscribe(handlers)
-    if (!nextSocket.connected) nextSocket.connect()
-    return unsubscribe
+    if (!localStorage.getItem('token')) return null
+    return this.subscribe(handlers)
   },
 
   subscribe(nextHandlers: RealtimeHandlers) {
     handlers.add(nextHandlers)
-    const nextSocket = getSocket()
-    if (!nextSocket) {
-      return () => handlers.delete(nextHandlers)
-    }
-
-    if (!nextSocket.connected) nextSocket.connect()
+    requestConnection()
     return () => handlers.delete(nextHandlers)
   },
 

@@ -323,7 +323,8 @@ async function statusOf(db, id) {
         current: document.querySelector('.ms__opt--current')?.getAttribute('data-move-to'),
         heights: [...document.querySelectorAll('.ms__opt')].map((b) => Math.round(b.getBoundingClientRect().height)),
         focusIn: !!document.activeElement?.closest('.ms'),
-        teleported: document.querySelector('.ms-scrim')?.parentElement === document.body,
+        // A folha agora é o BottomSheet comum (spec central/13): o fundo é o `.bs-scrim`.
+        teleported: document.querySelector('.bs-scrim')?.parentElement === document.body,
       }))
       check('folha: coluna atual marcada', sheetInfo.current === 'TODO', sheetInfo.current)
       check('folha: alvos de 48px', sheetInfo.heights.length === 5 && sheetInfo.heights.every((h) => h >= 48), sheetInfo.heights.join(','))

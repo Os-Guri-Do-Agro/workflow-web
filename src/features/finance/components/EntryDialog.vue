@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ArrowDownRight, ArrowUpRight, Receipt, Trash2, X } from 'lucide-vue-next'
-import { toast as sonner } from 'vue-sonner'
+import { useQueryClient } from '@tanstack/vue-query'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
+import { undoToast } from '@/composables/ux'
 import { getApiErrorMessage } from '@/service/api'
 import {
   createEntry,
@@ -16,12 +16,13 @@ import {
   restoreEntry,
   updateEntry,
 } from '@/service/finance/finance-service'
-import type { EntryInput, EntryKind, EntryStatus, FinanceEntry, FinanceFileRef } from '@/service/finance/finance-types'
+import type { EntriesPage, EntryInput, EntryKind, EntryStatus, FinanceEntry, FinanceFileRef } from '@/service/finance/finance-types'
 import MoneyInput from '../../marketing/finance/MoneyInput.vue'
 import { asText, selectItems } from '../../marketing/select-items'
 import { useFileUploads } from '../composables/useFileUploads'
 import { useFinanceInvalidate, useSettings } from '../composables/useFinanceQueries'
 import type { ScopeCompany } from '../composables/useFinanceScope'
+import { withoutEntries } from '../entries-trash'
 import { dateTimeBr, dayBr, entryStatusLabel, todayYmd } from '../finance-labels'
 import FileDrop from './FileDrop.vue'
 import FinanceFileViewer from './FinanceFileViewer.vue'
@@ -207,7 +208,8 @@ async function save() {
 }
 
 // ── Lixeira ──
-const confirmTrash = ref(false)
+// Volta pela Lixeira (spec 09, X3): não pergunta antes; o toast oferece "Desfazer".
+const queryClient = useQueryClient()
 const trashing = ref(false)
 async function trash() {
   const e = props.entry
@@ -215,18 +217,16 @@ async function trash() {
   trashing.value = true
   try {
     await deleteEntry(e.id)
-    confirmTrash.value = false
     emit('update:modelValue', false)
-    await invalidate()
-    sonner.success(`"${e.description}" foi para a lixeira.`, {
-      action: {
-        label: 'Desfazer',
-        onClick: () => {
-          void restoreEntry(e.id)
-            .then(() => invalidate())
-            .then(() => toast.success('Lançamento de volta.'))
-            .catch((err) => toast.error(getApiErrorMessage(err, 'Não foi possível desfazer.')))
-        },
+    // Some da lista já (linha, total e somas); a busca de volta confirma.
+    queryClient.setQueriesData<EntriesPage>({ queryKey: ['finance', 'entries'] }, (old) => (old ? withoutEntries(old, [e.id]) : old))
+    void invalidate()
+    undoToast({
+      message: 'Lançamento na lixeira',
+      description: e.description,
+      undo: async () => {
+        await restoreEntry(e.id)
+        await invalidate()
       },
     })
   } catch (err) {
@@ -416,8 +416,8 @@ const statusItems = computed(() =>
           v-if="entry && canEdit && !fromNote"
           type="button"
           class="mk-btn mk-btn--ghost mk-btn--danger fed-trash"
-          :disabled="saving"
-          @click="confirmTrash = true"
+          :disabled="saving || trashing"
+          @click="trash"
         >
           <Trash2 :size="14" aria-hidden="true" /> Lixeira
         </button>
@@ -430,15 +430,6 @@ const statusItems = computed(() =>
     </form>
   </AppDialog>
 
-  <ConfirmDialog
-    v-model="confirmTrash"
-    title="Mandar para a lixeira?"
-    :message="`O lançamento sai das somas e volta pela Lixeira em até 30 dias.`"
-    confirm-label="Mandar para a lixeira"
-    danger
-    :loading="trashing"
-    @confirm="trash"
-  />
   <FinanceFileViewer v-if="viewer" :files="viewer.files" :index="viewer.index" @close="viewer = null" />
 </template>
 

@@ -5,7 +5,6 @@ import CommandShell from './CommandShell.vue'
 import FocusShell from './FocusShell.vue'
 import CanvasShell from './CanvasShell.vue'
 import MobileShell from './MobileShell.vue'
-import CommandPalette from '@/components/CommandPalette.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 /**
  * Assíncrono porque o painel renderiza markdown da IA, e o markdown puxa o
@@ -17,7 +16,6 @@ const AssistantPanel = defineAsyncComponent(
   () => import('@/components/assistant/AssistantPanel.vue'),
 )
 import AssistantLauncher from '@/components/assistant/AssistantLauncher.vue'
-import WelcomeGuide from '@/components/onboarding/WelcomeGuide.vue'
 import XpTaskbar from './shared/XpTaskbar.vue'
 import XpWindowChrome from './shared/XpWindowChrome.vue'
 import XpDesktop from './shared/XpDesktop.vue'
@@ -38,10 +36,6 @@ import { useServerCutAlert } from '@/composables/useServerCutAlert'
 import { usePushSubscription } from '@/composables/usePushSubscription'
 import { notificationPermission } from '@/composables/useSystemNotification'
 import { useTimerHeartbeat } from '@/composables/useTimerHeartbeat'
-import IdlePermissionPrompt from '@/components/onboarding/IdlePermissionPrompt.vue'
-import IdleAlert from '@/components/onboarding/IdleAlert.vue'
-import IdleProtectionDialog from '@/components/onboarding/IdleProtectionDialog.vue'
-import AbandonedTimerDialog from '@/components/onboarding/AbandonedTimerDialog.vue'
 import { CANVAS_ENABLED } from '@/config/feature-flags'
 import { hasSession } from '@/composables/useSession'
 import { willChooseMode } from '@/features/modes/tab-mode'
@@ -66,6 +60,26 @@ import {
  */
 const StreakCelebration = defineAsyncComponent(
   () => import('@/components/nevo/StreakCelebration.vue'),
+)
+
+/**
+ * Recados e diálogos da moldura logada (spec central/09, X10): todos começam
+ * fechados e só aparecem por estado (guia de boas-vindas, ociosidade,
+ * cronômetro largado). Fora do pacote de ENTRADA, cada um vira um pedaço que
+ * desce logo depois da moldura montar, em paralelo com o código da rota; o
+ * diálogo do cronômetro largado faz a verificação dele assim que chega, como
+ * antes. Quem só abriu o login não baixa nenhum deles.
+ */
+const WelcomeGuide = defineAsyncComponent(() => import('@/components/onboarding/WelcomeGuide.vue'))
+const IdlePermissionPrompt = defineAsyncComponent(
+  () => import('@/components/onboarding/IdlePermissionPrompt.vue'),
+)
+const IdleAlert = defineAsyncComponent(() => import('@/components/onboarding/IdleAlert.vue'))
+const IdleProtectionDialog = defineAsyncComponent(
+  () => import('@/components/onboarding/IdleProtectionDialog.vue'),
+)
+const AbandonedTimerDialog = defineAsyncComponent(
+  () => import('@/components/onboarding/AbandonedTimerDialog.vue'),
 )
 
 const route = useRoute()
@@ -328,8 +342,65 @@ watch(
   { immediate: true },
 )
 
-const paletteRef = ref<InstanceType<typeof CommandPalette> | null>(null)
-const openPalette = () => paletteRef.value?.open()
+// ── Ctrl K sob demanda (spec central/09, X10) ──────────────────────────────
+// A paleta (catálogo, busca, ícones) saiu do pacote de ENTRADA: só monta no
+// primeiro pedido (Ctrl K ou o botão da moldura) e o código dela desce sozinho
+// quando o navegador fica ocioso, então o primeiro Ctrl K não espera a rede.
+// O atalho mora aqui (e não na paleta) para valer antes de ela existir.
+const loadPalette = () => import('@/components/CommandPalette.vue')
+const CommandPalette = defineAsyncComponent(loadPalette)
+type PaletteApi = { open: () => void; toggle: () => void }
+const paletteMounted = ref(false)
+const paletteRef = ref<PaletteApi | null>(null)
+let paletteWanted = false
+
+/** Primeiro pedido monta e abre; depois disso, fala direto com a paleta. */
+function requestPalette(action: 'open' | 'toggle') {
+  const palette = paletteRef.value
+  if (palette) {
+    palette[action]()
+    return
+  }
+  paletteWanted = true
+  paletteMounted.value = true
+}
+watch(paletteRef, (palette) => {
+  if (palette && paletteWanted) {
+    paletteWanted = false
+    palette.open()
+  }
+})
+const openPalette = () => requestPalette('open')
+
+/** Moldura logada de verdade: é só nela que a paleta existe (como antes). */
+const inLoggedShell = computed(
+  () => !bare.value && !marketingPending.value && !marketingOnly.value && !hasNoCompany.value,
+)
+function onPaletteHotkey(e: KeyboardEvent) {
+  if (!(e.ctrlKey || e.metaKey) || e.key !== 'k' || !inLoggedShell.value) return
+  e.preventDefault()
+  requestPalette('toggle')
+}
+onMounted(() => window.addEventListener('keydown', onPaletteHotkey))
+onUnmounted(() => window.removeEventListener('keydown', onPaletteHotkey))
+
+// Código da paleta com o navegador ocioso (só o código; nada monta, nada pede
+// dado). Economia de dados fica de fora: baixa no primeiro Ctrl K.
+let paletteWarmed = false
+watch(
+  inLoggedShell,
+  (inside) => {
+    if (!inside || paletteWarmed) return
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (connection?.saveData) return
+    paletteWarmed = true
+    const warm = () => void loadPalette().catch(() => (paletteWarmed = false))
+    // Safari antigo não tem `requestIdleCallback`.
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warm, { timeout: 4000 })
+    else setTimeout(warm, 2500)
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -353,7 +424,7 @@ const openPalette = () => paletteRef.value?.open()
     <component :is="ActiveShell" @open-command-palette="openPalette">
       <slot />
     </component>
-    <CommandPalette ref="paletteRef" />
+    <CommandPalette v-if="paletteMounted" ref="paletteRef" />
     <!-- Alt+1 Board, Alt+2 Marketing, Alt+3 Financeiro, Alt+0 Tudo (só aqui,
          na moldura logada; spec central/01 v1.1, M18). -->
     <ModeHotkeys />

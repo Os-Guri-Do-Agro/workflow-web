@@ -1,5 +1,6 @@
 import { onBeforeUnmount, type Ref } from 'vue'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { FILTERED_LIST } from '@/composables/ux'
 import realtimeService from '@/service/realtime/realtime-service'
 import {
   bookingService,
@@ -105,10 +106,10 @@ export function useHostBookings(scope: Ref<BookingScope>, enabled: Ref<boolean> 
  */
 export function useBookingSearch(params: Ref<BookingSearchParams>) {
   return useQuery({
+    ...FILTERED_LIST,
     queryKey: [...bookingKeys.all, 'search', params] as const,
     queryFn: () => bookingService.searchBookings(params.value),
     staleTime: 15_000,
-    placeholderData: keepPreviousData,
   })
 }
 

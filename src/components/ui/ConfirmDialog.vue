@@ -42,6 +42,7 @@ function handleConfirm() {
     :label="title"
     size="sm"
     :loading="loading"
+    sheet-on-phone
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="confirm-pad">

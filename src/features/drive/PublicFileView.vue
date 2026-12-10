@@ -17,6 +17,7 @@ import { publicApi } from '@/service/api'
 import { formatBytes, iconOf, labelOf } from '@/utils/file-kind'
 import { coverLabelOf, paletteOf } from '@/features/drive/file-palette'
 import { kindOf } from '@/utils/file-kind'
+import { shareExpiry } from '@/features/drive/link-time'
 
 interface PublicFileMeta {
   file: { name: string; mimeType: string; size: number }
@@ -63,6 +64,11 @@ function fileLike() {
   }
 }
 
+/** "Expira em 17/12 às 14:30": quem recebeu sabe até quando dá para baixar. */
+const expiryLabel = computed(() =>
+  meta.value?.expiresAt ? shareExpiry(meta.value.expiresAt, new Date()).label : '',
+)
+
 /**
  * "PDF · 861 KB", não "PDF (PDF) · 861 KB": a extensão só entra quando
  * acrescenta informação ao nome da família (XLSX sob "Planilha", sim; PDF sob
@@ -101,6 +107,7 @@ const description = computed(() => {
 
         <h1 class="pf-title">{{ meta.file.name }}</h1>
         <p class="pf-msg">{{ description }}</p>
+        <p v-if="expiryLabel" class="pf-exp">{{ expiryLabel }}</p>
 
         <button type="button" class="pf-btn press" @click="download">
           <Download :size="17" />
@@ -118,6 +125,13 @@ const description = computed(() => {
 </template>
 
 <style scoped>
+.pf-exp {
+  margin: -6px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .pf {
   display: flex;
   align-items: center;

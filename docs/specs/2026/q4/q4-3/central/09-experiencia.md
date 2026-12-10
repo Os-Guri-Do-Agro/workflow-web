@@ -159,9 +159,57 @@ DEPOIS: medir com `LABEL=depois ONLY=medir,acoes` no build novo (o roteiro grava
 
 **Como rodar:** `npm i` não precisa. Banco `wf_ux` (`PGPORT=55442 bash marketing-db.sh wf_ux`), API na 3671, `vite build` + `vite preview --port 5272` (PREVIEW, com `VITE_API_URL=http://127.0.0.1:3671` no build) e `vite --port 5271` (WEB, para as peças isoladas). `DIST=<pasta do build> PGPORT=55442 HARNESS_DB=wf_ux node experiencia-e2e.cjs` roda tudo; `ONLY=movimento,pacote,pwa,prefetch,esqueleto,toast,folha,medir,acoes` escolhe partes. Testes de unidade: `node scripts/harness/experiencia-ux.test.mjs` (16 casos).
 
+## Como ficou (rodada LEVEZA-E-CELULAR, 10/12)
+
+Só código; a verificação de ponta a ponta fica com o orquestrador (nada foi aberto em navegador nesta rodada). O celular desta rodada está na spec 13 (C5 a C11).
+
+### Pacote de entrada menor (X10)
+
+- **Ctrl K sob demanda:** `CommandPalette` virou `defineAsyncComponent` no `AppShell` e só monta no primeiro pedido (Ctrl K ou o botão da moldura). O atalho saiu da paleta e mora no `AppShell` (vale antes de ela existir; só na moldura logada, como antes). O código dela desce sozinho com o navegador ocioso (`requestIdleCallback`, até 4 s; nada com economia de dados), então o primeiro Ctrl K não espera a rede. A paleta expõe `open` e `toggle`.
+- **Recados e diálogos da moldura** (`components/onboarding`: guia de boas-vindas, aviso e pedido de permissão de ociosidade, proteção do cronômetro, cronômetro largado) viraram `defineAsyncComponent`: continuam montados no mesmo lugar e descem logo depois da moldura, em paralelo com a rota; o cronômetro largado faz a verificação assim que chega.
+- **`socket.io-client` sob demanda** (`service/realtime/realtime-service.ts`): `import type` no topo e `import('socket.io-client')` no primeiro `connect`/`subscribe`. A API pública não mudou (`connect` devolve `null` sem token e o "desinscrever" na hora; `subscribe`, `isConnected`, `disconnect`). O handler entra no conjunto antes de o socket existir (inscreve, depois conecta, como antes). Um `disconnect` (logout) durante o carregamento cancela a criação; token trocado derruba o socket antigo; pedaço que falhou tenta de novo no próximo pedido.
+- **`GET /company` uma vez só:** `workspace.fetchCompanies()` tem uma ida no ar por vez (quem chama junto recebe a mesma promessa) e aceita `{ maxAgeMs }` para reaproveitar a lista recente. O `CompanySwitcher` (30 s) e o Ctrl K (60 s, antes pedia `/company` a cada abertura) leem da store; o `AppShell` continua buscando sem `maxAgeMs` (dado novo a cada entrada na moldura). Logout sem recarregar zera a "lista recente" (`onSessionReset`).
+- **Cache dos assets na Vercel:** `vercel.json` ganhou `Cache-Control: public, max-age=31536000, immutable` em `/assets/(.*)` (nomes com hash) e um rewrite `/assets/(.*)` para ele mesmo antes do `/(.*)`: asset que não existe mais (aba aberta num deploy antigo) dá 404 em vez de `index.html`, que ficaria guardado um ano no lugar de um JS. Rewrites de robô do `/agendar`, cabeçalhos de frame e CSP intactos. Risco conhecido: um 404 de asset fica guardado também; só morde se um deploy futuro trouxer de volta exatamente o mesmo nome com hash (reverter deploy). A "Skew Protection" da Vercel tiraria esse caso.
+
+| Pacote (vite build, 10/12, KB sem compressão; gzip entre parênteses) | Antes desta rodada | Depois |
+|---|---|---|
+| JS de entrada | 872,1 (291,7) | **809,5 (271,4), -7,2%** |
+| CSS de entrada | 384,1 (57,0) | **364,3 (54,7), -5,2%** |
+| Entrada + rota, Login | 882,4 | 819,8 (-7,1%) |
+| Entrada + rota, Dashboard | 1.679,3 | 1.621,8 (-3,4%) |
+| Entrada + rota, Board | 1.723,4 | 1.669,3 (-3,1%) |
+| Entrada + rota, Tarefas do mês | 1.883,8 | 1.830,0 (-2,9%) |
+| Entrada + rota, Meu tempo | 1.701,8 | 1.640,3 (-3,6%) |
+| Entrada + rota, Financeiro (visão geral) | 918,4 | 857,5 (-6,6%) |
+| Entrada + rota, Agendamentos | 1.109,9 | 1.049,5 (-5,4%) |
+
+Saíram da entrada para pedaços próprios: `socket.io-client` (41,5 KB minificado), `CommandPalette` (10,9 KB), `WelcomeGuide` (4,4), `AbandonedTimerDialog` (4,4), `IdleProtectionDialog` (3,9), `IdleAlert` (3,0) e `IdlePermissionPrompt` (1,2), mais o CSS de cada um. O "antes" (872 KB) já é maior que os 847 KB da rodada anterior porque a parte 2 da central entrou no meio; os dois builds desta tabela incluem o trabalho em andamento dos outros agentes no momento de cada um (16:18 e 16:38), então a diferença não é só desta rodada. Somando só o que esta rodada tirou, foram ~69 KB de JS. Em relação ao começo da spec (1.203 KB), a entrada está em **-32,7%** (meta X10: -25%). Medido com `vite build --outDir <scratchpad>` e um script que soma o fecho estático do script de entrada do `index.html` (o mesmo critério da tabela anterior).
+
+### Hoje (spec 05)
+
+- `todayQuery()` (`features/dashboard/today/useToday.ts`) é a fábrica única da consulta `['today']`; o `DashboardView` exporta `prefetch` com ela, só quando a aba que vai abrir é o Hoje (aba lembrada Jornada ou Painel, ou `#sequencia`, não pedem).
+- CLS de 0,11 a 375 px: em uma coluna (até 1100 px) o resumo da sequência fica embaixo do Hoje e era empurrado quando a lista (mais alta que o esqueleto) chegava. Agora ele só entra depois da primeira resposta do `/user/today` (`TodayPanel` emite `ready`, dado ou erro) e o esqueleto do Hoje ocupa o espaço desde o primeiro quadro (o `Skeleton` com atraso de 200 ms, invisível mas no lugar). No computador o resumo continua na coluna do lado, na hora.
+- "Adiar" otimista: a tarefa muda de seção na hora e o `undoToast` ("NEVO-12 adiada para amanhã") aparece junto; a gravação sai em paralelo (modo que grava na hora, porque o `hoje-e2e` confere o banco logo depois do clique). Desfazer espera a ida terminar e devolve o prazo anterior na tela e no servidor; API recusando volta a tela e explica.
+
+### Diálogos no celular: `sheet-on-phone`
+
+| Diálogo | Ligado? | Motivo |
+|---|---|---|
+| Confirmar (`ConfirmDialog`, todas as confirmações) | Sim | Conteúdo curto, botões no pé ao alcance do polegar (folha de ações do iOS); com `loading` só estica. |
+| Nova tarefa (`TasksView` + `TaskForm`) | Sim | Cabeçalho, corpo que rola e rodapé; sem regra própria de celular. |
+| Detalhe da reunião (`BookingDetailDialog`) | Sim | Leitura com ações no pé; o "Motivo" do cancelamento fica acima do teclado. |
+| Trocar empresa (`CompanySwitcher`) | Sim | Lista curta (spec 13, C7). |
+| Editar lançamento (`EntryDialog`) | Não | O Financeiro tem tela cheia própria no celular (`.fm-sheet`); só o atributo somaria a área segura em dobro. |
+| Enviar nota fiscal (`FiscalNoteDialog`) | Não | Mesmo caso (`.fm-sheet`). |
+
+**Decisão:** o padrão continua desligado. Não vale ligar para todos de uma vez: há módulos com layout próprio de celular que brigam com a folha (Financeiro `.fm-sheet`) e formulários longos sem `persistent`, em que arrastar para baixo perde o que foi digitado. Liga quem tem conteúdo curto, ou cabeçalho, corpo que rola e rodapé, sem regra própria de celular; formulário caro de perder usa `persistent` (a folha só estica). Para o dono do Financeiro ligar nos dois diálogos: pôr `sheet-on-phone` e apagar no `finance-module.css` as regras `.dlg-overlay:has(.fm-sheet)` e `.dlg:has(.fm-sheet)` e o `padding-bottom` com a área segura do `.fm-sheet .fm-dlg-foot` (hoje, no iPhone, o "Salvar" fica atrás do teclado).
+
+**Teclado no modo folha:** o `AppDialog` com a folha aberta acompanha o `visualViewport` (`resize` e `scroll`): o overlay ganha em cima e embaixo o que o teclado esconde, a altura máxima vira `min(92dvh, área visível - 12px)`, o campo em foco volta para a vista e, com o teclado aberto, a folha não soma a área segura de baixo. As regras da folha passaram a usar duas classes (`.dlg-overlay.dlg-overlay--sheet`, `.dlg.dlg--sheet`) para ganhar de layout de celular de módulo sem depender da ordem do CSS.
+
 ## Change Log
 
 | Data | Quem | O quê |
 |---|---|---|
 | 2026-12-10 | Orquestrador | Spec criada a pedido do Nicolas. |
 | 2026-12-10 | EXPERIENCIA-BASE | Seção "Como ficou": peças comuns, como usar e onde moram; dieta do pacote; medição de antes. |
+| 2026-12-10 | LEVEZA-E-CELULAR | "Como ficou (rodada LEVEZA-E-CELULAR)": Ctrl K, recados da moldura e `socket.io-client` sob demanda; `GET /company` uma vez só; cache imutável dos assets na Vercel; Hoje (prefetch, CLS, Adiar com Desfazer); decisão do `sheet-on-phone` (continua desligado por padrão; ligado em Confirmar, Nova tarefa, Detalhe da reunião e Trocar empresa); medidas do pacote antes e depois. |

@@ -92,12 +92,23 @@ async function load() {
   }
 }
 
+/** Quem abriu já trouxe o detalhe conferido (endereço `?reuniao=`, C21)? */
+function isDetail(booking: HostBooking): booking is HostBookingDetail {
+  return typeof (booking as Partial<HostBookingDetail>).manageUrl === 'string'
+}
+
 watch(open, (isOpen) => {
   if (!isOpen) return
   detail.value = null
+  detailError.value = false
   canceling.value = false
   reason.value = ''
   copied.value = false
+  // Veio do endereço da reunião: o detalhe acabou de chegar da API, não pede de novo.
+  if (props.booking && isDetail(props.booking)) {
+    detail.value = props.booking
+    return
+  }
   void load()
 })
 
@@ -154,7 +165,7 @@ async function confirmCancel() {
 </script>
 
 <template>
-  <AppDialog v-model="open" label="Detalhe da reunião" size="md" :loading="busy">
+  <AppDialog v-model="open" label="Detalhe da reunião" size="md" :loading="busy" sheet-on-phone>
     <div v-if="current" class="bk-dialog bd">
       <header class="bk-dialog__head">
         <div class="bd__who">

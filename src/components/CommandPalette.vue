@@ -30,8 +30,8 @@ import { statusSpec } from '@/features/tasks/task-meta'
 import { myDayTaskLink, type WorkspaceActivityLite } from '@/features/dashboard/my-day'
 import aiService, { type SearchHit } from '@/service/ai/ai-service'
 import { requestLogout } from '@/composables/useLogout'
-import companiesServices from '@/service/companies/companies-services'
 import { useActiveCompanyId } from '@/stores/authStores'
+import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { getInfoAuth } from '@/utils/authContent'
 import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useAssistant } from '@/composables/useAssistant'
@@ -42,6 +42,7 @@ import { hotkeyLabel } from '@/features/modes/mode-hotkeys'
 
 const router = useRouter()
 const activeCompanyStore = useActiveCompanyId()
+const workspace = useWorkspaceStore()
 const { theme, toggleTheme } = useUiPreferences()
 const assistant = useAssistant()
 const onboarding = useOnboarding()
@@ -78,10 +79,12 @@ function saveRecents() {
   localStorage.setItem(RECENTS_KEY, JSON.stringify(recentIds.value.slice(0, 6)))
 }
 
+/** Lista recente da store vale: abrir o Ctrl K não pede `/company` de novo. */
+const RECENT_COMPANIES_MS = 60_000
+
 const loadCompanies = async () => {
   try {
-    const response = await companiesServices.getCompany()
-    const data = (Array.isArray(response) ? response : response?.data || []) as CompanyCommandSource[]
+    const data = (await workspace.fetchCompanies({ maxAgeMs: RECENT_COMPANIES_MS })) as CompanyCommandSource[]
     companies.value = data
       .map((item) => ({
         id: item.company?.id || item.id,
@@ -431,16 +434,64 @@ function scheduleWorkspaceSearch(value: string) {
   }, 250)
 }
 
-function globalKeydown(e: KeyboardEvent) {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-    e.preventDefault()
-    if (isOpen.value) close()
-    else open()
-  }
+/** O Ctrl K mora no AppShell (a paleta só monta no primeiro pedido). */
+function toggle() {
+  if (isOpen.value) close()
+  else open()
 }
 
-onMounted(() => window.addEventListener('keydown', globalKeydown))
-onUnmounted(() => window.removeEventListener('keydown', globalKeydown))
+// ─── Celular: tela cheia que acompanha o teclado (spec central/13, A6) ───────
+// No celular a paleta ocupa a tela inteira e a altura dela é a da área VISÍVEL
+// (`visualViewport`): com o teclado virtual aberto, a lista termina logo acima
+// dele em vez de ficar escondida atrás. Sem teclado, é a tela toda.
+const PHONE_QUERY = '(max-width: 640px)'
+const phone = ref(false)
+const viewportHeight = ref<number | null>(null)
+const viewportTop = ref(0)
+let phoneQuery: MediaQueryList | null = null
+
+function readViewport() {
+  const vv = window.visualViewport
+  if (!vv) return
+  viewportHeight.value = Math.round(vv.height)
+  viewportTop.value = Math.max(0, Math.round(vv.offsetTop))
+}
+function onPhoneChange() {
+  phone.value = !!phoneQuery?.matches
+}
+function bindViewport(on: boolean) {
+  const vv = window.visualViewport
+  if (!vv) return
+  if (on) {
+    readViewport()
+    vv.addEventListener('resize', readViewport)
+    vv.addEventListener('scroll', readViewport)
+  } else {
+    vv.removeEventListener('resize', readViewport)
+    vv.removeEventListener('scroll', readViewport)
+    viewportHeight.value = null
+    viewportTop.value = 0
+  }
+}
+watch(
+  () => isOpen.value && phone.value,
+  (on) => bindViewport(on),
+)
+const overlayStyle = computed(() =>
+  phone.value && viewportHeight.value
+    ? { height: `${viewportHeight.value}px`, top: `${viewportTop.value}px`, bottom: 'auto' }
+    : undefined,
+)
+
+onMounted(() => {
+  phoneQuery = window.matchMedia(PHONE_QUERY)
+  onPhoneChange()
+  phoneQuery.addEventListener('change', onPhoneChange)
+})
+onUnmounted(() => {
+  phoneQuery?.removeEventListener('change', onPhoneChange)
+  bindViewport(false)
+})
 
 // Highlight fuzzy match as segmented array (rendered via v-for in template)
 type HlSeg = { text: string; match: boolean }
@@ -465,13 +516,19 @@ function highlightSegments(text: string, q: string): HlSeg[] {
   return segs
 }
 
-defineExpose({ open })
+defineExpose({ open, toggle })
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="palette">
-      <div v-if="isOpen" class="palette-overlay" @mousedown.self="close">
+      <div
+        v-if="isOpen"
+        class="palette-overlay"
+        :class="{ 'palette-overlay--phone': phone }"
+        :style="overlayStyle"
+        @mousedown.self="close"
+      >
         <!-- Diálogo modal de verdade (role + aria-modal): quem espera o
              caminho livre, como a festa da sequência, enxerga a paleta aberta
              e não abre por baixo dela roubando o foco da busca. -->
@@ -482,10 +539,15 @@ defineExpose({ open })
               ref="inputRef"
               v-model="query"
               class="palette-input"
+              inputmode="search"
+              enterkeyhint="go"
+              autocomplete="off"
               placeholder="Buscar comandos, páginas, empresas…"
               @keydown="onKeydown"
             />
-            <kbd class="palette-kbd">esc</kbd>
+            <kbd v-if="!phone" class="palette-kbd">esc</kbd>
+            <!-- Celular: sem Esc no teclado virtual; "Cancelar" como a busca do iOS. -->
+            <button v-else type="button" class="palette-cancel" @click="close">Cancelar</button>
           </div>
 
           <div class="palette-results">
@@ -526,7 +588,7 @@ defineExpose({ open })
             </template>
           </div>
 
-          <div class="palette-footer">
+          <div v-if="!phone" class="palette-footer">
             <span class="footer-item"><ArrowUp :size="10" /><ArrowDown :size="10" />navegar</span>
             <span class="footer-item"><CornerDownLeft :size="10" />selecionar</span>
             <span class="footer-item"><kbd>esc</kbd>fechar</span>
@@ -538,12 +600,13 @@ defineExpose({ open })
 </template>
 
 <style scoped>
+/* Sem preto puro nem desfoque (spec central/13, A6): o mesmo `--scrim` dos
+   diálogos e folhas. */
 .palette-overlay {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: color-mix(in srgb, #000 50%, transparent);
-  backdrop-filter: blur(6px);
+  background: var(--scrim);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -769,5 +832,87 @@ defineExpose({ open })
 .palette-leave-to .palette-container {
   transform: scale(0.98);
   opacity: 0;
+}
+
+/* ─── Celular: tela cheia, rente ao teclado (altura vem do visualViewport) ── */
+.palette-cancel {
+  flex-shrink: 0;
+  min-height: 44px;
+  min-width: 44px;
+  margin-right: -6px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.palette-overlay--phone {
+  padding: 0;
+  align-items: stretch;
+  background: var(--surface);
+}
+
+.palette-overlay--phone .palette-container {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.palette-overlay--phone .palette-input-row {
+  gap: 8px;
+  min-height: 56px;
+  padding: calc(6px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 6px
+    max(14px, env(safe-area-inset-left));
+}
+
+/* 16 px: abaixo disso o Safari do iPhone dá zoom ao focar. */
+.palette-overlay--phone .palette-input {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.palette-overlay--phone .palette-results {
+  padding: 6px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.palette-overlay--phone .cmd-item {
+  min-height: 48px;
+  padding: 10px 12px;
+}
+
+.palette-overlay--phone .cmd-label {
+  font-size: 15px;
+}
+
+.palette-overlay--phone .cmd-hint {
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Atalho de teclado não existe no celular. */
+.palette-overlay--phone .cmd-kbd,
+.palette-overlay--phone .cmd-enter-icon {
+  display: none;
+}
+
+.palette-overlay--phone.palette-enter-from .palette-container {
+  transform: translateY(16px);
+}
+
+.palette-overlay--phone.palette-leave-to .palette-container {
+  transform: translateY(8px);
 }
 </style>

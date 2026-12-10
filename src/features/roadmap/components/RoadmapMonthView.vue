@@ -13,6 +13,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ImagePlus, Plus, Target, X } from 'lucide-vue-next'
 import CommentsPanel from '@/components/collaboration/CommentsPanel.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import PlatformIcon from '@/components/tasks/PlatformIcon.vue'
 import { TEST_PLATFORMS, requiredPlatforms } from '@/features/tasks/test-platforms'
 import { statusSpec } from '@/features/tasks/task-meta'
@@ -88,7 +89,9 @@ function showAll() {
 }
 
 // ── Itens ────────────────────────────────────────────────────────────────
-const allItems = computed(() => buildItems(props.rm.months.value, props.rm.milestones.value))
+// `agendaMonths` = o ano à vista e, de 18/12 em diante, o janeiro seguinte
+// (a agenda "Próximos 14 dias" e as últimas células do calendário cruzam o ano).
+const allItems = computed(() => buildItems(props.rm.agendaMonths.value, props.rm.milestones.value))
 const visibleItems = computed(() => allItems.value.filter((item) => !hidden.value.has(filterKeyOf(item))))
 const bands = computed<TestBand[]>(() => (hidden.value.has('test') ? [] : testBands(props.rm.milestones.value)))
 
@@ -285,6 +288,24 @@ function onPhotos(event: Event) {
   if (files.length) void props.rm.uploadPhotos(props.monthKey, files)
 }
 const showComments = ref(false)
+
+// Apagar a imagem tira o arquivo do storage e não tem volta: aqui a
+// confirmação continua (X3 só troca confirmação por Desfazer no que é reversível).
+const photoToRemove = ref<{ id: string; fileName: string } | null>(null)
+const confirmPhoto = computed({
+  get: () => photoToRemove.value !== null,
+  set: (open: boolean) => {
+    if (!open) photoToRemove.value = null
+  },
+})
+function askRemovePhoto(photo: { id: string; fileName: string }) {
+  photoToRemove.value = { id: photo.id, fileName: photo.fileName }
+}
+function confirmRemovePhoto() {
+  const photo = photoToRemove.value
+  photoToRemove.value = null
+  if (photo) void props.rm.removePhoto(props.monthKey, photo.id)
+}
 </script>
 
 <template>
@@ -555,13 +576,21 @@ const showComments = ref(false)
               type="button"
               class="rmv-photo-x"
               :aria-label="`Remover ${photo.fileName}`"
-              @click="rm.removePhoto(monthKey, photo.id)"
+              @click="askRemovePhoto(photo)"
             >
               <X :size="12" />
             </button>
           </figure>
         </div>
         <p v-else class="rmv-muted">Prints, referências, a foto do quadro da reunião.</p>
+        <ConfirmDialog
+          v-model="confirmPhoto"
+          title="Remover imagem"
+          :message="`A imagem ${photoToRemove?.fileName ?? ''} sai do mês e o arquivo é apagado. Não dá para desfazer.`"
+          confirm-label="Remover"
+          danger
+          @confirm="confirmRemovePhoto"
+        />
       </section>
 
       <section class="rmv-panel">
@@ -1165,6 +1194,25 @@ const showComments = ref(false)
 .rmv-focus li:hover .rmv-icon-btn,
 .rmv-focus li .rmv-icon-btn:focus-visible {
   opacity: 1;
+}
+/* No toque não existe hover: o X do foco fica à vista, com alvo de 44 px sem
+   mudar o desenho (24 px com borda de 1 px: o `inset` conta da caixa de
+   padding, 22 + 2 x 11 = 44). */
+@media (pointer: coarse) {
+  .rmv-focus li .rmv-icon-btn {
+    opacity: 1;
+    position: relative;
+  }
+  .rmv-focus li .rmv-icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -11px;
+  }
+  .rmv-photo-x::after {
+    content: '';
+    position: absolute;
+    inset: -11px;
+  }
 }
 .rmv-focus-add {
   display: flex;

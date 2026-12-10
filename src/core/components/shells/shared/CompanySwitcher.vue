@@ -2,7 +2,6 @@
 import { ref, computed, onMounted } from 'vue'
 import { ChevronsUpDown, CheckCircle2, X } from 'lucide-vue-next'
 import router from '@/router'
-import companiesServices from '@/service/companies/companies-services'
 import { getInfoAuth } from '@/utils/authContent'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { withStaleCompanyRetry } from '@/features/auth/active-company'
@@ -13,12 +12,6 @@ type Company = {
   name: string
   cnpj: string
   active?: boolean
-}
-
-type CompanyResponse = {
-  role: string
-  joinedAt: string
-  company: Company
 }
 
 withDefaults(
@@ -37,16 +30,24 @@ const workspace = useWorkspaceStore()
 const showDialog = ref(false)
 const activeCompany = computed(() => companies.value.find((c) => c.active))
 
+/** Lista recente da store vale (o AppShell acabou de buscar na mesma carga). */
+const RECENT_LIST_MS = 30_000
+
 const findCompanies = async () => {
   try {
-    // Empresa ativa que não é mais da pessoa: o 403 da lista esquece a
-    // empresa e tenta de novo (spec central/01 v1.1, M19).
-    const response = await withStaleCompanyRetry(() => companiesServices.getCompany())
+    // Mesma ida do AppShell (store com uma busca só por vez; spec central/09:
+    // o `GET /company` saía duas vezes em toda carga). Empresa ativa que não é
+    // mais da pessoa: o 403 da lista esquece a empresa e tenta de novo
+    // (spec central/01 v1.1, M19).
+    const list = await withStaleCompanyRetry(() =>
+      workspace.fetchCompanies({ maxAgeMs: RECENT_LIST_MS }),
+    )
     const savedCompanyId = localStorage.getItem('activeCompany')
-    const list = Array.isArray(response) ? response : response?.data || []
-    companies.value = list.map((item: CompanyResponse, index: number) => ({
-      ...item.company,
-      active: savedCompanyId ? item.company.id === savedCompanyId : index === 0,
+    companies.value = list.map((item, index) => ({
+      id: item.id,
+      name: item.name,
+      cnpj: item.cnpj,
+      active: savedCompanyId ? item.id === savedCompanyId : index === 0,
     }))
     const first = companies.value[0]
     if (!savedCompanyId && first) {
@@ -110,7 +111,8 @@ onMounted(() => {
   </button>
 
   <!-- Picker de empresa (padrão AppDialog, sem v-dialog) -->
-  <AppDialog v-model="showDialog" label="Trocar Empresa" size="sm">
+  <!-- Celular e tablet estreito: folha de baixo (spec central/13). -->
+  <AppDialog v-model="showDialog" label="Trocar Empresa" size="sm" sheet-on-phone>
     <header class="dialog-header">
       <span class="dialog-title">Trocar Empresa</span>
       <button class="close-btn" type="button" aria-label="Fechar" @click="showDialog = false">
@@ -328,5 +330,20 @@ onMounted(() => {
 .check-icon {
   color: var(--success);
   flex-shrink: 0;
+}
+
+/* Folha no celular: alvos do tamanho do dedo (X7). */
+@media (max-width: 640px) {
+  .close-btn {
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    margin: -10px -10px -10px 0;
+  }
+
+  .company-row {
+    min-height: 52px;
+  }
 }
 </style>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { toast as sonner } from 'vue-sonner'
 import {
   AlertTriangle,
   ArrowDown,
@@ -21,15 +20,15 @@ import {
   X,
 } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { useToast } from '@/composables/useToast'
+import { isRefreshingList, useDelayedFlag, useOptimisticMutation } from '@/composables/ux'
 import { getApiErrorMessage } from '@/service/api'
-import { blobErrorMessage, bulkEntries, DEFAULT_SETTINGS, downloadEntriesXlsx } from '@/service/finance/finance-service'
-import type { EntryFilter, EntryKind, EntrySort, EntryStatus, FinanceEntry } from '@/service/finance/finance-types'
+import { blobErrorMessage, bulkEntries, DEFAULT_SETTINGS, downloadEntriesXlsx, restoreEntry } from '@/service/finance/finance-service'
+import type { EntriesPage, EntryFilter, EntryKind, EntrySort, EntryStatus, FinanceEntry } from '@/service/finance/finance-types'
 import { asText, selectItems } from '../../marketing/select-items'
 import CompanyChips from '../components/CompanyChips.vue'
 import EntryDialog from '../components/EntryDialog.vue'
@@ -39,13 +38,22 @@ import PayDialog from '../components/PayDialog.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import TrashDialog from '../components/TrashDialog.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
-import { useEntries, useFinanceInvalidate, useSettings } from '../composables/useFinanceQueries'
+import { financeKeys, useEntries, useFinanceInvalidate, useSettings } from '../composables/useFinanceQueries'
 import { useCompanyScope, useMonthParam, useQueryPatch } from '../composables/useFinanceScope'
+import {
+  ENTRIES_PAGE_SIZE,
+  entriesCustomRange,
+  entriesFilterFrom,
+  entriesKind,
+  entriesPage,
+  entriesSort,
+  entriesStatus,
+} from '../entries-filter'
+import { restoreOutcome, splitTrashable, trashKeptNote, trashMessage, withoutEntries } from '../entries-trash'
 import {
   dayBr,
   entryStatusLabel,
   formatCents,
-  isYmd,
   monthBounds,
   monthTitle,
   plural,
@@ -79,7 +87,7 @@ const managerCompanies = computed(() =>
 const canCreate = computed(() => managerCompanies.value.length > 0)
 
 // ── Período ──
-const customRange = computed(() => (isYmd(q('de')) && isYmd(q('ate')) ? { from: q('de'), to: q('ate') } : null))
+const customRange = computed(() => entriesCustomRange(route.query))
 const overdueOnly = computed(() => q('vencidos') === '1')
 const period = computed(() => customRange.value ?? monthBounds(month.value))
 const periodLabel = computed(() => {
@@ -107,27 +115,14 @@ watch(
   },
 )
 
-const kind = computed<EntryKind | null>(() => (q('tipo') === 'EXPENSE' || q('tipo') === 'INCOME' ? (q('tipo') as EntryKind) : null))
-const status = computed<EntryStatus | null>(() => (q('situacao') === 'PAID' || q('situacao') === 'PLANNED' ? (q('situacao') as EntryStatus) : null))
-const SORTS: EntrySort[] = ['date', '-date', 'amount', '-amount', 'dueDate']
-const sort = computed<EntrySort>(() => (SORTS.includes(q('ordem') as EntrySort) ? (q('ordem') as EntrySort) : '-date'))
-const page = computed(() => Math.max(1, Number(q('pagina')) || 1))
-const PAGE_SIZE = 50
+const kind = computed<EntryKind | null>(() => entriesKind(route.query))
+const status = computed<EntryStatus | null>(() => entriesStatus(route.query))
+const sort = computed<EntrySort>(() => entriesSort(route.query))
+const page = computed(() => entriesPage(route.query))
+const PAGE_SIZE = ENTRIES_PAGE_SIZE
 
-const filter = computed<EntryFilter>(() => ({
-  companyIds: scope.companyIds.value,
-  from: overdueOnly.value ? null : period.value.from,
-  to: overdueOnly.value ? null : period.value.to,
-  kind: kind.value,
-  status: status.value,
-  category: q('categoria') || null,
-  costCenter: q('centro') || null,
-  q: q('q') || null,
-  overdue: overdueOnly.value,
-  page: page.value,
-  pageSize: PAGE_SIZE,
-  sort: sort.value,
-}))
+// Mesma função do pré-carregamento da rota (finance-prefetch.ts): a chave sai igual.
+const filter = computed<EntryFilter>(() => entriesFilterFrom(route.query, scope.companyIds.value))
 const hasFilter = computed(
   () => !!(kind.value || status.value || q('categoria') || q('centro') || q('q') || overdueOnly.value || customRange.value),
 )
@@ -145,6 +140,8 @@ watch(customRange, (r) => {
 })
 
 const list = useEntries(filter, () => fin.access.value.ledger)
+/** Lista do filtro anterior na tela enquanto a nova chega: só o fio discreto no topo, nada pisca. */
+const refreshing = useDelayedFlag(isRefreshingList(list), { delay: 150, minDuration: 300 })
 const items = computed(() => list.data.value?.items ?? [])
 const total = computed(() => list.data.value?.total ?? 0)
 const sums = computed(() => list.data.value?.sums)
@@ -207,7 +204,6 @@ const canTrashSel = computed(() => selectedEntries.value.some((e) => !e.fiscalNo
 const bulkBusy = ref<string | null>(null)
 const payOpen = ref(false)
 const payError = ref('')
-const trashOpen = ref(false)
 
 async function bulkPay(paidAt: string) {
   payError.value = ''
@@ -225,24 +221,58 @@ async function bulkPay(paidAt: string) {
     bulkBusy.value = null
   }
 }
-async function bulkTrash() {
-  bulkBusy.value = 'trash'
-  const ids = [...selected.value]
-  try {
-    const r = await bulkEntries(ids, 'delete')
-    const skipped = Array.isArray(r.skipped) ? r.skipped.length : r.skipped
-    trashOpen.value = false
-    selected.value = new Set()
-    await invalidate()
-    sonner.success(
-      `${plural(r.done, 'lançamento foi', 'lançamentos foram')} para a lixeira${skipped ? ` (${skipped} de nota fiscal ficou de fora: desfaça o pagamento na nota)` : ''}.`,
-      { action: { label: 'Abrir a lixeira', onClick: () => (trashListOpen.value = true) } },
-    )
-  } catch (e) {
-    toast.error(getApiErrorMessage(e, 'Não foi possível mandar para a lixeira.'))
-  } finally {
-    bulkBusy.value = null
-  }
+/**
+ * Lixeira em lote (spec 09, X3): volta pela Lixeira, então não pergunta antes.
+ * Some da lista (linhas, total e somas) na hora e o toast oferece "Desfazer"
+ * por 6 s, que restaura cada um. Pagamento de nota fiscal fica de fora (regra da
+ * API, repetida em `splitTrashable`). Pagar em lote segue com confirmação.
+ */
+const trashMutation = useOptimisticMutation({
+  mutationFn: (v: { ids: string[]; kept: number }) => bulkEntries(v.ids, 'delete'),
+  optimistic: (v) => [
+    { queryKey: ['finance', 'entries'], update: (page: EntriesPage) => withoutEntries(page, v.ids) },
+  ],
+  // O resto do módulo (somas da visão geral, ano, contadores do menu) também muda.
+  invalidate: [financeKeys.all],
+  error: 'Não deu para mandar para a lixeira. A lista voltou como estava.',
+  undo: {
+    message: (v) => trashMessage(v.ids.length),
+    run: (v) => restoreTrashed(v.ids),
+  },
+  onSuccess: (r, v) => {
+    // A API recusou parte (sem permissão, já apagado): a busca de volta acerta a lista.
+    if (r.done < v.ids.length) toast.warning(`${plural(v.ids.length - r.done, 'lançamento não saiu', 'lançamentos não saíram')}: a lista foi atualizada.`)
+  },
+})
+
+/** Envio para a lixeira ainda correndo, por lote: o Desfazer espera ele chegar antes de restaurar. */
+const inFlight = new Map<string[], Promise<unknown>>()
+
+async function restoreTrashed(ids: string[]) {
+  await inFlight.get(ids)
+  const results = await Promise.all(
+    ids.map((id) =>
+      restoreEntry(id).then(
+        () => ({ ok: true }),
+        (e: unknown) => ({ ok: false, status: (e as { response?: { status?: number } })?.response?.status }),
+      ),
+    ),
+  )
+  await invalidate()
+  const { failed } = restoreOutcome(results)
+  if (failed) throw new Error(`${failed} não voltaram`)
+}
+
+function bulkTrash() {
+  const { trash, kept } = splitTrashable(selectedEntries.value)
+  if (!trash.length) return
+  selected.value = new Set()
+  const ids = trash.map((e) => e.id)
+  const sent = trashMutation.mutateAsync({ ids, kept: kept.length }).catch(() => undefined)
+  inFlight.set(ids, sent)
+  void sent.finally(() => setTimeout(() => inFlight.delete(ids), 10_000))
+  const note = trashKeptNote(kept.length)
+  if (note) toast.info(note)
 }
 
 // ── Diálogo ──
@@ -371,7 +401,7 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
       <button type="button" class="mk-btn" :disabled="!canPaySel || !!bulkBusy" @click="payOpen = true">
         <Banknote :size="14" aria-hidden="true" /> Marcar pago
       </button>
-      <button type="button" class="mk-btn mk-btn--danger" :disabled="!canTrashSel || !!bulkBusy" @click="trashOpen = true">
+      <button type="button" class="mk-btn mk-btn--danger" :disabled="!canTrashSel || !!bulkBusy" @click="bulkTrash">
         <Trash2 :size="14" aria-hidden="true" /> Mandar para a lixeira
       </button>
       <span class="fm-spacer" />
@@ -379,6 +409,7 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
     </div>
 
     <!-- Lista -->
+    <div v-if="refreshing" class="fm-refresh" role="progressbar" aria-label="Atualizando a lista" />
     <div v-if="list.isLoading.value" class="fen-loading" aria-busy="true">
       <Skeleton type="row" />
       <Skeleton type="row" />
@@ -564,15 +595,6 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
       :loading="bulkBusy === 'pay'"
       :error="payError"
       @confirm="bulkPay"
-    />
-    <ConfirmDialog
-      v-model="trashOpen"
-      title="Mandar para a lixeira?"
-      :message="`${plural(selected.size, 'lançamento sai', 'lançamentos saem')} das somas e volta${selected.size === 1 ? '' : 'm'} pela Lixeira em até 30 dias. Pagamento de nota fiscal fica de fora.`"
-      confirm-label="Mandar para a lixeira"
-      danger
-      :loading="bulkBusy === 'trash'"
-      @confirm="bulkTrash"
     />
   </FinancePage>
 </template>

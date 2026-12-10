@@ -200,7 +200,12 @@ Spec: [09-experiencia.md](../docs/specs/2026/q4/q4-3/central/09-experiencia.md) 
 - **Celular:** folha de baixo é `components/ui/BottomSheet.vue` (puxador, arrastar para fechar); diálogo que vira folha usa `AppDialog sheet-on-phone` (desligado por padrão até a decisão de ligar em todos).
 - **Vuetify:** sem registro global (`plugins/vuetify.ts`); o `autoImport` traz cada componente. Em render function, importe de `vuetify/components`. Ícone `mdi-*` em texto não renderiza mais (a fonte saiu; os ícones internos do Vuetify seguem pelo `mdi-svg`): use lucide.
 - **Abertura:** `public/theme-boot.js` pinta o tema antes do JS (as cores do `index.html` são o `--bg` de `tokens.ts`). PWA em `public/icons/` + manifest, sem service worker de cache.
-- **Roteiros:** `scripts/harness/experiencia-e2e.cjs` (medição e peças) e `experiencia-ux.test.mjs` (unidade).
+- **Pacote de entrada:** o que só aparece por estado vai sob demanda (`defineAsyncComponent`): Ctrl K (o atalho mora no `AppShell`; o código desce no ocioso), `components/onboarding/*`, `socket.io-client` (import no primeiro `connect`). Não traga de volta import estático disso no `AppShell`/`main.ts`. Roteiro que digita logo depois do Ctrl K espera o `.palette-input`.
+- **Empresas:** `workspace.fetchCompanies()` tem uma ida no ar por vez; leitura que aceita lista recente passa `{ maxAgeMs }`. Nunca chame `companiesServices.getCompany()` direto na moldura.
+- **Teclado no celular:** a moldura publica `--keyboard-inset` e `html.kb-open` (`shells/shared/keyboard-inset.ts`). Painel ou folha com rolagem própria soma `padding-bottom: var(--keyboard-inset, 0px)` no corpo; `AppDialog sheet-on-phone` já faz sozinho.
+- **`sheet-on-phone`:** desligado por padrão; ligado em Confirmar, Nova tarefa, Detalhe da reunião e Trocar empresa. Ligue em conteúdo curto ou com cabeçalho, corpo que rola e rodapé, sem layout próprio de celular; formulário caro de perder usa `persistent`.
+- **Cache:** `vercel.json` serve `/assets/*` com `immutable` de 1 ano (nome com hash) e um rewrite de `/assets/(.*)` para ele mesmo antes do catch-all, para asset que sumiu num deploy dar 404 e não virar `index.html` guardado.
+- **Roteiros:** `scripts/harness/experiencia-e2e.cjs` (medição e peças), `experiencia-ux.test.mjs` e `leveza-celular.test.mjs` (unidade; este com `node --experimental-strip-types`).
 
 ## Utilities CSS (em [`styles/reset.css`](./styles/reset.css))
 
@@ -280,6 +285,7 @@ Spec: [02-financeiro-e-notas.md](../docs/specs/2026/q4/q4-3/central/02-financeir
 5. **Custos da ala Marketing moram em `/financeiro/marketing`** com a API da ala, que não mudou (`/marketing/financeiro` redireciona). As colunas de gasto de Campanhas e Ativações continuam na ala.
 6. **Avisos `FINANCE_*` atravessam empresas** no sino, como os `MARKETING_*` (API: `companyScope`; front: o `InboxBell` não troca a empresa ativa ao abrir).
 7. Chave do Vue Query começa com `'finance'` (`['finance','me']` é o acesso, usado também pelo menu). Roteiros: `finance-api-e2e.cjs`, `finance-e2e.cjs`, `fiscal-notes-e2e.cjs` e `marketing-finance-e2e.cjs` (rota nova).
+8. **Listas com filtro** usam `...FILTERED_LIST` mais o fio `fm-refresh` (trocar filtro não pisca). **Lixeira não pergunta:** some na hora e oferece Desfazer (`entries-trash.ts`); pagar segue com confirmação. Consulta nova de tela entra em `financeQuery` (`useFinanceQueries.ts`) e filtro da URL em `entries-filter.ts`, que a tela e o `finance-prefetch.ts` (`meta.prefetch` das rotas) dividem.
 
 ### Hoje, a casa do Board e do Tudo (dez/2026)
 
@@ -288,7 +294,8 @@ Spec: [05-hoje.md](../docs/specs/2026/q4/q4-3/central/05-hoje.md). `/` e `/dashb
 1. **Um pedido só:** `GET /user/today` (`service/today/today-service.ts`, API `workflow-api/src/today/`). Seções em ordem de urgência: Agora, Atrasadas, Vence hoje, Conversa, Para aprovar, Financeiro, Agenda de hoje, Em andamento, Sua fila. Quando o dia está limpo, "Tudo em dia" com o resumo de amanhã.
 2. **Fonte nova** entra em `today.service.ts` com a regra de acesso da tela dona e o nome em `errors` quando falha (vira a faixa "Não deu para carregar X"). Fonte que não se aplica à pessoa volta `null` sem erro. "Tudo em dia" só com o estado `clean`: nada pendente e nenhuma fonte falhando.
 3. **Linhas:** tarefa é `TodayTaskRow` (classes `row-wrap`, `row`, `row-meta`, `row-actions`, que os roteiros procuram); o resto é `TodayItemRow` (`ti-*`). Estilo em `today/today.css`, preso a `.today-list`. O modelo é puro em `today-model.ts` (prova: `scripts/harness/hoje-model.test.mjs`).
-4. **Ações otimistas** no `['today']` pelo `useTodayActions`, voltando ao estado anterior se a API recusar; as reversíveis mostram "Desfazer" por 6 s. Atualiza a cada 60 s com a aba visível e quando a pessoa age.
+4. **Ações otimistas** no `['today']` pelo `useTodayActions`, voltando ao estado anterior se a API recusar; as reversíveis mostram "Desfazer" por 6 s (Adiar também). Atualiza a cada 60 s com a aba visível e quando a pessoa age.
+5. A consulta sai de `todayQuery()` (mesma chave no `useToday` e no `export const prefetch` do DashboardView). Em uma coluna, nada embaixo do `TodayPanel` aparece antes do `ready` (CLS). Reunião do agendamento abre em `/agendamentos?reuniao=<id>` (`bookingMeetingLink`).
 
 ### Horas por empresa (dez/2026)
 
@@ -322,6 +329,10 @@ Spec: [08-telas-do-dia.md](../docs/specs/2026/q4/q4-3/central/08-telas-do-dia.md
 7. **Banco de horas:** todo `invalidateAll` do time tracking derruba também `['time','statement']` (o saldo acumulado do card). A linha de hoje do Fechamento usa `chargedSec`, como o total, o CSV e o extrato. "Hoje" e "mês corrente" dependem do `useToday()` (virada do dia com a aba aberta).
 8. **Alvo de 44 px no toque sem mudar o desenho:** `@media (pointer: coarse)` com `::after`. O `inset` conta a partir da CAIXA DE PADDING: botão de 34 px com borda de 1 px precisa de `-6px`, não `-5px` (com `-5px` fecha 42). Onde a conta não é simples, `min-width`/`min-height: 44px` só no toque.
 9. **Resumo do Roadmap Ano** sai das entregas do ano à vista (as mesmas das colunas), não dos `totals` do `/company/:id/roadmap`, que são da história inteira.
+10. **Roadmap "Próximos 14 dias" cruza o ano:** `useRoadmap` busca também o ano seguinte quando hoje + 13 cai em janeiro (`roadmap-lookahead.ts`); a visão Mês lê `agendaMonths`, a visão Ano e o resumo continuam em `months`, e `monthByKey` procura nos dois. Remover foco é Desfazer adiado (`undoToast` com `commit`); remover a foto do mês pede confirmação, porque apaga o arquivo.
+11. **Meu tempo busca só o que a aba mostra:** `useTimeEntries(filtros, enabled)` e `useTimeSummary(filtros, staleTime, enabled)`; no `/time`, o `enabled` é a aba Pessoal. A reconexão do socket é do `startRealtimeQuerySync`; composable de tela não refaz no `reconnect`. O `prefetch` do `TimeTrackingView` monta a chave por `periodRange` + `readStoredKind`, as mesmas do `useTimePeriod`.
+12. **Nota tem rascunho local** (`features/notes/note-draft.ts`, chave `notes.draft.<id>`) enquanto título ou texto difere do último confirmado pelo servidor; gravado 400 ms depois da última mudança e na hora em `pagehide`, aba escondida, troca de nota e saída. Ao abrir, `draftDecision`: igual ao servidor, apaga; servidor ainda com o texto de base, recupera, grava e avisa ("Descartar"); texto mudado em outro lugar, abre a faixa de conflito. Prova: `scripts/harness/dia-pendencias.test.mjs`.
+13. **Drive:** nunca guarde URL assinada por id sem validade. Use `previewUrlFor` e `renewPreviewUrl` (`features/drive/composables/usePreviewUrl.ts`): URL fixa por 50 min, uma renovação no `@error` e o ícone do tipo se falhar de novo. Revogar link é Desfazer adiado (`share-revoke.ts`, DELETE com `keepalive`); o prazo sai de `shareExpiry` (`link-time.ts`); o download público usa `signedDownloadUrl` com `publicDownloadName` (sempre com o nome original).
 
 Prova: `scripts/harness/telas-do-dia-e2e.cjs` (`ONLY=relatorio,agenda,painel,board,tempo,notas,drive,roadmap,texto`).
 
@@ -698,7 +709,7 @@ components/tasks/
                       arraste só dentro da linha
   TaskQuickCreate.vue o campo da criação inline (Enter cria e continua aberto, Esc cancela)
   BoardColumnTabs.vue as abas do celular (nome e contagem por coluna, a ativa com o acento)
-  TaskMoveSheet.vue   a folha "Mover para" do celular (Teleport, alvos de 48px, Esc e fundo fecham)
+  TaskMoveSheet.vue   a folha "Mover para" do celular, sobre o BottomSheet (puxador, arrastar para fechar, alvos de 48px)
 features/tasks/composables/
   useBoardPager.ts    a fita de colunas com snap ligada às abas (rolagem acende a aba, aba rola)
   useCardLongPress.ts segurar 300ms e soltar sem mexer = `onHold`; mexer antes = rolagem
@@ -791,6 +802,19 @@ Quatro regras que não são óbvias:
       na tela; só a ordem manual fica no fim;
     - trocar prazo ou prioridade no painel reordena a tela na hora e NÃO regrava a posição.
     - Roteiro: `scripts/harness/board-entrega-e2e.cjs`.
+13. **Ações do dia (spec 09).** O painel grava cada campo pelo `optimisticHandlers`
+    (`useActivityDetail.runSave`): o rollback é por inversa só nas chaves tocadas, e o toast "Tentar
+    de novo" refaz o campo. Mover no board do mês e no `/board` continua otimista no estado da tela
+    (a cópia `tasks` e a store), e o erro usa `optimisticErrorMessage` com "Tentar de novo". Não troque
+    a cópia `tasks` por `setQueryData` em `['boards', mês]` (regra 5). **Excluir tarefa é Desfazer
+    adiado** (`deleteWithUndo`): o card sai, o `DELETE` sai quando o toast fecha, e `pendingDeletes`
+    segura o card fora do `syncFromQuery` até lá; a exclusão em massa da Lista mantém a confirmação.
+    A `TaskMoveSheet` é o `BottomSheet` (mantém `.ms__opt`, `data-move-to` e `move-sheet-*`).
+    **Comentários novos no card:** `useCommentUnread` uma vez por board (no `/board`,
+    `CompanyUnreadSource` por empresa), entregue por `provide(CARD_UNREAD_KEY)`; o rótulo sai de
+    `card-unread-label.ts`. **Pré-carregamento:** `companyBoardsQuery(mês)` é a fonte da chave do
+    board do mês; a store do workspace grava e lê `WORKSPACE_QUERY_KEY` (`hydrateFromCache`); a
+    página cheia começa pelo cache `['activity', id]`. Prova: `scripts/harness/tarefas-instantaneas.test.mjs`.
 
 ### Em teste, Revisados e o teste por plataforma
 
@@ -898,6 +922,7 @@ no banco; apaga a página no fim). Banco: `wf_bk`. A rodada Calendly tem o
 `booking-og-vercel.test.mjs` (regras da Vercel).
 
 10. **Com o time e Divulgar (dez/2026, spec [06-reuniao-com-o-time.md](../docs/specs/2026/q4/q4-3/central/06-reuniao-com-o-time.md)).** Abas `?tab=time` (abre mesmo sem página) e `?tab=divulgar`. Apoio puro em `team-meeting.ts` (janelas, durações, `rovingIndex` das setas) e `share-kit.ts` (assinatura em tabela com estilo em linha e cores literais, porque vive no e-mail; link `wa.me`). Componentes em `components/team/`, `components/host/SharePanel` e `ShareReminder`, `components/BkSheet` (folha de baixo do celular). Consultas em `composables/useTeamMeetings.ts`, debaixo de `['booking','team']`: o `booking:changed` que a API emite para todos os envolvidos invalida. A busca roda sozinha 250 ms depois do último clique; enquanto a seleção mudou e a busca nova não chegou, a lista fica `inert` (clicar abriria o diálogo com as pessoas da busca anterior). A API só devolve livre ou ocupado, nunca título de compromisso alheio. O lembrete de divulgar some quando `page.sharedAt` existe (todo copiar, QR, assinatura ou WhatsApp chama `useShareKit().markShared`). A mensagem `nevo-agenda:redirect` do embed não leva URL nem dado pessoal (auditoria de 10/12). Avisos `TEAM_MEETING_*` atravessam empresas no sino. Harness: `reuniao-time-e2e.cjs` (Google falso de várias pessoas, `POST /__control/users`) e `share-kit.test.mjs`.
+11. **O detalhe da reunião mora na URL** (`/agendamentos?reuniao=<id>`, `features/booking/booking-deeplink.ts`): clicar numa linha grava, fechar tira, id inválido é ignorado e 404 avisa. Para linkar uma reunião de qualquer tela (Hoje, push), use `bookingMeetingLink(id)`.
 
 ### Memória do filtro do board
 

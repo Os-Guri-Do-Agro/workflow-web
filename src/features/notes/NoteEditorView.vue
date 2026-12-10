@@ -28,6 +28,7 @@ import { noteKeys, useNoteFolders, useNoteMutations } from './composables/useNot
 import { useNoteEditor } from './composables/useNoteEditor'
 import { useNoteAutosave } from './composables/useNoteAutosave'
 import { useNoteImmersive } from './composables/useNoteImmersive'
+import { CONFLICT_BASE, clearNoteDraft, draftDecision, readNoteDraft, textHash, writeNoteDraft } from './note-draft'
 import type { Note } from './types'
 import './styles/note-content.css'
 
@@ -79,6 +80,11 @@ const serverText = ref({ title: '', content: '' })
 /** Versão do servidor quando há conflito de verdade; a faixa pergunta o que fazer. */
 const conflict = ref<Note | null>(null)
 const CONFLICT_MESSAGE = 'A nota mudou em outro lugar. Escolha qual versão fica.'
+/**
+ * Texto recuperado do rascunho local ao abrir (note-draft.ts): guarda a versão
+ * do servidor de antes, para o "Descartar" do aviso.
+ */
+const recovered = ref<{ server: Note } | null>(null)
 
 /** Snapshot do servidor: `""` limpa o campo, chave omitida mantém. */
 const original = ref({ emoji: '', noteColor: '', coverImage: '' })
@@ -152,7 +158,9 @@ function useTheirs() {
   if (!theirs) return
   conflict.value = null
   hydratedId.value = null
-  hydrate(theirs)
+  // A pessoa escolheu a versão do servidor: o rascunho local sai junto.
+  clearNoteDraft(theirs.id)
+  hydrate(theirs, { recoverDraft: false })
   // O autosave ficou em erro esperando a escolha: grava a versão escolhida
   // (igual à do servidor) só para o estado voltar a "Salvo".
   markDirty()
@@ -339,8 +347,9 @@ function isAxiosConflict(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 409
 }
 
-function hydrate(data: Note) {
+function hydrate(data: Note, options: { recoverDraft?: boolean } = {}) {
   hydratedId.value = data.id
+  recovered.value = null
   title.value = data.title ?? ''
   content.value = data.content ?? ''
   tags.value = [...(data.tags ?? [])]
@@ -361,6 +370,76 @@ function hydrate(data: Note) {
   // dava 409 a quem abrisse depois.
   editor.value?.setEditable(canEdit.value, false)
   void nextTick(resizeTitle)
+  if (options.recoverDraft !== false) recoverDraft(data)
+}
+
+/**
+ * Rascunho local (sair sem rede, aba fechada com nota grande): ao abrir, o
+ * texto que não chegou ao servidor volta para a tela. Se o servidor ainda tem
+ * o texto em que o rascunho se baseou, grava sozinho e mostra o aviso com
+ * "Descartar"; se outro lugar mudou o texto depois, abre a faixa de conflito
+ * (a mesma do 409), com o texto daqui na tela.
+ */
+function recoverDraft(data: Note) {
+  if (!canEdit.value) return
+  const draft = readNoteDraft(data.id)
+  const decision = draftDecision(draft, serverText.value)
+  if (decision === 'none') return
+  if (decision === 'stale' || !draft) {
+    clearNoteDraft(data.id)
+    return
+  }
+  title.value = draft.title
+  content.value = draft.content
+  editor.value?.commands.setContent(draft.content, { emitUpdate: false })
+  void nextTick(resizeTitle)
+  if (decision === 'conflict') {
+    conflict.value = data
+    return
+  }
+  recovered.value = { server: data }
+  markDirty()
+}
+
+/** "Descartar" do aviso: volta ao texto do servidor de antes da recuperação. */
+function discardRecovered() {
+  const info = recovered.value
+  recovered.value = null
+  if (!info || hydratedId.value !== info.server.id) return
+  const before = { title: info.server.title ?? '', content: info.server.content ?? '' }
+  title.value = before.title
+  content.value = before.content
+  editor.value?.commands.setContent(before.content, { emitUpdate: false })
+  void nextTick(resizeTitle)
+  clearNoteDraft(info.server.id)
+  // O rascunho já foi gravado: grava o texto de antes de volta.
+  if (before.title !== serverText.value.title || before.content !== serverText.value.content) markDirty()
+}
+
+/**
+ * Invariante do rascunho: existe enquanto o título ou o texto da tela difere
+ * do último que o servidor confirmou (`serverText`). Escrito 400 ms depois da
+ * última mudança e, na hora, ao esconder a aba, ao fechar, ao trocar de nota e
+ * ao sair da tela. Com a faixa de conflito aberta a base é `CONFLICT_BASE`:
+ * reabrir pergunta de novo em vez de gravar por cima da outra versão.
+ */
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+function persistDraftNow() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+  const id = hydratedId.value
+  if (!id || !canEdit.value) return
+  const text = { title: title.value, content: content.value }
+  const server = serverText.value
+  if (text.title === server.title && text.content === server.content) clearNoteDraft(id)
+  else writeNoteDraft(id, text, conflict.value ? CONFLICT_BASE : textHash(server))
+}
+watch([title, content, serverText, conflict], () => {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = setTimeout(persistDraftNow, 400)
+})
+const onDraftVisibility = () => {
+  if (document.visibilityState === 'hidden') persistDraftNow()
 }
 
 // Só hidrata quando chega uma nota diferente da que já está na tela: sem isso,
@@ -450,7 +529,9 @@ async function runImprove() {
 async function handleDelete() {
   if (!noteId.value) return
   try {
-    await removeNote.mutateAsync(noteId.value)
+    const id = noteId.value
+    await removeNote.mutateAsync(id)
+    clearNoteDraft(id)
     confirmDelete.value = false
     success('Nota excluída')
     await router.push('/notes')
@@ -521,6 +602,9 @@ watch(routeId, (id, previous) => {
   if (id === previous) return
   // A troca `new` -> id é a própria nota nova sendo criada: segue igual.
   if (savedId.value && id === savedId.value) return
+  // O que não chegou ao servidor da nota que sai fica no rascunho dela.
+  persistDraftNow()
+  recovered.value = null
   savedId.value = null
   hydratedId.value = null
   conflict.value = null
@@ -546,12 +630,18 @@ watch(routeId, (id, previous) => {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('pagehide', persistDraftNow)
+  document.addEventListener('visibilitychange', onDraftVisibility)
   if (routeId.value === 'new') void nextTick(() => titleEl.value?.focus())
   void claimInviteIfAny()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('pagehide', persistDraftNow)
+  document.removeEventListener('visibilitychange', onDraftVisibility)
+  // Saiu da tela (inclusive sem rede, com a gravação falhando): o texto fica.
+  persistDraftNow()
   if (blurTimer) clearTimeout(blurTimer)
   // Saiu da nota com o teclado aberto: a tab bar não pode ficar presa fora.
   showTabbar('note-editor')
@@ -631,6 +721,13 @@ onBeforeUnmount(() => {
           </button>
           <button type="button" class="note-conflict__btn" @click="useTheirs">Usar a do servidor</button>
         </div>
+      </div>
+      <div v-else-if="recovered" class="note-recovered" role="status" data-testid="note-recovered">
+        <p>Recuperamos o texto que não tinha sido salvo.</p>
+        <button type="button" class="note-recovered__btn" @click="discardRecovered">Descartar</button>
+        <button type="button" class="note-recovered__close" aria-label="Fechar o aviso" @click="recovered = null">
+          <X :size="14" aria-hidden="true" />
+        </button>
       </div>
 
       <div v-if="isLoading" class="note-paper">
@@ -807,6 +904,62 @@ onBeforeUnmount(() => {
 @media (pointer: coarse) {
   .note-conflict__btn {
     min-height: 44px;
+  }
+}
+
+/* Texto recuperado do rascunho local: aviso discreto, neutro (não é erro). */
+.note-recovered {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 760px;
+  margin: 12px auto 0;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.note-recovered p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.4;
+}
+.note-recovered__btn,
+.note-recovered__close {
+  flex: none;
+  min-height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.note-recovered__btn {
+  padding: 0 10px;
+}
+.note-recovered__close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  color: var(--text-3);
+}
+.note-recovered__btn:hover,
+.note-recovered__close:hover {
+  background: var(--surface-3, var(--surface));
+}
+@media (pointer: coarse) {
+  .note-recovered__btn,
+  .note-recovered__close {
+    min-height: 44px;
+  }
+  .note-recovered__close {
+    width: 44px;
   }
 }
 

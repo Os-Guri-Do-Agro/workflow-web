@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import { useActivityPublish } from '@/features/tasks/useActivityPublish'
 import activityService from '@/service/activities/activity-service'
 import { getApiErrorMessage } from '@/service/api'
@@ -213,8 +214,29 @@ const isSubtaskCreated = (suggestedTitle: string) => {
   )
 }
 
-const activityInfo = ref<any>(null)
-const loading = ref(true)
+/**
+ * Voltar para a página não mostra esqueleto (spec central/09, X4): a tarefa já
+ * vista (pelo painel, pelo pré-carregamento do link ou por uma visita anterior)
+ * está no cache `['activity', id]`, a mesma chave do `useActivityDetail`. Ela
+ * aparece na hora e a busca de sempre atualiza por trás. O esqueleto é decidido
+ * pela FALTA de dado (o `isLoading` do Vue Query), nunca pela busca em curso.
+ * Cópia profunda: esta tela muta `activityInfo` no lugar, e o cache não pode
+ * receber essas mutações sem passar por `setQueryData`.
+ */
+const queryClient = useQueryClient()
+
+function cachedActivity(id: string): Record<string, unknown> | null {
+  const cached = id ? queryClient.getQueryData(['activity', id]) : undefined
+  if (!cached) return null
+  try {
+    return JSON.parse(JSON.stringify(cached)) as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+const activityInfo = ref<any>(cachedActivity(taskId.value))
+const loading = ref(!activityInfo.value)
 
 const activeMonthId = computed(() => getActivityMonthId(activityInfo.value) ?? month.value)
 
@@ -277,7 +299,14 @@ watch([activityInfo, quartersList], syncPlacementSelection, { immediate: true })
 
 const InfoActivity = async (): Promise<boolean> => {
   try {
-    activityInfo.value = await activityService.getActivityById(taskId.value)
+    const fresh = await activityService.getActivityById(taskId.value)
+    activityInfo.value = fresh
+    // A próxima volta (e o painel) já encontram a versão nova no cache.
+    try {
+      queryClient.setQueryData(['activity', taskId.value], JSON.parse(JSON.stringify(fresh)))
+    } catch {
+      /* dado sem cópia possível: só não vai para o cache */
+    }
     return true
   } catch (error: any) {
     showError(error.response?.data?.message || 'Erro ao buscar atividade')

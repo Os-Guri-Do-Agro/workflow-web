@@ -1,8 +1,8 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import activityService from '@/service/activities/activity-service'
-import { getApiErrorMessage } from '@/service/api'
-import { useToast } from '@/composables/useToast'
+import { toast as sonner } from 'vue-sonner'
+import { optimisticErrorMessage, optimisticHandlers, type OptimisticContext } from '@/composables/ux/optimistic'
 import { getUserToken } from '@/utils/authContent'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import type { SaveState } from '@/components/ui/save-state'
@@ -59,7 +59,6 @@ export function useActivityDetail(
 ) {
   const queryClient = useQueryClient()
   const workspace = useWorkspaceStore()
-  const { error: showError } = useToast()
 
   const queryKey = computed(() => ['activity', taskId.value])
 
@@ -130,6 +129,14 @@ export function useActivityDetail(
     void queryClient.invalidateQueries({ queryKey: ['backlog'] })
   }
 
+  /**
+   * Uma gravação de campo pelo padrão otimista comum (spec central/09, X2,
+   * `optimisticHandlers` de `@/composables/ux`): a tela muda na hora, a escrita
+   * fica registrada como pendente sobre `['activity', id]` (outra tela não busca
+   * por cima dela) e, se a API recusar, o campo volta e o toast explica com
+   * "Tentar de novo". O rollback é por INVERSA, só nas chaves tocadas: restaurar
+   * a atividade inteira desfaria edições de outros campos que estivessem no ar.
+   */
   async function runSave(
     field: ActivityField,
     optimistic: Partial<ActivityDetail>,
@@ -144,40 +151,66 @@ export function useActivityDetail(
     delete fieldError[field]
     pendingSaves.value += 1
 
-    // Um refetch em voo poderia pousar por cima do valor otimista. O `catch`
-    // existe porque isto roda FORA do try/finally: se o cancelamento rejeitasse,
-    // `pendingSaves` nunca voltaria a zero e o painel travaria em "Salvando…".
-    await queryClient.cancelQueries({ queryKey: ['activity', id] }).catch(() => {})
-
     const current = queryClient.getQueryData<ActivityDetail>(['activity', id])
     const touched = Object.keys(optimistic) as (keyof ActivityDetail)[]
     const previous = current ? pick(current, touched) : null
     const previousMonthId = current?.monthId ?? null
 
-    applyToCache(optimistic)
+    const handlers = optimisticHandlers<ActivityDetail, void>(queryClient, {
+      mutationFn: request,
+      optimistic: () => [
+        {
+          queryKey: ['activity', id],
+          exact: true,
+          update: (old: ActivityDetail) => ({ ...old, ...optimistic }),
+          rollback: (now: ActivityDetail) => (previous ? { ...now, ...previous } : now),
+        },
+      ],
+      // A resposta é aplicada aqui, só nas chaves tocadas (mesclar o objeto
+      // inteiro sobrescreveria o que a pessoa digitou enquanto a request voltava).
+      invalidate: false,
+      // O toast é deste arquivo: o "Tentar de novo" refaz o CAMPO.
+      error: false,
+    })
+
+    // Um refetch em voo poderia pousar por cima do valor otimista (o `onMutate`
+    // cancela). O `catch` existe porque isto roda FORA do try/finally: se o
+    // cancelamento rejeitasse, `pendingSaves` nunca voltaria a zero e o painel
+    // travaria em "Salvando…".
+    let context: OptimisticContext<void> | undefined
+    try {
+      context = await handlers.onMutate(undefined)
+    } catch {
+      context = undefined
+      applyToCache(optimistic)
+    }
     syncBoardCard(optimistic)
 
+    let updated: ActivityDetail | undefined
+    let failure: unknown = null
     try {
-      const updated = await request()
+      updated = await request()
       const confirmed = pick(updated, [...touched, 'updatedAt'])
       applyToCache(confirmed)
       syncBoardCard(confirmed)
+      handlers.onSuccess(updated, undefined)
       fieldState[field] = 'saved'
       savedAt.value = Date.now()
       retryable.delete(field)
       invalidateBoards([previousMonthId, updated.monthId])
     } catch (err) {
-      if (previous) {
-        applyToCache(previous)
-        syncBoardCard(previous)
-      }
-      const message = getApiErrorMessage(err, 'Não foi possível salvar a alteração')
+      failure = err
+      handlers.onError(err, undefined, context)
+      if (!context && previous) applyToCache(previous)
+      if (previous) syncBoardCard(previous)
+      const message = optimisticErrorMessage(err, 'Não deu para salvar a alteração. O campo voltou ao que era.')
       fieldState[field] = 'error'
       fieldError[field] = message
       retryable.set(field, () => runSave(field, optimistic, request))
-      showError(message)
+      sonner.error(message, { action: { label: 'Tentar de novo', onClick: () => void retry(field) } })
     } finally {
       pendingSaves.value -= 1
+      void handlers.onSettled(updated, failure, undefined, context)
     }
   }
 

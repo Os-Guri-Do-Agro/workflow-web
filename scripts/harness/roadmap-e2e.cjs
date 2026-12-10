@@ -199,9 +199,21 @@ async function tokenFor(email) {
   await p.locator('.rmv-focus-add button').click()
   await p.waitForTimeout(700)
   check('foco gravado', (await db.query(`SELECT 1 FROM "RoadmapFocus" WHERE text=$1`, [FOCUS])).rowCount === 1)
-  await p.locator(`.rmv-focus li:has-text(${JSON.stringify(FOCUS)})`).hover()
+  // Remover foco é Desfazer adiado (spec central/08, D15): some na hora, o DELETE
+  // só sai quando o aviso fecha.
+  const focusRow = p.locator(`.rmv-focus li:has-text(${JSON.stringify(FOCUS)})`)
+  await focusRow.hover()
   await p.locator(`.rmv-focus li:has-text(${JSON.stringify(FOCUS)}) button`).click()
+  await p.waitForTimeout(400)
+  check('foco some na hora', (await focusRow.count()) === 0)
+  const undoToast = p.locator('[data-testid="undo-toast"]')
+  check('aviso "Foco removido" com Desfazer', /Foco removido/.test((await undoToast.first().textContent().catch(() => '')) ?? ''))
+  await undoToast.first().getByRole('button', { name: 'Desfazer' }).click()
   await p.waitForTimeout(700)
+  check('Desfazer devolve o foco', (await focusRow.count()) === 1 && (await db.query(`SELECT 1 FROM "RoadmapFocus" WHERE text=$1`, [FOCUS])).rowCount === 1)
+  await focusRow.hover()
+  await p.locator(`.rmv-focus li:has-text(${JSON.stringify(FOCUS)}) button`).click()
+  await p.waitForTimeout(7500)
   check('foco removido', (await db.query(`SELECT 1 FROM "RoadmapFocus" WHERE text=$1`, [FOCUS])).rowCount === 0)
 
   // 9. Dia escolhido mostra o painel do dia

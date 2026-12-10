@@ -21,16 +21,9 @@ const DEFAULTS: Record<string, RoutePrefetch> = {
   tasks: async ({ route, queryClient }) => {
     const month = String(route.params.month ?? '')
     const task = typeof route.query.task === 'string' ? route.query.task : ''
-    const { default: quartersService } = await import('@/service/quarters/quarters-service')
+    const { companyBoardsQuery } = await import('@/composables/useCompanyBoards')
     const work: Promise<unknown>[] = []
-    if (month) {
-      work.push(
-        prefetchQuerySafely(queryClient, {
-          queryKey: ['boards', month],
-          queryFn: () => quartersService.getCompanyBoards(month),
-        }),
-      )
-    }
+    if (month) work.push(prefetchQuerySafely(queryClient, companyBoardsQuery(month)))
     if (task) {
       const { default: activityService } = await import('@/service/activities/activity-service')
       work.push(
@@ -42,6 +35,26 @@ const DEFAULTS: Record<string, RoutePrefetch> = {
       )
     }
     await Promise.all(work)
+  },
+  // Board (`/board`): a store do workspace começa pelo cache desta chave
+  // (`hydrateFromCache`) e grava nela cada resposta.
+  board: async ({ queryClient }) => {
+    const { default: dashboardService } = await import('@/service/dashboard/dashboard-service')
+    await prefetchQuerySafely(queryClient, {
+      queryKey: ['dashboard', 'workspace'],
+      queryFn: () => dashboardService.getWorkspace(),
+    })
+  },
+  // Página cheia da tarefa: a mesma chave do painel (`useActivityDetail`).
+  'task-details': async ({ route, queryClient }) => {
+    const id = String(route.params.taskId ?? '')
+    if (!id) return
+    const { default: activityService } = await import('@/service/activities/activity-service')
+    await prefetchQuerySafely(queryClient, {
+      queryKey: ['activity', id],
+      queryFn: () => activityService.getActivityById(id),
+      staleTime: 15_000,
+    })
   },
   // Agendamentos: o painel inteiro vem de um GET (`useBookingSettings`).
   booking: async ({ queryClient }) => {

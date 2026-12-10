@@ -8,6 +8,7 @@ import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import { useToast } from '@/composables/useToast'
+import { isRefreshingList, useDelayedFlag } from '@/composables/ux'
 import { getApiErrorMessage } from '@/service/api'
 import { blobErrorMessage, bulkNotes, downloadNotesZip } from '@/service/finance/finance-service'
 import type { BulkResult, FiscalNote, NoteStatus } from '@/service/finance/finance-types'
@@ -22,6 +23,7 @@ import PeriodNav from '../components/PeriodNav.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useFinanceInvalidate, useNoteDetail, useTeamNotes } from '../composables/useFinanceQueries'
 import { useCompanyScope, useCompetenceParam, useQueryPatch } from '../composables/useFinanceScope'
+import { noteStatusFrom } from '../entries-filter'
 import { dateTimeBr, daysFromToday, dayBr, formatCents, monthLabel, monthTitle, plural, previousYm, relativeDay } from '../finance-labels'
 
 /**
@@ -50,12 +52,12 @@ const STATUS: { value: NoteStatus | ''; label: string }[] = [
   { value: 'PAID', label: 'Pagas' },
   { value: 'REJECTED', label: 'Devolvidas' },
 ]
-const status = computed<NoteStatus | null>(() => {
-  const q = route.query.status
-  return typeof q === 'string' && ['SENT', 'APPROVED', 'PAID', 'REJECTED'].includes(q) ? (q as NoteStatus) : null
-})
+// Mesma leitura do pré-carregamento da rota (finance-prefetch.ts).
+const status = computed<NoteStatus | null>(() => noteStatusFrom(route.query))
 
 const list = useTeamNotes(scope.companyIds, competence, status, () => fin.access.value.manager)
+/** Trocar status, competência ou empresa mantém a lista anterior; só o fio discreto no topo. */
+const refreshing = useDelayedFlag(isRefreshingList(list), { delay: 150, minDuration: 300 })
 const items = computed(() => list.data.value?.items ?? [])
 const expected = computed(() => list.data.value?.expected ?? [])
 
@@ -258,6 +260,7 @@ const sentLate = (n: FiscalNote) => n.dueDate && n.status !== 'PAID' && daysFrom
         </div>
 
         <!-- Lista -->
+        <div v-if="refreshing" class="fm-refresh" role="progressbar" aria-label="Atualizando a lista" />
         <div v-if="list.isLoading.value" class="fnv-loading" aria-busy="true">
           <Skeleton type="row" />
           <Skeleton type="row" />

@@ -10,7 +10,7 @@
  * dia" só quando todas as fontes responderam, com o resumo de amanhã) e o
  * primeiro dia da pessoa (três passos).
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ArrowRight,
   AtSign,
@@ -68,9 +68,21 @@ import {
   type FinanceItem,
 } from './today-model'
 
-const { data, now, isLoading, isError, isFetching, showSkeleton, manualRefreshing, refetch } = useToday()
+const { data, now, isLoading, isError, isFetching, manualRefreshing, refetch } = useToday()
 const actions = useTodayActions()
 const { me } = useCurrentUser()
+
+const emit = defineEmits<{
+  /** A primeira resposta chegou (dado ou erro): a casa pode desenhar o que fica embaixo (CLS, X5). */
+  (e: 'ready'): void
+}>()
+watch(
+  () => !!data.value || isError.value,
+  (settled) => {
+    if (settled) emit('ready')
+  },
+  { immediate: true },
+)
 
 /** Conversa dada por vista: respostas vistas neste aparelho e menções na janela do "Desfazer". */
 const hiddenComments = computed(() => new Set([...actions.seenReplies.value, ...actions.pendingMentions.value]))
@@ -241,15 +253,17 @@ const firstSteps = computed(() => [
       </div>
     </header>
 
-    <!-- Carregando: só depois de 200 ms, com a forma da lista (faixa do cronômetro, cabeçalho de seção e linhas) -->
+    <!--
+      Carregando, com a forma da lista (faixa do cronômetro, cabeçalho de seção e linhas).
+      O esqueleto está no lugar desde o primeiro quadro, invisível, e só aparece depois de
+      200 ms (o `delay` do Skeleton): a caixa não cresce aos 200 ms e não empurra a tela (X5).
+    -->
     <div v-if="isLoading && !data" class="tl-skel" aria-label="Carregando o seu dia" data-today-state="loading">
-      <template v-if="showSkeleton">
-        <Skeleton type="row" height="32px" />
-        <div v-for="sec in 2" :key="sec" class="tl-skel-sec">
-          <Skeleton type="row" height="14px" />
-          <Skeleton v-for="n in 3" :key="n" type="row" height="24px" />
-        </div>
-      </template>
+      <Skeleton type="row" height="32px" />
+      <div v-for="sec in 2" :key="sec" class="tl-skel-sec">
+        <Skeleton type="row" height="14px" />
+        <Skeleton v-for="n in 3" :key="n" type="row" height="24px" />
+      </div>
     </div>
 
     <!-- Erro (nada chegou) -->

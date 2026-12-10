@@ -37,8 +37,12 @@ const MONTHS = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ]
 
-/** Só o MODO persiste. Ver comentário em `anchor`. */
-function readStoredKind(scope: PeriodScopeKey): PeriodKind {
+/**
+ * Só o MODO persiste. Ver comentário em `anchor`. Exportada para o
+ * pré-carregamento do /time (`prefetch` do TimeTrackingView) montar a MESMA
+ * chave que a tela vai pedir.
+ */
+export function readStoredKind(scope: PeriodScopeKey): PeriodKind {
   try {
     const raw = localStorage.getItem(storageKeyFor(scope))
     if (raw === 'today' || raw === 'month' || raw === 'all') return raw
@@ -66,6 +70,19 @@ function sameMonth(a: Date, b: Date): boolean {
 
 export function monthLabel(d: Date): string {
   return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`
+}
+
+/**
+ * Range do período para a API. `anchor` é o mês exibido (só conta no modo mês).
+ * Fonte única do `range` do `useTimePeriod` e do pré-carregamento do /time.
+ */
+export function periodRange(kind: PeriodKind, anchor: Date, now: Date = new Date()): PeriodRange {
+  if (kind === 'all') return {}
+  if (kind === 'today') return { from: startOfDay(now).toISOString(), to: endOfDay(now).toISOString() }
+  const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1, 0, 0, 0, 0)
+  // Dia 0 do mês seguinte = último dia deste mês, sem tabela de 28/30/31.
+  const last = endOfDay(new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0))
+  return { from: first.toISOString(), to: last.toISOString() }
 }
 
 /** Range dos últimos 7 dias, usado pelo gráfico de ritmo no modo "Hoje". */
@@ -215,17 +232,9 @@ export function useTimePeriod(scope: PeriodScopeKey = 'me') {
   const today = useToday()
 
   const range = computed<PeriodRange>(() => {
-    if (kind.value === 'all') return {}
-    if (kind.value === 'today') {
-      void today.value
-      const now = new Date()
-      return { from: startOfDay(now).toISOString(), to: endOfDay(now).toISOString() }
-    }
-    const a = anchor.value
-    const first = new Date(a.getFullYear(), a.getMonth(), 1, 0, 0, 0, 0)
-    // Dia 0 do mês seguinte = último dia deste mês, sem tabela de 28/30/31.
-    const last = endOfDay(new Date(a.getFullYear(), a.getMonth() + 1, 0))
-    return { from: first.toISOString(), to: last.toISOString() }
+    // "Hoje" depende da virada do dia.
+    if (kind.value === 'today') void today.value
+    return periodRange(kind.value, anchor.value)
   })
 
   const label = computed(() => {

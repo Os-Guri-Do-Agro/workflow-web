@@ -362,8 +362,8 @@ async function partLanc() {
   // Lote: lixeira e Restaurar
   await page.waitForTimeout(500)
   await page.locator('[data-entry]', { hasText: 'E2E Imposto' }).locator('input[type=checkbox]').check()
+  // Lixeira em lote é na hora, com Desfazer (spec central/02, decisão 14): sem diálogo.
   await page.locator('[data-testid="entries-bulk"]').getByRole('button', { name: 'Mandar para a lixeira' }).click()
-  await page.locator('[role=dialog]').getByRole('button', { name: 'Mandar para a lixeira' }).click()
   await waitFor(async () => (await page.locator('[data-entry]', { hasText: 'E2E Imposto' }).count()) === 0, 8000)
   const trash = (await api('nicolas', 'GET', `/finance/trash?companyIds=${C.pet}`)).data
   const trashed = (Array.isArray(trash) ? trash : trash?.items ?? []).some((e) => e.id === E.imposto)

@@ -210,10 +210,12 @@ const queueSummary = computed(() => {
       </div>
     </div>
 
-    <!-- Fila flutuante -->
+    <!-- Fila flutuante: cabeçalho fixo e itens com rolagem própria (lote de 40
+         arquivos não cobre a tela inteira), acima da tab bar no celular. -->
     <div v-if="queue.length" class="dz-queue" role="status" aria-live="polite">
       <p v-if="queueSummary" class="dz-queue-head">{{ queueSummary }}</p>
 
+      <div class="dz-queue-list">
       <div v-for="item in queue" :key="item.key" class="dz-item">
         <div class="dz-item-top">
           <span class="dz-item-name" :title="item.name">{{ item.name }}</span>
@@ -244,6 +246,7 @@ const queueSummary = computed(() => {
         <div v-else class="dz-bar" :class="{ 'dz-bar--waiting': item.waiting }">
           <div class="dz-bar-fill" :style="{ width: `${item.percent}%` }" />
         </div>
+      </div>
       </div>
     </div>
   </div>
@@ -290,12 +293,40 @@ const queueSummary = computed(() => {
 .dz-queue {
   position: fixed;
   right: 20px;
-  bottom: 20px;
+  /* No celular a tab bar ocupa o rodapé: a fila sobe junto (MobileShell). */
+  bottom: calc(20px + var(--shell-bottom-inset, 0px));
   z-index: 2500;
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 280px;
+}
+
+/* Altura máxima com rolagem própria: a rolagem não vaza para a página. O
+   respiro em volta é para a sombra dos itens não ser cortada pelo overflow. */
+.dz-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(320px, 40vh);
+  margin: -4px -6px -8px;
+  padding: 4px 6px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 640px) {
+  .dz-queue {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + var(--shell-bottom-inset, 0px));
+    width: auto;
+  }
+
+  .dz-queue-list {
+    max-height: min(240px, 35vh);
+  }
 }
 
 .dz-item {
@@ -324,10 +355,13 @@ const queueSummary = computed(() => {
 }
 
 .dz-queue-head {
-  margin: 0 0 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-3);
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text-2);
   font-size: 11px;
   font-weight: 650;
 }
