@@ -205,14 +205,23 @@ async function main() {
 
     const meD2 = await api(T.diretoria, 'GET', '/finance/me')
     check('A6', !meD2.data.bootstrap.some((b) => b.companyId === pet), 'com MANAGER, a Carla (ADMIN) sai do primeiro responsável', meD2.data.bootstrap)
-    for (const [label, res] of [
-      ['GET members', await api(T.diretoria, 'GET', `/finance/c/${pet}/members`)],
-      ['PUT members', await api(T.diretoria, 'PUT', `/finance/c/${pet}/members/${U.diretoria}`, { financeRole: 'MANAGER' })],
-      ['GET settings', await api(T.diretoria, 'GET', `/finance/c/${pet}/settings`)],
-      ['PUT settings', await api(T.diretoria, 'PUT', `/finance/c/${pet}/settings`, { noteDueDay: 9 })],
-    ]) {
-      check('A6', res.status === 404, `ADMIN sem papel (Carla), ${label}: 404`, msg(res))
-    }
+    // Caso EMMI (10/12): o ADMIN sem papel segue definindo os papéis, sem valores.
+    check('A6', (meD2.data.adminTeam ?? []).some((b) => b.companyId === pet && b.hasManager === true), 'mas segue na equipe como Admin (adminTeam)', meD2.data.adminTeam)
+    const memD = await api(T.diretoria, 'GET', `/finance/c/${pet}/members`)
+    const memList = Array.isArray(memD.data) ? memD.data : []
+    check('A6', memD.status === 200 && memList.length > 0 && memList.every((m) => m.expectedAmountCents === null), 'ADMIN sem papel lê a equipe, sem valor combinado', msg(memD))
+    const getSD = await api(T.diretoria, 'GET', `/finance/c/${pet}/settings`)
+    check('A6', getSD.status === 200, 'ADMIN sem papel lê as configurações', msg(getSD))
+    const putSD = await api(T.diretoria, 'PUT', `/finance/c/${pet}/settings`, { noteDueDay: 9 })
+    check('A6', putSD.status === 403, 'ADMIN sem papel não grava configurações (403)', msg(putSD))
+    const dealD = await api(T.diretoria, 'PUT', `/finance/c/${pet}/members/${U.ana}`, { sendsInvoice: true })
+    check('A6', dealD.status === 403, 'ADMIN sem papel não mexe em combinado de nota (403)', msg(dealD))
+    const selfD = await api(T.diretoria, 'PUT', `/finance/c/${pet}/members/${U.diretoria}`, { financeRole: 'MANAGER' })
+    check('A6', selfD.status === 200 && selfD.data.financeRole === 'MANAGER', 'ADMIN se põe como Responsável com MANAGER já definido', msg(selfD))
+    const noticeN = (await inbox(T.nicolas)).find((n) => n.type === 'FINANCE_TEAM_CHANGED' && JSON.stringify(n).includes('como Admin da empresa'))
+    check('A6', !!noticeN, 'quem já era Responsável (Nicolas) recebe o aviso', noticeN)
+    const backD = await api(T.diretoria, 'PUT', `/finance/c/${pet}/members/${U.diretoria}`, { financeRole: null })
+    check('A6', backD.status === 200 && backD.data.financeRole === null, 'e sai do papel (o Nicolas segue Responsável)', msg(backD))
 
     const last = await api(T.nicolas, 'PUT', `/finance/c/${pet}/members/${U.nicolas}`, { financeRole: 'VIEWER' })
     check('A7', last.status === 409, 'último MANAGER não sai do papel (409)', msg(last))
