@@ -420,7 +420,10 @@ watch(
     <NoCompanyState />
     <CompanyCreateOverlay />
   </template>
-  <div v-else class="app-shell-root">
+  <!-- `--launcher-clearance`: o canto inferior direito é do mascote do
+       assistente (52 px a 22 px da borda). Barra de ações presa ao rodapé
+       recua isso à direita para o botão dela não ficar embaixo dele. -->
+  <div v-else class="app-shell-root" :style="compact ? undefined : { '--launcher-clearance': '86px' }">
     <component :is="ActiveShell" @open-command-palette="openPalette">
       <slot />
     </component>

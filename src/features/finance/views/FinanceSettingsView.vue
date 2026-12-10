@@ -330,6 +330,22 @@ const noteCategoryItems = computed(() => selectItems(clean(draft.expenseCategori
   gap: 8px;
 }
 
+/* Desktop: a barra fica presa ao rodapé (lista longa de categorias não
+   esconde o Salvar) e recua o canto do mascote do assistente, que cobria o
+   botão quando a página terminava rente à tela. No celular não há mascote e
+   a tab bar mora no rodapé: a barra fica no fim do formulário. */
+@media (min-width: 641px) {
+  .fsv-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0 -20px;
+    padding: 10px calc(20px + var(--launcher-clearance, 0px)) 10px 20px;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+  }
+}
+
 @media (max-width: 640px) {
   .fsv-two {
     grid-template-columns: minmax(0, 1fr);

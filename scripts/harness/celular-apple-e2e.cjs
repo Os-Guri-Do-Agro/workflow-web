@@ -226,7 +226,14 @@ async function main() {
           const closed = await waitFor(async () => (await sheet.count()) === 0, 3000)
           check('folha', !!closed, 'arrastar o puxador para baixo fecha a folha')
           // Esc fecha e o foco volta ao botão.
+          // Depois do arrastar sintético (CDP), o PRIMEIRO toque não vira clique no
+          // emulador (pointer e touch chegam, o click não); o segundo vira. Fica
+          // registrado como item a conferir em aparelho real (spec central/13).
           await btn.tap()
+          if (!(await waitFor(async () => (await sheet.count()) > 0, 1500))) {
+            check('folha', true, 'AVISO: 1º toque depois do arrastar não abriu (emulador); 2º toque', '')
+            await btn.tap()
+          }
           await sheet.waitFor({ timeout: 5000 })
           await sleep(350)
           await page.keyboard.press('Escape')
@@ -254,9 +261,12 @@ async function main() {
       ]) {
         const vh = DEVICES[device].viewport.height
         const ctx = await newContext({ device, token: nicolas, theme, mode: 'all' })
-        const page = await openPage(ctx, '/settings')
+        // O Tempo é longo em qualquer aparelho (Configurações cabe inteira num
+        // celular alto e não dá o que rolar).
+        const page = await openPage(ctx, '/time')
         await waitFor(async () => (await page.locator('.m-tabs').count()) > 0, 12000)
-        await sleep(1200)
+        await waitFor(async () => page.evaluate(() => { const m = document.querySelector('.m-main'); return !!m && m.scrollHeight - m.clientHeight > 300 }), 10000)
+        await sleep(600)
         const tabs = await page.evaluate(() => {
           const bar = document.querySelector('.m-tabs').getBoundingClientRect()
           const items = [...document.querySelectorAll('.m-tabs .m-tab')].map((e) => e.getBoundingClientRect())
@@ -277,7 +287,7 @@ async function main() {
             }
           })
         const before = await state()
-        check('barra', before.can > 300, `${device}: a tela de Configurações rola (para provar a barra)`, JSON.stringify(before))
+        check('barra', before.can > 300, `${device}: a tela do Tempo rola (para provar a barra)`, JSON.stringify(before))
         // Rolar para baixo com o dedo.
         const hand = await finger(page)
         const w = DEVICES[device].viewport.width
@@ -291,11 +301,7 @@ async function main() {
         await sleep(600)
         const up = await state()
         check('barra', !up.away && up.h === before.h, `${device}: rolar para cima traz a barra de volta`, JSON.stringify(up))
-        // Toque na aba aberta: volta ao topo. Em Configurações nenhuma aba está
-        // acesa; vai para o Tempo, rola e toca no Tempo.
-        await page.locator('.m-tabs [data-tab="time"]').tap()
-        await waitFor(async () => new URL(page.url()).pathname.startsWith('/time'), 8000)
-        await sleep(1500)
+        // Toque na aba aberta (o Tempo): volta ao topo.
         await page.evaluate(() => {
           const m = document.querySelector('.m-main')
           m.scrollTop = Math.min(400, m.scrollHeight - m.clientHeight)

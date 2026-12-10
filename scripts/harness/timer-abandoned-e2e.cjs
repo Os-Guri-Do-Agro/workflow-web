@@ -115,6 +115,9 @@ async function main() {
         ([t, c]) => {
           localStorage.setItem('token', t)
           localStorage.setItem('activeCompany', c)
+          // Aba já num modo: sem isto a home vira a escolha de modo (spec central/01),
+          // que não tem a moldura logada onde o diálogo do cronômetro mora.
+          sessionStorage.setItem('ui.mode', 'all')
           localStorage.setItem('onboarding.autoShown', '1')
           localStorage.setItem('onboarding.completed', '1')
           localStorage.setItem('ui.idlePermissionPrompt', 'done')

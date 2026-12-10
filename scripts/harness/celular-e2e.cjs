@@ -162,7 +162,8 @@ async function center(locator) {
 const activeTab = (page) =>
   page.evaluate(() => document.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('data-tab') ?? null)
 
-const sheetOpen = (page) => page.evaluate(() => !!document.querySelector('.ms[role="dialog"]'))
+// A folha "Mover para" é o BottomSheet comum (spec central/13): o diálogo é o `.bs`, com a lista `.ms__list` dentro.
+const sheetOpen = (page) => page.evaluate(() => !!document.querySelector('.bs[role="dialog"] .ms__list'))
 
 /** Textos dos toasts à vista (o vue-sonner empilha; o mais novo vem primeiro). */
 async function toastList(page) {
@@ -322,7 +323,7 @@ async function statusOf(db, id) {
       const sheetInfo = await page.evaluate(() => ({
         current: document.querySelector('.ms__opt--current')?.getAttribute('data-move-to'),
         heights: [...document.querySelectorAll('.ms__opt')].map((b) => Math.round(b.getBoundingClientRect().height)),
-        focusIn: !!document.activeElement?.closest('.ms'),
+        focusIn: !!document.activeElement?.closest('.bs[role="dialog"]'),
         // A folha agora é o BottomSheet comum (spec central/13): o fundo é o `.bs-scrim`.
         teleported: document.querySelector('.bs-scrim')?.parentElement === document.body,
       }))

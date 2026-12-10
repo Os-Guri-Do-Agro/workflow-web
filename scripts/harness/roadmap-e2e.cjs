@@ -213,6 +213,9 @@ async function tokenFor(email) {
   check('Desfazer devolve o foco', (await focusRow.count()) === 1 && (await db.query(`SELECT 1 FROM "RoadmapFocus" WHERE text=$1`, [FOCUS])).rowCount === 1)
   await focusRow.hover()
   await p.locator(`.rmv-focus li:has-text(${JSON.stringify(FOCUS)}) button`).click()
+  // Ponteiro fora do aviso: em cima dele o tempo pausa (padrão do vue-sonner),
+  // e o DELETE adiado só sai quando o aviso fecha.
+  await p.mouse.move(5, 5)
   await p.waitForTimeout(7500)
   check('foco removido', (await db.query(`SELECT 1 FROM "RoadmapFocus" WHERE text=$1`, [FOCUS])).rowCount === 0)
 

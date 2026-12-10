@@ -365,8 +365,12 @@ async function partLanc() {
   // Lixeira em lote é na hora, com Desfazer (spec central/02, decisão 14): sem diálogo.
   await page.locator('[data-testid="entries-bulk"]').getByRole('button', { name: 'Mandar para a lixeira' }).click()
   await waitFor(async () => (await page.locator('[data-entry]', { hasText: 'E2E Imposto' }).count()) === 0, 8000)
-  const trash = (await api('nicolas', 'GET', `/finance/trash?companyIds=${C.pet}`)).data
-  const trashed = (Array.isArray(trash) ? trash : trash?.items ?? []).some((e) => e.id === E.imposto)
+  // A linha some na hora (otimista); a ida ao servidor termina logo depois.
+  const inTrash = async () => {
+    const trash = (await api('nicolas', 'GET', `/finance/trash?companyIds=${C.pet}`)).data
+    return (Array.isArray(trash) ? trash : trash?.items ?? []).some((e) => e.id === E.imposto)
+  }
+  const trashed = !!(await waitFor(inTrash, 8000))
   check('lanc', trashed, 'lote manda para a lixeira (API)')
   await page.locator('[data-testid="open-trash"]').click()
   const td = page.locator('[data-testid="trash-dialog"]')
@@ -481,6 +485,17 @@ async function partConfig() {
     await out.getByRole('button', { name: 'Acrescentar' }).click()
     await out.getByRole('button', { name: 'Subir E2E Eventos' }).click()
     check('config', (await page.getByText('Alterações não salvas.').count()) === 1, 'rascunho marcado como não salvo')
+    // O aviso de sucesso de antes passa por cima da barra de ações por 3 s (com
+    // o ponteiro em cima o tempo dele pausa): sai de cima e espera ele fechar.
+    // A barra em si desvia do mascote do assistente (`--launcher-clearance`).
+    await page.mouse.move(5, 5)
+    await waitFor(async () => (await page.locator('[data-sonner-toast]').count()) === 0, 8000)
+    const saveOnTop = await page.getByRole('button', { name: 'Salvar', exact: true }).evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return !!t && (t === el || el.contains(t))
+    })
+    check('config', saveOnTop, 'o Salvar fica à vista, fora do canto do mascote do assistente')
     await page.getByRole('button', { name: 'Salvar', exact: true }).click()
     const saved = await waitFor(async () => {
       const s = (await api('nicolas', 'GET', `/finance/c/${C.emmitec}/settings`)).data

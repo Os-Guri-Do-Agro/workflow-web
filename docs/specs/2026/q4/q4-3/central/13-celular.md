@@ -72,6 +72,10 @@ O que ainda sobra: gesto de voltar pela borda (no app instalado do iOS não há;
 | `src/features/modes/ModeFrameSkeleton.vue` | Parte 2: topo novo no celular (C11) |
 | `scripts/harness/leveza-celular.test.mjs` | Parte 2: criado (conta do teclado e `vercel.json`) |
 
+## A conferir em aparelho real
+
+- **Primeiro toque depois de fechar uma folha arrastando** (achado na onda de testes de 10/12): no emulador do Chrome, com o arrastar feito por `Input.dispatchTouchEvent`, o primeiro toque no botão "Onde você está" depois de fechar a folha arrastando gera `pointerdown`, `touchstart`, `pointerup` e `touchend`, mas não gera `click`; o segundo toque abre normalmente. Atrasar o desmonte da folha até o fim da animação não mudou nada (testado e revertido). Conferir num iPhone e num Android: se repetir, o botão de contexto passa a abrir também no `pointerup` de toque (com proteção contra abrir duas vezes). O roteiro `celular-apple-e2e.cjs` registra quando precisou do segundo toque.
+
 ## Change Log
 
 | Data | Versão | Quem | O quê |

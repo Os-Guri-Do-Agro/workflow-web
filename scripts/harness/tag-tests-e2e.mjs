@@ -85,6 +85,12 @@ try {
   const novaApi = await call('POST', '/tag', { name: `api-${RUN}` })
   check('tag nova "App …" nasce pedindo iOS e Android', JSON.stringify(novaApp.data?.testPlatforms) === '["IOS","ANDROID"]', novaApp.data)
   check('tag nova "api-…" nasce sem teste', JSON.stringify(novaApi.data?.testPlatforms) === '[]', novaApi.data)
+  // O seed padrão do harness não traz as tags de plataforma: cria as que faltam
+  // (o banco do harness é descartável; o resto do roteiro devolve a "app" como achou).
+  const antes = (await call('GET', '/tag?limit=200')).data ?? []
+  for (const slug of ['app', 'web', 'api']) {
+    if (!antes.some((t) => t.slug === slug)) await call('POST', '/tag', { name: slug })
+  }
   const catalogo = (await call('GET', '/tag?limit=200')).data
   appTag = catalogo.find((t) => t.slug === 'app')
   const webTag = catalogo.find((t) => t.slug === 'web')

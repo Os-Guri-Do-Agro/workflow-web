@@ -77,7 +77,10 @@ for (const [c, list] of Object.entries({ pet: ['App', 'Bug', 'Design', 'API'], s
     const tid = id()
     tags[c + ':' + name] = tid
     const colors = ['blue', 'red', 'purple', 'teal', 'amber']
-    await q('INSERT INTO "Tag"(id,name,slug,color,"companyId","updatedAt") VALUES ($1,$2,$3,$4,$5,now())', [tid, name, name.toLowerCase(), colors[i % 5], C[c]])
+    // Plataformas de teste como a migration 20261201120000 deixou em produção
+    // (o UPDATE dela roda antes do seed, com a tabela vazia).
+    const platforms = { App: ['IOS', 'ANDROID'], Site: ['WEB'], Painel: ['WEB'] }[name] ?? []
+    await q('INSERT INTO "Tag"(id,name,slug,color,"companyId","updatedAt","testPlatforms") VALUES ($1,$2,$3,$4,$5,now(),$6::"TestPlatform"[])', [tid, name, name.toLowerCase(), colors[i % 5], C[c], platforms])
   }
 }
 
