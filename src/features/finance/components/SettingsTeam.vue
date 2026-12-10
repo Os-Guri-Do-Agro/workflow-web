@@ -10,7 +10,7 @@ import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
 import { updateMember } from '@/service/finance/finance-service'
-import type { FinanceMemberRow, FinanceRole, MemberPatch } from '@/service/finance/finance-types'
+import type { FinanceMemberRow, FinanceRole, MemberPatch, TeamAccess } from '@/service/finance/finance-types'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import MoneyInput from '../../marketing/finance/MoneyInput.vue'
 import { asText } from '../../marketing/select-items'
@@ -21,10 +21,16 @@ import LoadError from './LoadError.vue'
 /**
  * Equipe do financeiro de UMA empresa (spec central/02, tela 8): papel de cada
  * pessoa e os combinados de quem envia nota. Cada campo grava sozinho; recusa
- * da API volta o valor e mostra a frase. Empresa sem ninguém no financeiro: o
- * ADMIN só define papéis (o primeiro responsável), sem ver valores.
+ * da API volta o valor e mostra a frase.
+ *
+ * `access`: `manager` mexe em tudo. O ADMIN da empresa sem ser Responsável só
+ * define papéis (inclusive o próprio), sem ver valores: `first` quando ninguém
+ * cuida do financeiro ainda (primeiro responsável), `admin` quando alguém já
+ * cuida (10/12: o Admin nunca fica trancado fora da equipe).
  */
-const props = defineProps<{ companyId: string; companyName: string; bootstrap: boolean; noteDueDay: number }>()
+const props = defineProps<{ companyId: string; companyName: string; access: TeamAccess; noteDueDay: number }>()
+/** Só papéis, sem combinados nem valores. */
+const restricted = computed(() => props.access !== 'manager')
 
 const toast = useToast()
 const isPhone = usePhoneViewport()
@@ -136,12 +142,20 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
 
 <template>
   <div class="fst">
-    <div v-if="bootstrap" class="fm-note fm-note--warn" role="note" data-testid="bootstrap-note">
+    <div v-if="access === 'first'" class="fm-note fm-note--warn" role="note" data-testid="bootstrap-note">
       <ShieldCheck :size="16" aria-hidden="true" />
       <p>
         <strong>Ninguém cuida do financeiro da {{ companyName }} ainda.</strong>
         Como Admin da empresa, você define o primeiro responsável (pode ser você). A mudança fica no histórico e os outros
-        Admins recebem o aviso. Depois disso, só quem cuida do financeiro mexe na equipe e nos valores.
+        Admins recebem o aviso. Os valores ficam com quem cuida do financeiro; os papéis, você segue podendo mudar.
+      </p>
+    </div>
+    <div v-else-if="access === 'admin'" class="fm-note" role="note" data-testid="admin-team-note">
+      <ShieldCheck :size="16" aria-hidden="true" />
+      <p>
+        <strong>Você é Admin da {{ companyName }}, mas não cuida do financeiro dela.</strong>
+        Aqui você define os papéis, inclusive o seu. Para ver notas e lançamentos e mudar as configurações, ponha-se como
+        Responsável. Fica no histórico e quem já cuida do financeiro recebe o aviso.
       </p>
     </div>
 
@@ -149,7 +163,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
       <li><strong>{{ ROLE_LABEL.MANAGER }}:</strong> {{ ROLE_HINT.MANAGER }}</li>
       <li><strong>{{ ROLE_LABEL.VIEWER }}:</strong> {{ ROLE_HINT.VIEWER }}</li>
       <li><strong>Sem acesso:</strong> {{ ROLE_HINT.NONE }}</li>
-      <li class="fm-sub">Ser Admin da empresa não dá acesso ao financeiro: as notas mostram quanto cada pessoa recebe.</li>
+      <li class="fm-sub">Ser Admin da empresa não abre o financeiro, porque as notas mostram quanto cada pessoa recebe. O Admin define os papéis (inclusive o próprio) e isso fica no histórico.</li>
     </ul>
 
     <Skeleton v-if="members.isLoading.value" type="text" :lines="5" />
@@ -183,7 +197,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
             @update:model-value="pickRole(r, asText($event))"
           />
         </div>
-        <template v-if="!bootstrap">
+        <template v-if="!restricted">
           <label class="fm-checkline">
             <input type="checkbox" :checked="r.sendsInvoice" :disabled="busy[r.userId]" @change="toggleInvoice(r, ($event.target as HTMLInputElement).checked)" />
             Envia nota fiscal todo mês
@@ -226,9 +240,9 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
             <th>Pessoa</th>
             <th>Na empresa</th>
             <th>Papel no financeiro</th>
-            <th v-if="!bootstrap">Envia nota</th>
-            <th v-if="!bootstrap" class="mk-num">Dia limite</th>
-            <th v-if="!bootstrap" class="mk-num">Valor combinado</th>
+            <th v-if="!restricted">Envia nota</th>
+            <th v-if="!restricted" class="mk-num">Dia limite</th>
+            <th v-if="!restricted" class="mk-num">Valor combinado</th>
           </tr>
         </thead>
         <tbody>
@@ -253,7 +267,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
                 @update:model-value="pickRole(r, asText($event))"
               />
             </td>
-            <td v-if="!bootstrap">
+            <td v-if="!restricted">
               <label class="fm-checkline">
                 <input
                   type="checkbox"
@@ -265,7 +279,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
                 <span class="fm-sub" :data-consent="r.invoiceConsent ?? undefined">{{ consentLabel(r) }}</span>
               </label>
             </td>
-            <td v-if="!bootstrap" class="fst-num">
+            <td v-if="!restricted" class="fst-num">
               <input
                 v-if="r.sendsInvoice"
                 class="mk-input mk-num fst-day"
@@ -279,7 +293,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
                 @change="saveDueDay(r, ($event.target as HTMLInputElement).value)"
               />
             </td>
-            <td v-if="!bootstrap" class="fst-num">
+            <td v-if="!restricted" class="fst-num">
               <MoneyInput
                 v-if="r.sendsInvoice"
                 class="fst-money"
@@ -295,7 +309,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
       </table>
     </div>
 
-    <p v-if="!members.isLoading.value && rows.length && !managers && !bootstrap" class="fm-note" role="note">
+    <p v-if="!members.isLoading.value && rows.length && !managers && !restricted" class="fm-note" role="note">
       <Info :size="16" aria-hidden="true" />
       <span>Ninguém cuida do financeiro desta empresa.</span>
     </p>

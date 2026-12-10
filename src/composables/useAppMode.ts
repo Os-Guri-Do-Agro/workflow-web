@@ -272,7 +272,9 @@ function useAppModeImpl() {
       hasRole: me.companies.length > 0,
       manager: me.companies.some((c) => c.role === 'MANAGER'),
       marketing: me.marketing.length > 0,
-      bootstrap: me.bootstrap.length > 0,
+      // Abre Configurações sem papel: primeiro responsável, ou Admin que define
+      // a equipe de quem já usa o Financeiro (não acende o modo só por ser Admin).
+      bootstrap: me.bootstrap.length > 0 || (me.available && me.adminTeam.length > 0),
     }
   })
 

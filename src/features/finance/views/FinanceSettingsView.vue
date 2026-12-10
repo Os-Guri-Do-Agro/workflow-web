@@ -7,7 +7,7 @@ import Skeleton from '@/components/ui/Skeleton.vue'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
 import { putSettings } from '@/service/finance/finance-service'
-import type { FinanceSettingsData } from '@/service/finance/finance-types'
+import type { FinanceSettingsData, TeamAccess } from '@/service/finance/finance-types'
 import { asText, selectItems } from '../../marketing/select-items'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
@@ -22,7 +22,8 @@ import { useCompanyScope, useQueryPatch } from '../composables/useFinanceScope'
  * Configurações do financeiro de UMA empresa (`/financeiro/configuracoes`,
  * spec central/02, tela 8): Equipe, Categorias, Centros de custo e Notas.
  * `?empresa=<id>&aba=equipe` é o link do aviso de mudança de equipe.
- * Empresa sem ninguém no financeiro: o ADMIN só vê a Equipe (primeiro responsável).
+ * ADMIN da empresa sem ser Responsável (com ou sem alguém no financeiro): só a
+ * Equipe, onde define os papéis, inclusive o próprio (10/12, caso EMMI).
  */
 type Tab = 'equipe' | 'categorias' | 'centros' | 'notas'
 const route = useRoute()
@@ -31,16 +32,25 @@ const toast = useToast()
 const fin = useFinanceMe()
 const invalidate = useFinanceInvalidate()
 
-/** Empresas desta tela: onde a pessoa cuida do financeiro, mais as do primeiro responsável. */
+/** Empresas desta tela: onde a pessoa cuida do financeiro, mais as em que ela é Admin (só a Equipe). */
 const companies = computed(() => {
   const list = fin.me.value.companies.filter((c) => c.role === 'MANAGER').map((c) => ({ companyId: c.companyId, name: c.name }))
-  for (const b of fin.me.value.bootstrap) if (!list.some((c) => c.companyId === b.companyId)) list.push(b)
+  for (const b of [...fin.me.value.bootstrap, ...fin.me.value.adminTeam]) {
+    if (!list.some((c) => c.companyId === b.companyId)) list.push({ companyId: b.companyId, name: b.name })
+  }
   return list.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
 })
 const scope = useCompanyScope(companies, true)
 const companyId = computed(() => scope.companyId.value)
 const companyName = computed(() => scope.nameOf(companyId.value))
-const bootstrap = computed(() => fin.me.value.bootstrap.some((b) => b.companyId === companyId.value))
+const teamAccess = computed<TeamAccess>(() => {
+  const id = companyId.value
+  if (fin.me.value.companies.some((c) => c.companyId === id && c.role === 'MANAGER')) return 'manager'
+  if (fin.me.value.bootstrap.some((b) => b.companyId === id)) return 'first'
+  if (fin.me.value.adminTeam.some((b) => b.companyId === id)) return 'admin'
+  return 'manager'
+})
+const restricted = computed(() => teamAccess.value !== 'manager')
 
 // Link do aviso: `?empresa=` escolhe a empresa e sai da URL.
 watch(
@@ -59,8 +69,8 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'centros', label: 'Centros de custo' },
   { key: 'notas', label: 'Notas fiscais' },
 ]
-/** Sem ninguém no financeiro, só a Equipe: o resto é de quem vier a cuidar. */
-const visibleTabs = computed(() => (bootstrap.value ? TABS.filter((t) => t.key === 'equipe') : TABS))
+/** Admin sem ser Responsável: só a Equipe; o resto é de quem cuida do financeiro. */
+const visibleTabs = computed(() => (restricted.value ? TABS.filter((t) => t.key === 'equipe') : TABS))
 const tab = computed<Tab>(() => {
   const q = route.query.aba
   return typeof q === 'string' && TABS.some((t) => t.key === q) ? (q as Tab) : 'equipe'
@@ -169,11 +179,11 @@ const noteCategoryItems = computed(() => selectItems(clean(draft.expenseCategori
     </nav>
 
     <SettingsTeam
-      v-if="tab === 'equipe' || bootstrap"
+      v-if="tab === 'equipe' || restricted"
       :key="companyId"
       :company-id="companyId"
       :company-name="companyName"
-      :bootstrap="bootstrap"
+      :access="teamAccess"
       :note-due-day="settings.data.value?.noteDueDay ?? 5"
     />
 

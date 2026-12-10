@@ -153,7 +153,10 @@ export interface NavFinanceAccess {
   manager: boolean
   /** Vê o financeiro da ala (seeFinance em algum grupo). */
   marketing: boolean
-  /** ADMIN de empresa sem ninguém no financeiro (pode definir o primeiro). */
+  /**
+   * Abre Configurações sem papel: ADMIN de empresa sem ninguém no financeiro
+   * (define o primeiro), ou ADMIN que define a equipe de quem já usa o módulo.
+   */
   bootstrap: boolean
 }
 

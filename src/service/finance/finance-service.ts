@@ -42,6 +42,7 @@ export const EMPTY_FINANCE_ME: FinanceMe = {
   marketing: [],
   noteCompanies: [],
   bootstrap: [],
+  adminTeam: [],
   badges: { notesToReview: 0, payablesDueToday: 0, payablesOverdue: 0, myNotesMissing: 0 },
 }
 
@@ -71,6 +72,7 @@ function normalizeMe(raw: Partial<FinanceMe> | null | undefined): FinanceMe {
     marketing: Array.isArray(raw.marketing) ? raw.marketing : [],
     noteCompanies: Array.isArray(raw.noteCompanies) ? raw.noteCompanies : [],
     bootstrap: Array.isArray(raw.bootstrap) ? raw.bootstrap : [],
+    adminTeam: Array.isArray(raw.adminTeam) ? raw.adminTeam : [],
     badges: { ...EMPTY_FINANCE_ME.badges, ...(raw.badges ?? {}) },
   }
 }

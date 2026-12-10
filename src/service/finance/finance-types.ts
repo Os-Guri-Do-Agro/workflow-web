@@ -39,6 +39,13 @@ export interface FinanceMeNoteCompany {
   invoiceRequest?: { requestedAt: string; requestedBy: { id: string; name: string } | null } | null
 }
 
+/**
+ * Como a pessoa mexe na Equipe de uma empresa: `manager` em tudo; o ADMIN sem
+ * ser Responsável só nos papéis, `first` sem ninguém no financeiro ainda e
+ * `admin` com alguém já cuidando.
+ */
+export type TeamAccess = 'manager' | 'first' | 'admin'
+
 export interface FinanceMe {
   /** Tem o modo Financeiro (papel em alguma empresa ou financeiro da ala). */
   available: boolean
@@ -48,6 +55,11 @@ export interface FinanceMe {
   noteCompanies: FinanceMeNoteCompany[]
   /** ADMIN de empresa sem nenhum MANAGER: pode definir o primeiro responsável. */
   bootstrap: { companyId: string; name: string }[]
+  /**
+   * ADMIN de empresa sem ser MANAGER (inclui as do `bootstrap`): abre a Equipe e
+   * define os papéis, inclusive o próprio, sem ver valores (10/12, caso EMMI).
+   */
+  adminTeam: { companyId: string; name: string; hasManager: boolean }[]
   badges: {
     notesToReview: number
     payablesDueToday: number

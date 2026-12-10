@@ -518,6 +518,29 @@ async function partConfig() {
     const ana = page.locator(`[data-user="${U.ana}"]`)
     await ana.waitFor({ timeout: 10000 })
     check('config', (await ana.locator('input[type=checkbox]').isChecked()) && (await ana.locator('.fst-day').inputValue()) === '10', 'Equipe mostra envia nota e o dia limite da Ana')
+    // Admin sem ser Responsável numa empresa que JÁ tem Responsável (caso EMMI,
+    // 10/12): abre a Equipe com o aviso, não vê valor e se põe como Responsável.
+    {
+      const lu = await open('luis', `/financeiro/configuracoes?empresa=${C.emmitec}&aba=equipe`)
+      await lu.page.locator('[data-testid="admin-team-note"]').waitFor({ timeout: 10000 })
+      check('config', (await lu.page.locator('.fsv-tab').count()) === 1, 'Admin sem ser Responsável: só a aba Equipe, com o aviso')
+      check('config', (await lu.page.locator('.fst-num').count()) === 0, 'Admin sem ser Responsável: sem valor combinado na tela')
+      await pickOption(lu.page, lu.page.locator(`[data-user="${U.luis}"]`).getByRole('combobox'), 'Responsável: cuida de tudo')
+      await waitFor(async () => (await lu.page.locator('[data-testid="admin-team-note"]').count()) === 0, 8000)
+      const mm = (await api('luis', 'GET', '/finance/me')).data
+      check('config', mm.companies.some((c) => c.companyId === C.emmitec && c.role === 'MANAGER'), 'API: o Admin se pôs como Responsável da Emmitec')
+      check('config', (await lu.page.locator('.fsv-tab').count()) === 4, 'virou Responsável: as 4 abas aparecem sem recarregar')
+      const log = await db.query(`SELECT summary FROM "FinanceLog" WHERE "companyId"=$1 AND verb='role_changed' ORDER BY "createdAt" DESC LIMIT 1`, [C.emmitec])
+      check('config', /como Admin da empresa/.test(log.rows[0]?.summary ?? ''), 'histórico registra que foi como Admin da empresa', log.rows[0]?.summary)
+      const bell = await waitFor(async () => {
+        const r = await api('nicolas', 'GET', '/inbox', undefined, { 'x-company-id': C.emmitec })
+        return (Array.isArray(r.data) ? r.data : r.data?.items ?? []).find((n) => n.type === 'FINANCE_TEAM_CHANGED' && JSON.stringify(n).includes('como Admin da empresa'))
+      }, 8000)
+      check('config', !!bell, 'quem já era Responsável (Nicolas) recebe o aviso')
+      check('config', lu.bad.length === 0 && lu.errors.length === 0, 'Admin: sem 401/5xx nem erro de página', [...lu.bad, ...lu.errors].join(', '))
+      await api('nicolas', 'PUT', `/finance/c/${C.emmitec}/members/${U.luis}`, { financeRole: null })
+      await lu.ctx.close()
+    }
     check('config', bad.length === 0 && errors.length === 0, 'sem 401/5xx nem erro de página', [...bad, ...errors].join(', '))
     await ctx.close()
   } finally {

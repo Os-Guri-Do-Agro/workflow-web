@@ -26,7 +26,7 @@ export interface FinanceAccess {
   manager: boolean
   /** Vê o financeiro da ala Marketing em algum grupo. */
   marketing: boolean
-  /** Abre Configurações: MANAGER em alguma, ou ADMIN que define o primeiro responsável. */
+  /** Abre Configurações: MANAGER em alguma, ou ADMIN que define a equipe (só a aba Equipe). */
   settings: boolean
   /** Envia nota fiscal (membro de alguma empresa). */
   myNotes: boolean
@@ -41,7 +41,7 @@ export function financeAccessOf(me: FinanceMe | null | undefined): FinanceAccess
     ledger: m.companies.length > 0,
     manager,
     marketing: m.marketing.length > 0,
-    settings: manager || m.bootstrap.length > 0,
+    settings: manager || m.bootstrap.length > 0 || m.adminTeam.length > 0,
     myNotes: m.noteCompanies.length > 0,
   }
 }
