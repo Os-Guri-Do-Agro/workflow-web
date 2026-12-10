@@ -13,6 +13,7 @@ import '@fontsource-variable/figtree/wght-italic.css'
 // fazia de fato era baixar 47 a 83 KB por símbolo que a Figtree não tem. A
 // Figtree vem com preload (vite.config.ts) e a reserva real é a do sistema.
 import '@/styles/reset.css'
+import '@/styles/controls.css'
 import '@/styles/motion.css'
 import '@/styles/typography.css'
 import '@/styles/xp.css'

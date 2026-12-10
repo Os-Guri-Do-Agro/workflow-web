@@ -1,0 +1,119 @@
+/*
+ * Checkbox e radio do app inteiro (dez/2026). Antes cada feature usava o
+ * desenho do navegador (50 campos em 35 telas, cada um com um `accent-color`
+ * local); agora todos têm o mesmo desenho, nos dois temas.
+ *
+ * O campo continua sendo o <input> nativo: teclado, leitor de tela, formulário
+ * e os roteiros do harness (`.check()`, `isChecked()`) seguem iguais. Só o
+ * desenho muda (`appearance: none` + `::before`).
+ *
+ * `:where()` deixa a especificidade em zero: a feature que precisa de outro
+ * tamanho, ou que esconde o campo para desenhar um switch próprio, ganha sem
+ * `!important`. Alto contraste do Windows (`forced-colors`) volta ao nativo.
+ */
+:where(input[type='checkbox'], input[type='radio']) {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  vertical-align: -3px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-xs, 4px);
+  background: var(--surface);
+  color: var(--accent-fg, #fff);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+:where(input[type='radio']) {
+  border-radius: 50%;
+}
+
+/* Marca: o "v" do checkbox (duas bordas giradas) e o ponto do radio. */
+:where(input[type='checkbox'])::before {
+  content: '';
+  box-sizing: content-box;
+  width: 3.5px;
+  height: 7.5px;
+  margin-top: -1.5px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+:where(input[type='radio'])::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: scale(0);
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+:where(input[type='checkbox']:checked, input[type='checkbox']:indeterminate, input[type='radio']:checked) {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+:where(input[type='checkbox']:checked)::before {
+  transform: rotate(45deg) scale(1);
+}
+
+/* Meio marcado (selecionar todos com parte da lista): um traço. */
+:where(input[type='checkbox']:indeterminate)::before {
+  width: 8px;
+  height: 0;
+  margin: 0;
+  border-width: 0 0 2px;
+  transform: none;
+}
+
+:where(input[type='radio']:checked)::before {
+  transform: scale(1);
+}
+
+:where(input[type='checkbox'], input[type='radio']):where(:hover:not(:disabled):not(:checked):not(:indeterminate)) {
+  border-color: var(--accent);
+}
+
+:where(input[type='checkbox'], input[type='radio']):where(:active:not(:disabled)) {
+  transform: scale(0.92);
+}
+
+:where(input[type='checkbox'], input[type='radio']):where(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:where(input[type='checkbox'], input[type='radio']):where(:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(input[type='checkbox'], input[type='radio']),
+  :where(input[type='checkbox'], input[type='radio'])::before {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :where(input[type='checkbox'], input[type='radio']) {
+    appearance: auto;
+    -webkit-appearance: auto;
+  }
+
+  :where(input[type='checkbox'], input[type='radio'])::before {
+    content: none;
+  }
+}
