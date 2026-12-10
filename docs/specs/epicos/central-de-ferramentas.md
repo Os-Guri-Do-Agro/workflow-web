@@ -112,6 +112,8 @@ Decisões novas:
 | D15 | **Leitura da nota é determinística** (XML da NFS-e padrão nacional, ABRASF e NF-e modelo 55; PDF pelo texto com o leitor de PDF que o OCR já usa). Nada de modelo de IA: o que não foi lido fica para a pessoa digitar, e a tela mostra de onde cada valor veio. | Confiável, grátis e auditável; o dono pediu utilidade sem IA de vitrine. |
 | D16 | **Pix estático (BR Code) gerado no servidor** a partir dos dados de recebimento cifrados; o Nevo não movimenta dinheiro nem fala com banco. | Tira a parte chata (pedir a chave, digitar o valor) sem risco financeiro nem contrato com banco. |
 | D17 | **Dados de recebimento só em claro para a pessoa e para quem é MANAGER de uma empresa para a qual ela enviou nota.** | Chave Pix e conta são dados pessoais. |
+| D18 | **O ADMIN da empresa sempre define a equipe do financeiro** (os papéis, inclusive o próprio), sem ver valor combinado até se pôr como Responsável. O histórico registra "como Admin da empresa" e os Responsáveis são avisados. Substitui a parte de F3 que trancava o ADMIN fora quando já havia MANAGER. | 10/12: o Nicolas definiu o Emilio como primeiro responsável da EMMI sem se incluir e perdeu o acesso. Quem administra a empresa não pode ficar trancado fora. |
+| D19 | **Financeiro num lugar só** ([14-financeiro-um-lugar-so.md](../2026/q4/q4-3/central/14-financeiro-um-lugar-so.md)): o gasto da ala vira lançamento da empresa da marca (`FinanceEntry` com `marketingGroupId`), o menu cai para 6 itens e a área "Marketing" vira filtro. Revoga a F13 da spec 02. | "Não se fundiu, tá muito espalhado" (Nicolas, 10/12). |
 
 ## Fora do escopo do épico
 
