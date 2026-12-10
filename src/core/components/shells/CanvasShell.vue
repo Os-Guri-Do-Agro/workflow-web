@@ -2,31 +2,13 @@
 import { computed, onBeforeUnmount, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  LayoutDashboard,
-  Columns3,
-  Milestone,
-  KeyRound,
-  StickyNote,
-  CalendarClock,
-  CalendarDays,
   Sparkles,
   Plus,
   ListTodo,
   BarChart3,
   CalendarRange,
   ChevronDown,
-  Paintbrush,
-  HardDrive,
-  Link2,
-  QrCode,
-  ScanText,
-  Plug,
-  Bug,
-  Users,
-  Timer,
-  BookOpen,
 } from 'lucide-vue-next'
-import { useWorkspaceStore } from '@/stores/workspaceStores'
 import BrandMark from './shared/BrandMark.vue'
 import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
@@ -38,120 +20,60 @@ import TimerWidget from './shared/TimerWidget.vue'
 import HelpButton from './shared/HelpButton.vue'
 import StreakChip from './shared/StreakChip.vue'
 import { useNavQuarters } from '@/composables/useNavQuarters'
-import { CANVAS_ENABLED } from '@/config/feature-flags'
-import { isNavHidden } from '@/config/nav-visibility'
-import { useIsAdminAnywhere } from '@/composables/useIsAdminAnywhere'
+import { useAppMode } from '@/composables/useAppMode'
+import { canUseTool, toolById } from '@/config/nav-catalog'
 
 const emit = defineEmits<{
   'open-command-palette': []
 }>()
 
 const route = useRoute()
-const isAdminAnywhere = useIsAdminAnywhere()
 const router = useRouter()
-const workspace = useWorkspaceStore()
+const app = useAppMode()
 
-const { quarters, firstMonth } = useNavQuarters()
+const { quarters } = useNavQuarters()
 
-// Mesma regra de papel do NavList e do FocusShell: item que a rota barraria
-// (Usuários para quem não é ADMIN) nem aparece.
-const ROLE_RANK: Record<string, number> = { WORKER: 0, ADMIN: 1 }
-
-function userMeetsRole(required?: 'WORKER' | 'ADMIN'): boolean {
-  if (!required) return true
-  const active = workspace.activeRole
-  if (!active) return false
-  return (ROLE_RANK[active] ?? -1) >= (ROLE_RANK[required] ?? -1)
-}
-
-type NavGroupName = 'Trabalho' | 'Empresa' | 'Pessoal' | 'Ferramentas'
-type TabItem = { to: string; icon: Component; label: string; role?: 'WORKER' | 'ADMIN' }
-type TabGroup = { name: NavGroupName; items: TabItem[] }
+type TabItem = { to: string; icon: Component; label: string }
+type TabGroup = { name: string; items: TabItem[] }
 
 /**
- * As mesmas seções do NavList, na mesma ordem, como grupos da faixa de abas
- * separados por um traço (o Canvas não tem rótulo de seção). Tarefas é de
- * Trabalho, mas fica fixa ao lado da faixa: ver o comentário no template.
- * Grupo sem item para o papel da pessoa não aparece.
+ * A faixa de abas lê o catálogo único no modo Tudo (spec central/01, M11),
+ * sem mudança visual: as mesmas seções do menu, na mesma ordem, como grupos
+ * separados por um traço (o Canvas não tem rótulo de seção). Tarefas fica
+ * fixa ao lado da faixa (ver o comentário no template) e as entradas de modo
+ * (Marketing, Financeiro) ficam para o Ctrl K, como antes. Mesma regra de papel
+ * de todo menu; grupo sem item não aparece.
  */
-const tabGroups = computed<TabGroup[]>(() => {
-  const groups: TabGroup[] = [
-    {
-      name: 'Trabalho',
-      items: [
-        { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-        { to: '/board', icon: Columns3, label: 'Board' },
-        // Canvas (`/boards`) só aparece com a feature flag ligada (ver feature-flags.ts).
-        ...(CANVAS_ENABLED ? [{ to: '/boards', icon: Paintbrush, label: 'Canvas' }] : []),
-        { to: '/roadmap', icon: Milestone, label: 'Roadmap' },
-      ],
-    },
-    {
-      name: 'Pessoal',
-      items: [
-        { to: '/time', icon: Timer, label: 'Meu tempo' },
-        { to: '/notes', icon: StickyNote, label: 'Notas' },
-        { to: '/calendar', icon: CalendarDays, label: 'Calendário' },
-        { to: '/agendamentos', icon: CalendarClock, label: 'Agendamentos' },
-      ],
-    },
-    {
-      name: 'Empresa',
-      items: [
-        { to: '/drive', icon: HardDrive, label: 'Drive' },
-        { to: '/bug-reports', icon: Bug, label: 'Bug reports', role: 'WORKER' },
-        { to: '/variables', icon: KeyRound, label: 'Variáveis' },
-        { to: '/company-users', icon: Users, label: 'Usuários', role: 'ADMIN' },
-      ],
-    },
-    {
-      // Ferramentas de integração por último, como nos outros shells.
-      name: 'Ferramentas',
-      items: [
-        { to: '/qr', icon: QrCode, label: 'QR Codes' },
-        { to: '/links', icon: Link2, label: 'Encurtador' },
-        { to: '/ocr', icon: ScanText, label: 'OCR Digital' },
-        { to: '/recursos', icon: BookOpen, label: 'Biblioteca' },
-        // Tokens das ferramentas: só ADMIN de alguma empresa (página agregada).
-        ...(isAdminAnywhere.value
-          ? [{ to: '/public-access', icon: Plug, label: 'Acessos Públicos' }]
-          : []),
-      ],
-    },
-  ]
-  return groups
-    .map((g) => ({
-      ...g,
-      items: g.items.filter((i) => userMeetsRole(i.role) && !isNavHidden(i.to)),
+const tabGroups = computed<TabGroup[]>(() =>
+  app.allMenu.value
+    .map((section) => ({
+      name: section.name,
+      items: section.items
+        .filter((i) => i.id !== 'tasks' && !toolById(i.id)?.modeEntry && !!i.to)
+        .map((i) => ({ to: i.to!, icon: i.icon, label: i.title })),
     }))
-    .filter((g) => g.items.length > 0)
-})
+    .filter((g) => g.items.length > 0),
+)
 
 /**
  * Dock: atalhos mais usados, na ordem das seções e com o mesmo traço entre
- * grupos (Trabalho, depois Pessoal, depois Empresa).
+ * grupos (Trabalho, depois Pessoal, depois Empresa). Ids do catálogo.
  */
-const dockGroups = computed<TabItem[][]>(() => {
-  const work: TabItem[] = [
-    { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-    { to: '/board', icon: Columns3, label: 'Board' },
-    ...(CANVAS_ENABLED ? [{ to: '/boards', icon: Paintbrush, label: 'Canvas' }] : []),
-  ]
-  if (firstMonth.value) {
-    work.push({ to: `/tasks/${firstMonth.value.id}`, icon: ListTodo, label: 'Tarefas' })
-  }
-  work.push({ to: '/roadmap', icon: Milestone, label: 'Roadmap' })
-  return [
-    work,
-    [{ to: '/notes', icon: StickyNote, label: 'Notas' }],
-    [
-      { to: '/drive', icon: HardDrive, label: 'Drive' },
-      { to: '/variables', icon: KeyRound, label: 'Variáveis' },
-    ],
-  ]
-    .map((group) => group.filter((i) => !isNavHidden(i.to)))
-    .filter((group) => group.length > 0)
-})
+const DOCK_IDS: string[][] = [['dashboard', 'board', 'canvas', 'tasks', 'roadmap'], ['notes'], ['drive', 'variables']]
+
+const dockGroups = computed<TabItem[][]>(() =>
+  DOCK_IDS.map((group) =>
+    group.flatMap((id): TabItem[] => {
+      const tool = toolById(id)
+      if (!tool || !canUseTool(tool, app.access.value)) return []
+      if (tool.special === 'tasks') {
+        const to = app.tasksTo.value
+        return to ? [{ to, icon: tool.icon, label: tool.title }] : []
+      }
+      return [{ to: tool.to, icon: tool.icon, label: tool.title }]
+    }),
+  ).filter((group) => group.length > 0),
+)
 
 const isActive = (to: string) => {
   if (to === '/dashboard') return route.path === '/' || route.path === '/dashboard'

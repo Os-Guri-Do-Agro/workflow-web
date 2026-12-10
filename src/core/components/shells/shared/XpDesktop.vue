@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import XpIcon from './XpIcon.vue'
 import { useUiPreferences } from '@/composables/useUiPreferences'
-import { isNavHidden } from '@/config/nav-visibility'
+import { useAppMode } from '@/composables/useAppMode'
+import { canUseTool, toolById } from '@/config/nav-catalog'
 
 /*
  * Ícones de área de trabalho do easter egg Windows XP.
@@ -24,16 +25,26 @@ interface DeskIcon {
   to: string // TODOS navegam (duplo clique)
 }
 
-// Atalhos de área de trabalho — todos abrem uma tela real (duplo clique, como no
-// XP). Nomes clássicos com destinos úteis.
-const icons: DeskIcon[] = [
-  { id: 'computer', label: 'Meu Computador', icon: 'my-computer', to: '/dashboard' },
-  { id: 'docs', label: 'Meus Documentos', icon: 'documents', to: '/notes' },
-  { id: 'board', label: 'Board', icon: 'board', to: '/board' },
-  { id: 'calendar', label: 'Calendário', icon: 'calendar', to: '/calendar' },
-  { id: 'qr', label: 'QR Codes', icon: 'qr', to: '/qr' },
-  { id: 'time', label: 'Meu tempo', icon: 'clock', to: '/time' },
-].filter((i) => !isNavHidden(i.to))
+// Atalhos de área de trabalho: todos abrem uma tela real (duplo clique, como
+// no XP). Os destinos vêm do catálogo único no modo Tudo (spec central/01,
+// M11), sem mudança visual; os dois primeiros mantêm o nome clássico do XP.
+const app = useAppMode()
+const DESK: { id: string; tool: string; icon: string; label?: string }[] = [
+  { id: 'computer', tool: 'dashboard', icon: 'my-computer', label: 'Meu Computador' },
+  { id: 'docs', tool: 'notes', icon: 'documents', label: 'Meus Documentos' },
+  { id: 'board', tool: 'board', icon: 'board' },
+  { id: 'calendar', tool: 'calendar', icon: 'calendar' },
+  { id: 'qr', tool: 'qr', icon: 'qr' },
+  { id: 'time', tool: 'time', icon: 'clock' },
+]
+
+const icons = computed<DeskIcon[]>(() =>
+  DESK.flatMap((d): DeskIcon[] => {
+    const tool = toolById(d.tool)
+    if (!tool || !canUseTool(tool, app.access.value)) return []
+    return [{ id: d.id, label: d.label ?? tool.title, icon: d.icon, to: tool.to }]
+  }),
+)
 
 const selected = ref<string | null>(null)
 

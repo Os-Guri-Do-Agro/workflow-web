@@ -381,7 +381,10 @@ async function main() {
     await op.waitForSelector('[data-testid="card-back"]', { timeout: 8000 })
     const fromCal = await op.evaluate(() => ({
       back: document.querySelector('[data-testid="card-back"]')?.textContent?.trim(),
-      tab: document.querySelector('.mk-tab[aria-current="page"]')?.textContent?.trim(),
+      // No modo Marketing do desktop a fita sai e a "aba acesa" é o item do menu lateral (spec central/01, M9).
+      tab:
+        document.querySelector('.mk-tab[aria-current="page"]')?.textContent?.trim() ??
+        document.querySelector('.nav-item.v-list-item--active .nav-label')?.textContent?.trim(),
       crumbs: [...document.querySelectorAll('.breadcrumbs .crumb')].map((c) => c.textContent?.trim()),
     }))
     check('origem', fromCal.back === 'Calendário' && fromCal.tab === 'Calendário' && fromCal.crumbs.includes('Calendário') && !fromCal.crumbs.includes('Aprovações'), 'aberto pelo Calendário: volta, aba e breadcrumb dizem Calendário', JSON.stringify(fromCal))
@@ -402,7 +405,10 @@ async function main() {
     await op.waitForSelector('[data-testid="card-back"]', { timeout: 8000 })
     const fromBoard = await op.evaluate(() => ({
       back: document.querySelector('[data-testid="card-back"]')?.textContent?.trim(),
-      tab: document.querySelector('.mk-tab[aria-current="page"]')?.textContent?.trim(),
+      // No modo Marketing do desktop a fita sai e a "aba acesa" é o item do menu lateral (spec central/01, M9).
+      tab:
+        document.querySelector('.mk-tab[aria-current="page"]')?.textContent?.trim() ??
+        document.querySelector('.nav-item.v-list-item--active .nav-label')?.textContent?.trim(),
     }))
     check('origem', fromBoard.back === 'Aprovações' && fromBoard.tab === 'Aprovações', 'aberto pelo board: Aprovações', JSON.stringify(fromBoard))
     // Link colado (sem origem): Aprovações.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Megaphone } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
@@ -13,6 +13,7 @@ import { asText, selectItems } from './select-items'
 import CreateGroupDialog from './settings/CreateGroupDialog.vue'
 import UploadTray from './uploads/UploadTray.vue'
 import { swallowStrayDrop } from './uploads/file-sources'
+import { SHELL_DRAWS_MARKETING_MENU } from '@/features/modes/shell-menu'
 import './marketing.css'
 
 /**
@@ -25,6 +26,15 @@ const route = useRoute()
 const router = useRouter()
 const mk = useMarketing()
 useMarketingRealtime()
+
+/**
+ * Modo Marketing no desktop (spec central/01, M9): o menu lateral da moldura
+ * já é o menu da ala, então a fita de abas e os atalhos do cabeçalho saem
+ * (ficam o grupo e as marcas). No celular, na moldura de quem só tem a ala e
+ * fora do modo Marketing, ninguém fornece isto e a fita continua.
+ */
+const shellMenu = inject(SHELL_DRAWS_MARKETING_MENU, null)
+const sideMenu = computed(() => !!shellMenu?.value)
 
 /**
  * Aviso do sino da ala traz `?grupo=<groupId>` no link: quem está em mais de um
@@ -192,7 +202,7 @@ function onCreated(groupId: string) {
             que não é do dia a dia sai da fita. Ícone e rótulo; no celular só o
             ícone, com o nome no `aria-label` e a dica no `title`.
           -->
-          <nav class="mk-layout__tools" aria-label="Atalhos da ala">
+          <nav v-if="!sideMenu" class="mk-layout__tools" aria-label="Atalhos da ala">
             <RouterLink
               v-for="s in headerSections"
               :key="s.key"
@@ -241,6 +251,7 @@ function onCreated(groupId: string) {
       </header>
 
       <nav
+        v-if="!sideMenu"
         ref="tabsEl"
         class="mk-layout__tabs"
         :class="{ 'is-cut-start': tabsEdge.start, 'is-cut-end': tabsEdge.end }"

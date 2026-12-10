@@ -9,24 +9,39 @@
  * scrim fecha e o foco volta para quem abriu (o botão "Mais" da tab bar).
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { FolderPlus, Settings, Sparkles, X } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { ArrowLeft, FolderPlus, Grip, Settings, Shuffle, Sparkles, X } from 'lucide-vue-next'
 import { useAssistant } from '@/composables/useAssistant'
 import NavList from './NavList.vue'
 import ThemeToggle from './ThemeToggle.vue'
+import ModePlate from './ModePlate.vue'
+import LauncherPanel from './LauncherPanel.vue'
 import { useCompanyCreation } from '@/composables/useCompanyCreation'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
+import { useAppMode } from '@/composables/useAppMode'
+import { MODES, type ModeId } from '@/config/nav-catalog'
 
 const open = defineModel<boolean>('open', { required: true })
 
+const router = useRouter()
+const app = useAppMode()
 const workspace = useWorkspaceStore()
 const { openCreateCompany } = useCompanyCreation()
 const canCreateCompany = computed(() => workspace.isAdmin)
+
+/**
+ * A folha tem duas vistas (spec central/01, M10 e M7): o menu do modo (com o
+ * seletor de modo no topo) e "Todas as ferramentas" (o lançador, com o
+ * alfinete de fixar e os arquivos recentes do Drive).
+ */
+const view = ref<'menu' | 'tools'>('menu')
 
 const closeRef = ref<HTMLButtonElement | null>(null)
 let opener: HTMLElement | null = null
 
 watch(open, async (isOpen) => {
   if (isOpen) {
+    view.value = 'menu'
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     await nextTick()
     closeRef.value?.focus()
@@ -35,6 +50,24 @@ watch(open, async (isOpen) => {
     opener = null
   }
 })
+
+function pickMode(mode: ModeId) {
+  if (mode !== app.mode.value) app.switchMode(mode)
+  // Ficando na mesma tela (Board e Tudo), a folha fecha aqui; trocando de
+  // tela, o `watch` da rota no MobileShell fecha.
+  close()
+}
+
+function chooseAgain() {
+  close()
+  void router.push({ name: 'modes', query: { trocar: '1' } })
+}
+
+async function showTools() {
+  view.value = 'tools'
+  await nextTick()
+  sheetRef.value?.querySelector<HTMLInputElement>('[data-testid="launcher-search"]')?.focus()
+}
 
 function close() {
   open.value = false
@@ -78,14 +111,52 @@ function openAssistant() {
         <section ref="sheetRef" class="more-sheet" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">
           <div class="more-grip" aria-hidden="true" />
           <header class="more-head">
-            <h2 id="more-sheet-title" class="more-title">Menu</h2>
+            <button
+              v-if="view === 'tools'"
+              type="button"
+              class="more-close"
+              aria-label="Voltar ao menu"
+              @click="view = 'menu'"
+            >
+              <ArrowLeft :size="20" aria-hidden="true" />
+            </button>
+            <h2 id="more-sheet-title" class="more-title">{{ view === 'tools' ? 'Todas as ferramentas' : 'Menu' }}</h2>
             <ThemeToggle />
             <button ref="closeRef" type="button" class="more-close" aria-label="Fechar menu" @click="close">
               <X :size="20" aria-hidden="true" />
             </button>
           </header>
-          <div class="more-body">
+          <div v-if="view === 'menu'" class="more-body">
+            <!-- Seletor de modo no topo da folha (M10): a barra de baixo segue o modo. -->
+            <div v-if="app.canSwitch.value" class="more-modes" role="group" aria-label="Modo">
+              <button
+                v-for="m in app.availableModes.value"
+                :key="m"
+                type="button"
+                class="more-mode"
+                :class="{ 'is-current': m === app.mode.value }"
+                :aria-pressed="m === app.mode.value"
+                :data-sheet-mode="m"
+                @click="pickMode(m)"
+              >
+                <ModePlate :mode="m" :size="26" radius="var(--radius-xs)" />
+                <span>{{ MODES[m].title }}</span>
+              </button>
+            </div>
+            <div class="more-links">
+              <button type="button" class="more-link" data-action="all-tools" @click="showTools">
+                <Grip :size="16" aria-hidden="true" />
+                <span>Todas as ferramentas</span>
+              </button>
+              <button v-if="app.canSwitch.value" type="button" class="more-link" @click="chooseAgain">
+                <Shuffle :size="16" aria-hidden="true" />
+                <span>Escolher modo…</span>
+              </button>
+            </div>
             <NavList />
+          </div>
+          <div v-else class="more-body more-body--tools">
+            <LauncherPanel :autofocus="false" @close="close" />
           </div>
           <footer class="more-foot">
             <button type="button" class="more-action" @click="openAssistant">
@@ -188,6 +259,73 @@ function openAssistant() {
 /* Alvo de toque de 44px nos itens do menu, que no desktop são de 36px. */
 .more-body :deep(.nav-item) {
   min-height: 44px;
+}
+
+.more-body--tools {
+  padding: 0;
+}
+
+.more-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 6px;
+  padding: 12px 10px 4px;
+}
+
+.more-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-height: 64px;
+  padding: 8px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.more-mode.is-current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.more-mode:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.more-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px 10px;
+}
+
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.more-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .more-foot {

@@ -5,15 +5,17 @@
  * os tipos de relance sem abrir nenhum.
  */
 import { ref } from 'vue'
-import { CalendarPlus, Check, Copy, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { CalendarPlus, Check, Copy, EyeOff, ExternalLink, Pencil, Plus, Ticket, Trash2 } from 'lucide-vue-next'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
 import type { BookingEventType, BookingPage } from '@/service/booking/booking-service'
 import EventTypeDialog from './EventTypeDialog.vue'
+import SingleUseLinksDialog from './SingleUseLinksDialog.vue'
 import { useBookingSettings } from '../../composables/useBookingSettings'
 import { durationBadge as badge, formatDuration } from '../../booking-time'
+import { cutoffLabel, durationsLabel, locationIcon, locationLabel, typeColor } from '../../booking-calendly'
 
 defineProps<{ page: BookingPage }>()
 
@@ -25,6 +27,16 @@ const editing = ref<BookingEventType | null>(null)
 const archiving = ref<BookingEventType | null>(null)
 const copiedId = ref<string | null>(null)
 const togglingId = ref<string | null>(null)
+const linksOpen = ref(false)
+const linksFor = ref<BookingEventType | null>(null)
+
+function openLinks(type: BookingEventType) {
+  linksFor.value = type
+  linksOpen.value = true
+}
+
+const durationsOf = (type: BookingEventType) =>
+  type.durationOptions?.length ? type.durationOptions : [type.durationMin]
 
 function openNew() {
   editing.value = null
@@ -83,6 +95,10 @@ function rules(type: BookingEventType): string[] {
   const buffer = Math.max(type.bufferBeforeMin, type.bufferAfterMin)
   if (buffer) list.push(`Folga de ${formatDuration(buffer)}`)
   if (type.dailyLimit) list.push(`Máx. ${type.dailyLimit} por dia`)
+  if (type.questions?.length) list.push(`${type.questions.length} ${type.questions.length === 1 ? 'pergunta' : 'perguntas'}`)
+  if (type.maxGuests) list.push(`Até ${type.maxGuests} ${type.maxGuests === 1 ? 'convidado extra' : 'convidados extras'}`)
+  if (type.inviteeCutoffMin) list.push(`Convidado muda ${cutoffLabel(type.inviteeCutoffMin)}`)
+  if (type.redirectUrl) list.push('Redireciona depois')
   return list
 }
 
@@ -117,7 +133,13 @@ defineExpose({ openNew })
     </div>
 
     <ul v-else class="etp__list">
-      <li v-for="type in page.eventTypes" :key="type.id" class="etp__item bk-card" :class="{ 'is-off': !type.active }">
+      <li
+        v-for="type in page.eventTypes"
+        :key="type.id"
+        class="etp__item bk-card"
+        :class="{ 'is-off': !type.active }"
+        :style="{ '--type-color': typeColor(type) }"
+      >
         <div class="etp__main">
           <div class="etp__top">
             <span class="etp__dur" aria-hidden="true">
@@ -125,7 +147,18 @@ defineExpose({ openNew })
               <small v-if="badge(type.durationMin).unit">{{ badge(type.durationMin).unit }}</small>
             </span>
             <div class="etp__heading">
-              <h3>{{ type.title }}</h3>
+              <h3>
+                {{ type.title }}
+                <span v-if="type.secret" class="bk-chip etp__secret" title="Fora da sua página: só pelo link direto">
+                  <EyeOff :size="11" />
+                  Secreto
+                </span>
+              </h3>
+              <p class="etp__line">
+                <component :is="locationIcon(type.locationKind)" :size="12" />
+                {{ locationLabel(type.locationKind) }}
+                <span v-if="durationsOf(type).length > 1">· {{ durationsLabel(durationsOf(type)) }}</span>
+              </p>
               <a class="etp__path" :href="type.publicUrl" target="_blank" rel="noopener" :title="type.publicUrl">
                 {{ linkPath(type.publicUrl) }}
               </a>
@@ -157,6 +190,15 @@ defineExpose({ openNew })
           <span v-else class="etp__state">Nenhuma reunião marcada</span>
 
           <div class="etp__actions">
+            <button
+              type="button"
+              class="bk-icon-btn"
+              :aria-label="`Links de uso único de ${type.title}`"
+              title="Links de uso único"
+              @click="openLinks(type)"
+            >
+              <Ticket :size="15" />
+            </button>
             <button
               type="button"
               class="bk-icon-btn"
@@ -195,6 +237,7 @@ defineExpose({ openNew })
     </ul>
 
     <EventTypeDialog v-model="dialogOpen" :event-type="editing" :page-slug="page.slug" />
+    <SingleUseLinksDialog v-model="linksOpen" :event-type="linksFor" />
 
     <ConfirmDialog
       :model-value="!!archiving"
@@ -250,6 +293,7 @@ defineExpose({ openNew })
 }
 
 .etp__item {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -257,6 +301,21 @@ defineExpose({ openNew })
   transition:
     border-color var(--motion-fast) var(--motion-ease),
     box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+/* Cor do tipo como sinal: o traço no topo do cartão. */
+.etp__item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--type-color, transparent);
+}
+
+.is-off.etp__item::before {
+  opacity: 0.35;
 }
 
 .etp__item:hover {
@@ -314,6 +373,10 @@ defineExpose({ openNew })
 }
 
 .etp__heading h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin: 1px 0 0;
   color: var(--text);
   font-size: 14.5px;
@@ -323,6 +386,21 @@ defineExpose({ openNew })
 
 .is-off .etp__heading h3 {
   color: var(--text-2);
+}
+
+.etp__secret {
+  gap: 4px;
+  font-size: 11px;
+}
+
+.etp__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
 }
 
 .etp__path {

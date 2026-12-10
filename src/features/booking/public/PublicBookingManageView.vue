@@ -28,8 +28,10 @@ import { publicBookingService, type PublicBooking } from '@/service/booking/book
 import PublicBookingFrame from '../components/PublicBookingFrame.vue'
 import SlotPicker from '../components/SlotPicker.vue'
 import BookingSummary from '../components/BookingSummary.vue'
+import AddToCalendar from '../components/AddToCalendar.vue'
 import { useInviteeTimezone } from '../composables/useInviteeTimezone'
-import { formatDayOf, formatTimeRange } from '../booking-time'
+import { formatDayOf, formatDuration, formatTime, formatTimeRange, relativeDayLabel } from '../booking-time'
+import { typeColor } from '../booking-calendly'
 
 const route = useRoute()
 const token = String(route.params.token ?? '')
@@ -48,6 +50,33 @@ const reason = ref('')
 const picker = ref<InstanceType<typeof SlotPicker> | null>(null)
 
 const isCanceled = computed(() => booking.value?.status === 'CANCELED')
+/** API antiga não manda canCancel/canReschedule: cai no canModify. */
+const canCancel = computed(() => booking.value?.canCancel ?? booking.value?.canModify ?? false)
+const canReschedule = computed(() => booking.value?.canReschedule ?? booking.value?.canModify ?? false)
+const upcoming = computed(
+  () => !!booking.value && !isCanceled.value && Date.parse(booking.value.startAt) > Date.now(),
+)
+/** "até amanhã, 09:00": o prazo do convidado, quando já passou. */
+const cutoffText = computed(() => {
+  const at = booking.value?.cutoffAt
+  if (!at) return null
+  return `${relativeDayLabel(at, timezone.value)}, ${formatTime(at, timezone.value)}`
+})
+const color = computed(() => (booking.value ? typeColor(booking.value.eventType) : null))
+const calendarEvent = computed(() => {
+  const b = booking.value
+  if (!b) return null
+  const where = b.location && b.location.kind !== 'google_meet' ? b.location.detail : b.meetLink
+  return {
+    title: `${b.eventType.title} com ${b.host.name}`,
+    start: b.startAt,
+    end: b.endAt,
+    details: [b.meetLink ? `Google Meet: ${b.meetLink}` : null, `Remarcar ou cancelar: ${window.location.href}`]
+      .filter(Boolean)
+      .join('\n'),
+    location: where ?? null,
+  }
+})
 
 onMounted(async () => {
   try {
@@ -130,7 +159,10 @@ async function confirmCancel() {
     :headline="booking.host.headline ?? null"
     :avatar-url="booking.host.avatarUrl"
     :title="booking.eventType.title"
-    :duration-min="booking.eventType.durationMin"
+    :duration-min="booking.durationMin ?? booking.eventType.durationMin"
+    :duration-text="formatDuration(booking.durationMin ?? booking.eventType.durationMin)"
+    :location="booking.eventType.location ?? null"
+    :color="color"
   >
     <template v-if="mode === 'reschedule'" #facts>
       <li class="bk-fact">
@@ -241,12 +273,14 @@ async function confirmCancel() {
         :invitee-name="booking.inviteeName"
         :invitee-email="booking.inviteeEmail"
         :meet-link="booking.meetLink"
+        :location="booking.location ?? null"
+        :guests="booking.guests"
         :canceled="isCanceled"
       />
 
-      <div v-if="booking.canModify" class="mg-actions">
+      <div v-if="upcoming && (canCancel || canReschedule || booking.meetLink)" class="mg-actions">
         <a
-          v-if="booking.meetLink"
+          v-if="booking.meetLink && (booking.location?.kind ?? 'google_meet') === 'google_meet'"
           :href="booking.meetLink"
           target="_blank"
           rel="noopener noreferrer"
@@ -255,18 +289,35 @@ async function confirmCancel() {
           <Video :size="16" />
           Abrir o Google Meet
         </a>
-        <button type="button" class="bk-btn bk-btn--lg" @click="open('reschedule')">
+        <button v-if="canReschedule" type="button" class="bk-btn bk-btn--lg" @click="open('reschedule')">
           <CalendarClock :size="16" />
           Remarcar
         </button>
-        <button type="button" class="bk-btn bk-btn--danger-quiet bk-btn--lg" @click="open('cancel')">
+        <button v-if="canCancel" type="button" class="bk-btn bk-btn--danger-quiet bk-btn--lg" @click="open('cancel')">
           Cancelar
         </button>
       </div>
-      <p v-else-if="!isCanceled" class="bk-alert bk-alert--info">
+      <p v-if="upcoming && !canCancel" class="bk-alert bk-alert--info">
+        <Info :size="15" />
+        <span>
+          Pelo link, dava para remarcar ou cancelar até {{ cutoffText ?? 'antes do início' }}. Agora, fale direto com
+          {{ booking.host.name }}.
+        </span>
+      </p>
+      <p v-else-if="upcoming && canCancel && !canReschedule" class="bk-alert bk-alert--info">
+        <Info :size="15" />
+        <span>Este tipo de reunião não aceita mais remarcações pelo link. Se precisar, cancele e fale com {{ booking.host.name }}.</span>
+      </p>
+      <p v-else-if="!isCanceled && !upcoming" class="bk-alert bk-alert--info">
         <Info :size="15" />
         <span>Essa reunião já começou ou aconteceu, então não dá mais para remarcar por aqui.</span>
       </p>
+
+      <AddToCalendar
+        v-if="upcoming && calendarEvent"
+        :event="calendarEvent"
+        :ics-url="publicBookingService.icsUrl(booking.manageToken)"
+      />
 
       <RouterLink
         v-if="isCanceled"

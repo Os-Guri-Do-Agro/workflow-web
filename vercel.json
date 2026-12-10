@@ -1,6 +1,18 @@
 {
   "rewrites": [
     {
+      "source": "/agendar/:slug",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|Slackbot|TelegramBot|LinkedInBot|Discordbot).*" }],
+      "missing": [{ "type": "query", "key": "abrir" }],
+      "destination": "https://srhub.up.railway.app/public/booking/og/:slug"
+    },
+    {
+      "source": "/agendar/:slug/:eventSlug",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|Slackbot|TelegramBot|LinkedInBot|Discordbot).*" }],
+      "missing": [{ "type": "query", "key": "abrir" }],
+      "destination": "https://srhub.up.railway.app/public/booking/og/:slug/:eventSlug"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
@@ -16,7 +28,7 @@
       ]
     },
     {
-      "source": "/((?!report/|r/|public/|f/).*)",
+      "source": "/((?!report/|r/|public/|f/|agendar/).*)",
       "headers": [
         { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
         {
@@ -26,7 +38,7 @@
       ]
     },
     {
-      "source": "/(report|r|public|f)/(.*)",
+      "source": "/(report|r|public|f|agendar)/(.*)",
       "headers": [
         {
           "key": "Content-Security-Policy",

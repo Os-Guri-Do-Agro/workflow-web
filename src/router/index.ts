@@ -6,6 +6,8 @@ import { clearSession } from '@/service/api'
 import { CANVAS_ENABLED } from '@/config/feature-flags'
 import { syncSession } from '@/composables/useSession'
 import { marketingRoutes } from '@/features/marketing/routes'
+import { financeRoutes } from '@/features/finance/routes'
+import { applyRouteMode, decideHome, ensureTabMode } from '@/features/modes/tab-mode'
 
 NProgress.configure({ showSpinner: false, speed: 300 })
 
@@ -186,6 +188,9 @@ const router = createRouter({
       component: () => import('@/features/booking/public/PublicBookingManageView.vue'),
     },
     { path: '/', name: 'home', component: () => import('@/features/dashboard/DashboardView.vue') },
+    // Escolha do modo na entrada, "como perfil da Netflix" (spec central/01, M4).
+    // Tela cheia sem moldura: está no `BARE_ROUTES` do AppShell. Pede sessão.
+    { path: '/modos', name: 'modes', component: () => import('@/features/modes/ModeSelectView.vue') },
     { path: '/board', name: 'board', component: () => import('@/features/board/BoardView.vue') },
     { path: '/boards', name: 'boards', component: () => import('@/features/boards/BoardsListView.vue') },
     { path: '/boards/:id', name: 'board-canvas', component: () => import('@/features/boards/BoardCanvasView.vue') },
@@ -245,6 +250,8 @@ const router = createRouter({
     // Ala Marketing (o acesso é pelo papel no GRUPO; o MarketingLayout mostra
     // "sem acesso" para quem não é da ala).
     ...marketingRoutes,
+    // Módulo Financeiro e "Minhas notas fiscais" (spec central/02).
+    ...financeRoutes,
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/features/errors/NotFoundView.vue') },
   ],
 })
@@ -366,6 +373,23 @@ router.beforeEach((to, from) => {
       return { name: 'home', query: { reason: 'no-access' } }
     }
   }
+
+  // ── Modo da aba (spec central/01, M3 e M4) ──────────────────────────────
+  // Só com sessão (as rotas públicas não têm modo). O modo só filtra o MENU:
+  // nada aqui bloqueia tela (épico, D1).
+  if (!token || PUBLIC_ROUTES.has(to.name as string)) return
+  // `?modo=board` (o "Abrir em nova aba") vale para esta aba e some da barra;
+  // a rota dona (`/marketing/**`, `/financeiro/**`) acende o modo dela.
+  const { strippedQuery } = applyRouteMode({ path: to.path, query: to.query, hash: to.hash })
+  if (strippedQuery) return { path: to.path, query: strippedQuery as typeof to.query, hash: to.hash, replace: true }
+  if (to.name === 'modes') return
+  // Aba nova em `/`: escolha, ou a casa do modo de "Sempre entrar em". Grava o
+  // modo da aba ANTES de mandar para a casa, então não há laço com `/modos`.
+  const home = decideHome({ path: to.path, query: to.query, hash: to.hash })
+  if (home.kind === 'choose') return { name: 'modes', replace: true }
+  if (home.kind === 'home') return { path: home.to, replace: true }
+  // Link profundo numa aba sem modo: ganha o padrão e nunca passa pela escolha.
+  ensureTabMode()
 })
 
 router.afterEach(() => {

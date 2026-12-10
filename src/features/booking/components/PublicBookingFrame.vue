@@ -3,7 +3,7 @@
  * Moldura das páginas públicas de agendamento: cartão único com o anfitrião e
  * o resumo da reunião à esquerda, e o passo atual à direita. É a primeira
  * coisa que um cliente externo vê do produto, então ela responde antes de
- * qualquer clique: com quem, quanto tempo, onde (Google Meet) e em que fuso.
+ * qualquer clique: com quem, quanto tempo, onde e em que fuso.
  *
  * Slots:
  * - `facts`: itens extras na lista de fatos (o horário escolhido, o fuso),
@@ -14,14 +14,21 @@
  *
  * Tema: quem chega pelo link sem nunca ter escolhido tema no Nevo vê a página
  * no tema do sistema dele (um cliente de tela clara não cai num painel
- * escuro). Nada é gravado; quem já escolheu um tema no Nevo continua com o dele.
+ * escuro). Nada é gravado; quem já escolheu um tema no Nevo continua com o
+ * dele. Incorporada num site (`embed`), o `?theme=` do trecho manda.
+ *
+ * Incorporada: sem fundo de página, sem sombra nem borda do cartão, altura do
+ * conteúdo (não da janela), e a altura vai para a página de fora por
+ * `postMessage` a cada mudança, para o iframe crescer sem barra de rolagem.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Clock3, Video } from 'lucide-vue-next'
+import { Clock3 } from 'lucide-vue-next'
 import { applyThemeTokens, type AccentName } from '@/plugins/tokens'
 import { safeStorage } from '@/utils/safe-storage'
+import type { PublicLocation } from '@/service/booking/booking-service'
 import BookingAvatar from './BookingAvatar.vue'
 import { formatDuration } from '../booking-time'
+import { locationIcon, postToHost } from '../booking-calendly'
 import '../styles/booking.css'
 
 const props = defineProps<{
@@ -30,12 +37,25 @@ const props = defineProps<{
   avatarUrl?: string | null
   title?: string
   durationMin?: number
+  /** Texto da duração quando há várias ("15, 30 ou 60 min"). */
+  durationText?: string
   description?: string | null
+  location?: PublicLocation | null
+  /** Cor do tipo (token `var(--tag-*)`): um traço discreto ao lado do título. */
+  color?: string | null
   /** Sem coluna lateral (estados de erro). */
   compact?: boolean
   /** Esqueleto do cartão enquanto a agenda carrega. */
   loading?: boolean
+  /** Dentro de um iframe de outro site (`?embed=1`). */
+  embed?: boolean
+  /** Dentro do popup do script de incorporar (`?embed=popup`). */
+  popup?: boolean
+  /** Tema pedido pelo trecho de incorporar. */
+  forceTheme?: 'light' | 'dark' | null
 }>()
+
+const LocationIcon = computed(() => locationIcon(props.location?.kind))
 
 // ─── Descrição longa ────────────────────────────────────────────────────────
 const LONG_DESCRIPTION = 240
@@ -44,12 +64,47 @@ const longDesc = computed(() => (props.description?.length ?? 0) > LONG_DESCRIPT
 
 // ─── Tema do visitante ──────────────────────────────────────────────────────
 let media: MediaQueryList | null = null
-const followSystem = () => {
-  const accent = (safeStorage.getItem('ui.accent') as AccentName | null) || 'teal'
-  applyThemeTokens(media?.matches ? 'light' : 'dark', accent)
+const accent = () => (safeStorage.getItem('ui.accent') as AccentName | null) || 'teal'
+const followSystem = () => applyThemeTokens(media?.matches ? 'light' : 'dark', accent())
+
+// ─── Altura para a página que incorporou ────────────────────────────────────
+const root = ref<HTMLElement | null>(null)
+let observer: ResizeObserver | null = null
+let lastHeight = 0
+
+function reportHeight() {
+  const el = root.value
+  if (!el) return
+  const height = Math.ceil(el.getBoundingClientRect().height)
+  if (Math.abs(height - lastHeight) < 2) return
+  lastHeight = height
+  postToHost({ type: 'nevo-agenda:height', height })
+}
+
+/** No popup, Esc dentro da agenda fecha o popup da página de fora. */
+function onPopupKey(event: KeyboardEvent) {
+  if (event.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"], [role="listbox"]')) {
+    postToHost({ type: 'nevo-agenda:close' })
+  }
 }
 
 onMounted(() => {
+  if (props.popup) {
+    document.documentElement.classList.add('bk-embed-popup')
+    window.addEventListener('keydown', onPopupKey)
+  }
+  if (props.embed) {
+    document.documentElement.classList.add('bk-embed')
+    if (typeof ResizeObserver === 'function' && root.value) {
+      observer = new ResizeObserver(reportHeight)
+      observer.observe(root.value)
+    }
+    reportHeight()
+  }
+  if (props.forceTheme) {
+    applyThemeTokens(props.forceTheme, accent())
+    return
+  }
   const chosen = safeStorage.getItem('ui.theme') || safeStorage.getItem('theme')
   if (chosen || typeof window.matchMedia !== 'function') return
   media = window.matchMedia('(prefers-color-scheme: light)')
@@ -57,11 +112,15 @@ onMounted(() => {
   media.addEventListener('change', followSystem)
 })
 
-onBeforeUnmount(() => media?.removeEventListener('change', followSystem))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onPopupKey)
+  media?.removeEventListener('change', followSystem)
+  observer?.disconnect()
+})
 </script>
 
 <template>
-  <main class="pbf">
+  <main ref="root" class="pbf" :class="{ 'pbf--embed': embed, 'pbf--popup': popup }">
     <!-- Carregando: o esqueleto já tem o formato do cartão, sem pulo depois. -->
     <div v-if="loading" class="pbf__card" aria-busy="true" aria-label="Carregando agenda">
       <aside class="pbf__aside">
@@ -93,15 +152,21 @@ onBeforeUnmount(() => media?.removeEventListener('change', followSystem))
         </div>
 
         <div v-if="title" class="pbf__event">
-          <h1 class="pbf__title">{{ title }}</h1>
+          <h1 class="pbf__title">
+            <span v-if="color" class="pbf__mark" :style="{ background: color }" aria-hidden="true" />
+            {{ title }}
+          </h1>
           <ul class="bk-facts">
-            <li v-if="durationMin" class="bk-fact">
+            <li v-if="durationText || durationMin" class="bk-fact">
               <Clock3 :size="16" />
-              <span>{{ formatDuration(durationMin) }}</span>
+              <span>{{ durationText || formatDuration(durationMin!) }}</span>
             </li>
             <li class="bk-fact">
-              <Video :size="16" />
-              <span>Google Meet <span class="bk-fact__sub">O link chega no convite</span></span>
+              <component :is="LocationIcon" :size="16" />
+              <span>
+                {{ location?.title ?? 'Google Meet' }}
+                <span class="bk-fact__sub">{{ location?.hint ?? 'O link chega no convite' }}</span>
+              </span>
             </li>
             <slot name="facts" />
           </ul>
@@ -148,13 +213,7 @@ onBeforeUnmount(() => media?.removeEventListener('change', followSystem))
   min-height: 100vh;
   min-height: 100dvh;
   padding: 40px 20px 24px;
-  background:
-    radial-gradient(
-      1100px 520px at 50% -12%,
-      color-mix(in srgb, var(--accent) 10%, transparent),
-      transparent 72%
-    ),
-    var(--bg);
+  background: var(--bg);
 }
 
 .pbf__card {
@@ -174,6 +233,50 @@ onBeforeUnmount(() => media?.removeEventListener('change', followSystem))
   grid-template-columns: minmax(0, 1fr);
   max-width: 520px;
   min-height: 0;
+}
+
+/* ─── Incorporada ─────────────────────────────────────────────────────────── */
+
+.pbf--embed {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0 0 10px;
+  background: transparent;
+}
+
+.pbf--embed .pbf__card {
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.pbf--embed .pbf__aside {
+  background: transparent;
+}
+
+.pbf--embed .pbf__foot {
+  font-size: 11px;
+}
+
+/* No popup: a moldura é o próprio painel do script (cantos e sombra lá). */
+.pbf--popup {
+  justify-content: flex-start;
+  padding: 0;
+}
+
+.pbf--popup .pbf__card {
+  max-width: none;
+  min-height: 100vh;
+  min-height: 100dvh;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.pbf--popup .pbf__foot {
+  display: none;
 }
 
 /* ─── Coluna do anfitrião ─────────────────────────────────────────────────── */
@@ -225,6 +328,9 @@ onBeforeUnmount(() => media?.removeEventListener('change', followSystem))
 }
 
 .pbf__title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   margin: 0;
   color: var(--text);
   font-size: 22px;
@@ -232,6 +338,15 @@ onBeforeUnmount(() => media?.removeEventListener('change', followSystem))
   line-height: 1.25;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
+}
+
+/* Cor do tipo como sinal: um traço vertical, nunca o título pintado. */
+.pbf__mark {
+  flex-shrink: 0;
+  width: 4px;
+  align-self: stretch;
+  min-height: 22px;
+  border-radius: 2px;
 }
 
 .pbf__desc-wrap {
@@ -311,6 +426,18 @@ onBeforeUnmount(() => media?.removeEventListener('change', followSystem))
   .pbf {
     justify-content: flex-start;
     padding: 16px 12px 20px;
+  }
+
+  .pbf--embed {
+    padding: 0 0 10px;
+  }
+
+  .pbf--popup {
+    padding: 0;
+  }
+
+  .pbf--popup .pbf__card {
+    border-radius: 0;
   }
 
   .pbf__card {

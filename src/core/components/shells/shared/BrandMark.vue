@@ -7,8 +7,10 @@ withDefaults(
     /** `selo` traz o fundo creme junto (legivel em qualquer tema). `caneca` usa a marca cheia. */
     variant?: 'selo' | 'caneca'
     to?: string
+    /** Nome acessível: para onde a marca leva (a casa do modo da aba). */
+    label?: string
   }>(),
-  { size: 30, variant: 'selo', to: '/' },
+  { size: 30, variant: 'selo', to: '/', label: 'Ir para o Dashboard' },
 )
 
 const router = useRouter()
@@ -18,7 +20,7 @@ const router = useRouter()
   <button
     class="brand-mark press"
     type="button"
-    aria-label="Ir para o Dashboard"
+    :aria-label="label"
     title="Nevo"
     :style="{ width: `${size}px`, height: `${size}px` }"
     @click="router.push(to)"

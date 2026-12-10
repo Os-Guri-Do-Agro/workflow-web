@@ -1,6 +1,7 @@
 /**
  * Agendamento público estilo Calendly.
- * Spec: docs/specs/2026/q4/agendamento-publico.md
+ * Specs: docs/specs/2026/q4/agendamento-publico.md e
+ * docs/specs/2026/q4/q4-3/central/03-agendamento-calendly.md
  *
  * Duas superfícies com clientes diferentes de propósito:
  * - `bookingService` (logado, `api`): o DONO configura página, horários e tipos.
@@ -11,8 +12,11 @@
  *
  * Todo horário trafega como INSTANTE ISO (UTC). Quem decide em que fuso
  * mostrar é a tela: o anfitrião pensa no fuso dele, o convidado no dele.
+ *
+ * Campos novos da rodada Calendly são opcionais nos tipos de RESPOSTA: o
+ * front pode ir ao ar antes da API (deploys separados) e a tela trata a falta.
  */
-import api, { publicApi } from '../api'
+import api, { apiBaseUrl, publicApi } from '../api'
 
 export interface ClockInterval {
   start: string // "HH:MM"
@@ -30,12 +34,32 @@ export interface DateOverride {
   intervals: ClockInterval[]
 }
 
+export type LocationKind = 'google_meet' | 'phone_invitee' | 'phone_host' | 'in_person' | 'custom_link'
+export type QuestionType = 'short' | 'long' | 'single' | 'multi' | 'phone'
+
+export interface BookingQuestion {
+  id: string
+  label: string
+  type: QuestionType
+  required: boolean
+  options?: string[]
+}
+
+export interface AnswerSnapshot {
+  id: string
+  label: string
+  type: QuestionType
+  value: string | string[]
+}
+
 export interface BookingEventType {
   id: string
   slug: string
   title: string
   description: string | null
   durationMin: number
+  /** Todas as durações oferecidas (inclui a padrão). */
+  durationOptions?: number[]
   slotStepMin: number
   bufferBeforeMin: number
   bufferAfterMin: number
@@ -44,6 +68,16 @@ export interface BookingEventType {
   dailyLimit: number | null
   active: boolean
   position: number
+  locationKind?: LocationKind
+  locationValue?: string | null
+  questions?: BookingQuestion[]
+  maxGuests?: number
+  reminderOffsets?: number[]
+  redirectUrl?: string | null
+  redirectPassParams?: boolean
+  secret?: boolean
+  color?: string | null
+  inviteeCutoffMin?: number
   upcomingCount: number
   publicUrl: string
 }
@@ -57,6 +91,9 @@ export interface BookingPage {
   active: boolean
   weeklyHours: WeeklyRule[]
   dateOverrides: DateOverride[]
+  dailyLimit?: number | null
+  /** Agendas extras que contam como ocupado (a principal conta sempre). */
+  busyCalendarIds?: string[]
   publicUrl: string
   eventTypes: BookingEventType[]
 }
@@ -83,6 +120,16 @@ export interface UpsertPageInput {
   active?: boolean
   weeklyHours?: WeeklyRule[]
   dateOverrides?: DateOverride[]
+  dailyLimit?: number | null
+  busyCalendarIds?: string[]
+}
+
+export interface QuestionInput {
+  id?: string
+  label: string
+  type: QuestionType
+  required: boolean
+  options?: string[]
 }
 
 export interface EventTypeInput {
@@ -90,6 +137,7 @@ export interface EventTypeInput {
   slug?: string
   description?: string | null
   durationMin: number
+  durationOptions?: number[]
   slotStepMin?: number
   bufferBeforeMin?: number
   bufferAfterMin?: number
@@ -98,11 +146,31 @@ export interface EventTypeInput {
   dailyLimit?: number | null
   active?: boolean
   position?: number
+  locationKind?: LocationKind
+  locationValue?: string | null
+  questions?: QuestionInput[]
+  maxGuests?: number
+  reminderOffsets?: number[]
+  redirectUrl?: string | null
+  redirectPassParams?: boolean
+  secret?: boolean
+  color?: string | null
+  inviteeCutoffMin?: number
 }
 
 export type BookingStatus = 'CONFIRMED' | 'CANCELED'
 export type BookingActor = 'HOST' | 'INVITEE'
 export type BookingScope = 'upcoming' | 'past' | 'canceled'
+export type SearchScope = BookingScope | 'all'
+
+export interface BookingLocation {
+  kind: LocationKind
+  title: string
+  /** Telefone, endereço, link próprio ou o Meet (quem já marcou vê). */
+  detail: string | null
+  url: string | null
+  phone: string | null
+}
 
 export interface HostBooking {
   id: string
@@ -114,12 +182,65 @@ export interface HostBooking {
   inviteeTimezone: string
   notes: string | null
   meetLink: string | null
+  answers?: AnswerSnapshot[]
+  guests?: string[]
+  location?: BookingLocation
+  noShowAt?: string | null
+  googleCancelPending?: boolean
   rescheduleCount: number
   canceledAt: string | null
   canceledBy: BookingActor | null
   cancelReason: string | null
   createdAt: string
-  eventType: { id: string; title: string; slug: string; durationMin: number }
+  eventType: { id: string; title: string; slug: string; durationMin: number; color?: string | null }
+}
+
+export interface HostBookingDetail extends HostBooking {
+  manageUrl: string
+  singleUse: boolean
+}
+
+export interface BookingSearchResult {
+  items: HostBooking[]
+  total: number
+  page: number
+  pageSize: number
+  counts: { upcoming: number; past: number; canceled: number }
+}
+
+export interface BookingSearchParams {
+  scope: SearchScope
+  eventTypeId?: string
+  q?: string
+  page?: number
+  pageSize?: number
+}
+
+export interface HostCancelResult extends HostBooking {
+  /** false = Google desconectado: o evento sai de lá quando reconectar. */
+  googleRemoved?: boolean
+  inviteeNotified?: boolean
+}
+
+export type SingleUseStatus = 'open' | 'used' | 'expired' | 'revoked'
+
+export interface SingleUseLink {
+  id: string
+  label: string | null
+  url: string
+  createdAt: string
+  expiresAt: string
+  usedAt: string | null
+  revokedAt: string | null
+  status: SingleUseStatus
+  booking: { id: string; inviteeName: string; startAt: string; status: BookingStatus } | null
+}
+
+export interface GoogleCalendarItem {
+  id: string
+  name: string
+  primary: boolean
+  selected: boolean
 }
 
 export interface SlugCheck {
@@ -130,12 +251,24 @@ export interface SlugCheck {
 
 // ─── Público ────────────────────────────────────────────────────────────────
 
+export interface PublicLocation {
+  kind: LocationKind
+  title: string
+  hint: string
+}
+
 export interface PublicEventType {
   slug: string
   title: string
   description: string | null
   durationMin: number
+  durations?: number[]
   maxDaysAhead: number
+  color?: string | null
+  location?: PublicLocation
+  questions?: BookingQuestion[]
+  maxGuests?: number
+  inviteeCutoffMin?: number
 }
 
 export interface PublicHost {
@@ -163,25 +296,35 @@ export interface PublicEventTypeView {
   timezone: string
   accepting: boolean
   eventType: PublicEventType
+  singleUse?: { expiresAt: string } | null
 }
 
 export interface PublicBooking {
   status: BookingStatus
   startAt: string
   endAt: string
+  durationMin?: number
   meetLink: string | null
   inviteeName: string
   inviteeEmail: string
   inviteeTimezone: string
   notes: string | null
+  answers?: AnswerSnapshot[]
+  guests?: string[]
+  location?: BookingLocation
   manageToken: string
   canceledAt: string | null
   canceledBy: BookingActor | null
   cancelReason: string | null
   canModify: boolean
+  canCancel?: boolean
+  canReschedule?: boolean
+  cutoffAt?: string | null
   host: PublicHost & { timezone: string }
   page: { slug: string }
   eventType: PublicEventType
+  /** Só na resposta de marcar: destino configurado pelo anfitrião. */
+  redirectTo?: string | null
 }
 
 export interface CreateBookingInput {
@@ -190,6 +333,11 @@ export interface CreateBookingInput {
   email: string
   timezone: string
   notes?: string
+  durationMin?: number
+  phone?: string
+  answers?: Record<string, string | string[]>
+  guests?: string[]
+  link?: string
 }
 
 /** Segmento de URL vindo do router: reencoda para nunca virar caminho relativo. */
@@ -213,6 +361,11 @@ export const bookingService = {
     return data
   },
 
+  async calendars() {
+    const { data } = await api.get<{ calendars: GoogleCalendarItem[] }>('/booking/calendars')
+    return data.calendars
+  },
+
   async createEventType(input: EventTypeInput) {
     const { data } = await api.post<BookingOverview>('/booking/event-types', input)
     return data
@@ -228,15 +381,56 @@ export const bookingService = {
     return data
   },
 
+  async listLinks(eventTypeId: string) {
+    const { data } = await api.get<{ links: SingleUseLink[] }>(`/booking/event-types/${seg(eventTypeId)}/links`)
+    return data.links
+  },
+
+  async createLink(eventTypeId: string, input: { expiresInDays?: number; label?: string }) {
+    const { data } = await api.post<{ links: SingleUseLink[] }>(
+      `/booking/event-types/${seg(eventTypeId)}/links`,
+      input,
+    )
+    return data.links
+  },
+
+  async revokeLink(linkId: string) {
+    const { data } = await api.delete<{ links: SingleUseLink[] }>(`/booking/links/${seg(linkId)}`)
+    return data.links
+  },
+
   async listBookings(scope: BookingScope) {
     const { data } = await api.get<HostBooking[]>('/booking/bookings', { params: { scope } })
     return data
   },
 
+  async searchBookings(params: BookingSearchParams) {
+    const { data } = await api.get<BookingSearchResult>('/booking/bookings/search', {
+      params: {
+        scope: params.scope,
+        eventTypeId: params.eventTypeId || undefined,
+        q: params.q?.trim() || undefined,
+        page: params.page,
+        pageSize: params.pageSize,
+      },
+    })
+    return data
+  },
+
+  async bookingDetail(id: string) {
+    const { data } = await api.get<HostBookingDetail>(`/booking/bookings/${seg(id)}`)
+    return data
+  },
+
   async cancelBooking(id: string, reason?: string) {
-    const { data } = await api.post<HostBooking>(`/booking/bookings/${seg(id)}/cancel`, {
+    const { data } = await api.post<HostCancelResult>(`/booking/bookings/${seg(id)}/cancel`, {
       reason: reason || undefined,
     })
+    return data
+  },
+
+  async setNoShow(id: string, noShow: boolean) {
+    const { data } = await api.post<HostBooking>(`/booking/bookings/${seg(id)}/no-show`, { noShow })
     return data
   },
 
@@ -257,17 +451,23 @@ export const publicBookingService = {
     return data
   },
 
-  async eventType(slug: string, eventSlug: string) {
+  async eventType(slug: string, eventSlug: string, link?: string) {
     const { data } = await publicApi.get<PublicEventTypeView>(
       `/public/booking/pages/${seg(slug)}/${seg(eventSlug)}`,
+      { params: link ? { link } : undefined },
     )
     return data
   },
 
-  async slots(slug: string, eventSlug: string, range: { start: string; end: string }) {
+  async slots(
+    slug: string,
+    eventSlug: string,
+    range: { start: string; end: string },
+    extra: { duration?: number; link?: string } = {},
+  ) {
     const { data } = await publicApi.get<{ slots: string[] }>(
       `/public/booking/pages/${seg(slug)}/${seg(eventSlug)}/slots`,
-      { params: range },
+      { params: { ...range, duration: extra.duration, link: extra.link || undefined } },
     )
     return data.slots
   },
@@ -283,6 +483,11 @@ export const publicBookingService = {
   async manage(token: string) {
     const { data } = await publicApi.get<PublicBooking>(`/public/booking/manage/${seg(token)}`)
     return data
+  },
+
+  /** Arquivo .ics servido pela API (o navegador baixa direto). */
+  icsUrl(token: string) {
+    return `${apiBaseUrl()}/public/booking/manage/${seg(token)}/event.ics`
   },
 
   async manageSlots(token: string, range: { start: string; end: string }) {

@@ -28,7 +28,13 @@ export const marketingRoutes: RouteRecordRaw[] = [
       { path: 'dados', name: 'marketing-app-data', component: () => import('./views/MarketingAppDataView.vue') },
       { path: 'ativacoes', name: 'marketing-activations', component: () => import('./views/MarketingActivationsView.vue') },
       { path: 'parceiros', name: 'marketing-partners', component: () => import('./views/MarketingPartnersView.vue') },
-      { path: 'financeiro', name: 'marketing-finance', component: () => import('./views/MarketingFinanceView.vue') },
+      // O Financeiro da ala saiu daqui (spec central/02): link antigo, aviso e
+      // favorito caem em /financeiro/marketing com o mês, a aba e os filtros.
+      {
+        path: 'financeiro',
+        name: 'marketing-finance',
+        redirect: (to) => ({ path: '/financeiro/marketing', query: to.query, hash: to.hash }),
+      },
       { path: 'configuracoes', name: 'marketing-settings', component: () => import('./views/MarketingSettingsView.vue') },
       // R1: Acervo (biblioteca de mídia por marca e Geral do grupo).
       { path: 'acervo', name: 'marketing-library', component: () => import('./views/MarketingLibraryView.vue') },

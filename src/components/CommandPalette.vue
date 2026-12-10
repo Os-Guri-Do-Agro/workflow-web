@@ -3,12 +3,6 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
-  LayoutDashboard,
-  Milestone,
-  Paintbrush,
-  HardDrive,
-  KeyRound,
-  Users,
   Settings,
   Sun,
   Moon,
@@ -22,11 +16,8 @@ import {
   MessageSquare,
   Sparkles,
   Compass,
-  KanbanSquare,
   ListTodo,
-  Timer,
   NotebookPen,
-  CalendarClock,
   Plus,
   CircleCheck,
   type LucideIcon,
@@ -45,10 +36,8 @@ import { getInfoAuth } from '@/utils/authContent'
 import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useAssistant } from '@/composables/useAssistant'
 import { useOnboarding } from '@/composables/useOnboarding'
-import { CANVAS_ENABLED } from '@/config/feature-flags'
-import { isNavHidden } from '@/config/nav-visibility'
-import { useMarketing } from '@/features/marketing/composables/useMarketing'
-import { visibleSections } from '@/features/marketing/marketing-nav'
+import { availableTools, MODES, type NavTool } from '@/config/nav-catalog'
+import { useAppMode } from '@/composables/useAppMode'
 
 const router = useRouter()
 const activeCompanyStore = useActiveCompanyId()
@@ -161,25 +150,68 @@ const taskCommands = computed<Command[]>(() => {
     }))
 })
 
+// ─── Ferramentas e modos (catálogo único, spec central/01, M11) ──────────────
+// O Ctrl K é a busca de TUDO: lista toda ferramenta que a pessoa pode abrir,
+// não só as do modo da aba (esconder aqui puniria quem sabe o nome). A paleta
+// vazia mostra as de sempre; a ala e o financeiro entram na busca e nos recentes.
+const app = useAppMode()
+
+/** Ids de antes do catálogo: os recentes guardados continuam valendo. */
+const LEGACY_ID: Record<string, string> = {
+  dashboard: 'nav-dash',
+  board: 'nav-board',
+  tasks: 'nav-tasks',
+  time: 'nav-time',
+  notes: 'nav-notes',
+  booking: 'nav-booking',
+  roadmap: 'nav-roadmap',
+  canvas: 'nav-canvas',
+  drive: 'nav-drive',
+  variables: 'nav-vars',
+  users: 'nav-users',
+}
+/** Rótulo da paleta quando diz mais que o do menu. */
+const PALETTE_LABEL: Record<string, string> = { tasks: 'Tarefas do mês', users: 'Usuários / Empresas' }
+
+function toolCommand(tool: NavTool): Command {
+  const inArea = tool.group === 'Marketing' || tool.group === 'Financeiro'
+  return {
+    id: tool.group === 'Marketing' ? tool.id : (LEGACY_ID[tool.id] ?? `nav-${tool.id}`),
+    label: PALETTE_LABEL[tool.id] ?? tool.title,
+    hint: tool.hint ?? tool.group,
+    icon: tool.icon,
+    section: inArea ? tool.group : 'Navegação',
+    keywords: `${tool.keywords ?? ''} ${tool.group.toLowerCase()}`,
+    action: () => go(tool.special === 'tasks' ? tasksMonthPath.value : tool.to),
+  }
+}
+
+const toolCommands = computed<Command[]>(() => availableTools(app.access.value).map(toolCommand))
+/** Paleta vazia: as ferramentas de sempre (a ala e o financeiro só na busca). */
+const baseToolCommands = computed(() => toolCommands.value.filter((c) => c.section === 'Navegação'))
+
+const modeCommands = computed<Command[]>(() =>
+  app.availableModes.value.length > 1
+    ? app.availableModes.value.map((m) => ({
+        id: `mode-${m}`,
+        label: `Ir para o modo ${MODES[m].title}`,
+        hint: m === app.mode.value ? 'Modo desta aba' : MODES[m].blurb,
+        icon: MODES[m].icon,
+        section: 'Modos',
+        keywords: `modo trocar ${MODES[m].title.toLowerCase()} ${MODES[m].blurb.toLowerCase()}`,
+        action: () => {
+          close()
+          app.switchMode(m)
+        },
+      }))
+    : [],
+)
+
 const staticCommands = computed<Command[]>(() => [
-  { id: 'nav-dash', label: 'Dashboard', hint: 'Visão geral', icon: LayoutDashboard, section: 'Navegação', keywords: 'home inicio painel meu dia', action: () => go('/') },
-  { id: 'nav-board', label: 'Board', hint: 'Todas as empresas', icon: KanbanSquare, section: 'Navegação', keywords: 'kanban quadro tarefas todas', action: () => go('/board') },
-  { id: 'nav-tasks', label: 'Tarefas do mês', hint: 'Board do mês da empresa ativa', icon: ListTodo, section: 'Navegação', keywords: 'tarefas mes kanban lista agenda', action: () => go(tasksMonthPath.value) },
-  { id: 'nav-time', label: 'Meu tempo', hint: 'Timer e banco de horas', icon: Timer, section: 'Navegação', keywords: 'timer cronometro horas tempo banco', action: () => go('/time') },
-  { id: 'nav-notes', label: 'Notas', hint: 'Documentação do time', icon: NotebookPen, section: 'Navegação', keywords: 'notas anotacoes documentos', action: () => go('/notes') },
-  { id: 'nav-booking', label: 'Agendamentos', hint: 'Sua página de agendamento (Google Meet)', icon: CalendarClock, section: 'Navegação', keywords: 'agenda agendar reuniao reunioes calendly meet link marcar horario disponibilidade', action: () => go('/agendamentos') },
+  ...baseToolCommands.value,
+  ...modeCommands.value,
   { id: 'act-new-task', label: 'Nova tarefa', hint: 'No mês atual da empresa ativa', icon: Plus, section: 'Ações', keywords: 'criar tarefa nova atividade', action: () => go(currentMonthId(navQuarters.value) ? `${tasksMonthPath.value}?new=1` : '/board') },
   { id: 'act-new-note', label: 'Nova nota', hint: 'Abrir o editor', icon: NotebookPen, section: 'Ações', keywords: 'criar nota nova anotacao', action: () => go('/notes/new') },
-  ...(isNavHidden('/roadmap')
-    ? []
-    : [{ id: 'nav-roadmap', label: 'Roadmap', hint: 'Eventos e atividades', icon: Milestone, section: 'Navegação', keywords: 'planejamento timeline estrategia entregas', action: () => go('/roadmap') } as Command]),
-  // Canvas: escondido via feature flag (CANVAS_ENABLED). Reativar = VITE_CANVAS_ENABLED=true.
-  ...(CANVAS_ENABLED
-    ? [{ id: 'nav-canvas', label: 'Canvas', hint: 'Boards de desenho', icon: Paintbrush, section: 'Navegação', keywords: 'desenho lousa whiteboard yjs', action: () => go('/boards') } as Command]
-    : []),
-  { id: 'nav-drive', label: 'Drive', hint: 'Arquivos pessoais e da empresa', icon: HardDrive, section: 'Navegação', keywords: 'arquivos anexos upload pastas documentos storage', action: () => go('/drive') },
-  { id: 'nav-vars', label: 'Variáveis', hint: 'Credenciais e URLs', icon: KeyRound, section: 'Navegação', keywords: 'senhas secrets env aws', action: () => go('/variables') },
-  { id: 'nav-users', label: 'Usuários / Empresas', hint: 'Gestão de acesso', icon: Users, section: 'Navegação', keywords: 'pessoas time membros', action: () => go('/company-users') },
   { id: 'nav-settings', label: 'Configurações', hint: 'Aparência e preferências', icon: Settings, section: 'Navegação', keywords: 'tema shell accent ajustes', action: () => go('/settings') },
   { id: 'ai-ask', label: 'Pergunte ao workspace', hint: 'Assistente de IA', icon: Sparkles, section: 'IA', keywords: 'copilot pergunta inteligencia artificial bloquear entregas ctrl i', action: () => { close(); assistant.open() } },
   { id: 'ai-digest', label: 'Resumo da semana', hint: 'Digest IA da timeline', icon: MessageSquare, section: 'IA', keywords: 'copilot digest resumo timeline semana status report', action: () => { close(); assistant.open(); assistant.runDigest() } },
@@ -212,26 +244,11 @@ const companyCommands = computed<Command[]>(() =>
 
 const allCommands = computed(() => [...staticCommands.value, ...companyCommands.value])
 
-// ─── Ala Marketing ──────────────────────────────────────────────────────────
-// As seções do grupo ativo saem da MESMA lista das abas e dos atalhos do
-// cabeçalho (`marketing-nav.ts`, com papel e financeiro): Lixeira e
-// Configurações, que estão no cabeçalho, seguem achadas aqui. Só na busca (e
-// nos recentes): a paleta vazia continua a de sempre.
-const marketing = useMarketing()
-const marketingCommands = computed<Command[]>(() =>
-  marketing.hasAccess.value
-    ? visibleSections(marketing.group.value).map((s) => ({
-        id: `mkt-${s.key}`,
-        label: s.title,
-        hint: 'Ala Marketing',
-        icon: s.icon,
-        section: 'Marketing',
-        keywords: `marketing ${s.group}`,
-        action: () => go(s.path),
-      }))
-    : [],
-)
-const searchableCommands = computed(() => [...allCommands.value, ...marketingCommands.value])
+/** Busca: tudo, inclusive as áreas da ala e do financeiro (as mesmas do menu e do lançador). */
+const searchableCommands = computed(() => [
+  ...allCommands.value,
+  ...toolCommands.value.filter((c) => c.section !== 'Navegação'),
+])
 
 const workspaceCommands = computed<Command[]>(() =>
   workspaceHits.value.map((hit) => ({

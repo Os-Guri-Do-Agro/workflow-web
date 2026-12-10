@@ -1,0 +1,370 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Info, ShieldCheck, Users } from 'lucide-vue-next'
+import AppSelect from '@/components/ui/AppSelect.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import PersonAvatar from '@/components/ui/PersonAvatar.vue'
+import Skeleton from '@/components/ui/Skeleton.vue'
+import { usePhoneViewport } from '@/composables/usePhoneViewport'
+import { useToast } from '@/composables/useToast'
+import { getApiErrorMessage } from '@/service/api'
+import { updateMember } from '@/service/finance/finance-service'
+import type { FinanceMemberRow, FinanceRole, MemberPatch } from '@/service/finance/finance-types'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import MoneyInput from '../../marketing/finance/MoneyInput.vue'
+import { asText } from '../../marketing/select-items'
+import { useFinanceInvalidate, useMembers } from '../composables/useFinanceQueries'
+import { ROLE_HINT, ROLE_LABEL } from '../finance-labels'
+import LoadError from './LoadError.vue'
+
+/**
+ * Equipe do financeiro de UMA empresa (spec central/02, tela 8): papel de cada
+ * pessoa e os combinados de quem envia nota. Cada campo grava sozinho; recusa
+ * da API volta o valor e mostra a frase. Empresa sem ninguém no financeiro: o
+ * ADMIN só define papéis (o primeiro responsável), sem ver valores.
+ */
+const props = defineProps<{ companyId: string; companyName: string; bootstrap: boolean; noteDueDay: number }>()
+
+const toast = useToast()
+const isPhone = usePhoneViewport()
+const invalidate = useFinanceInvalidate()
+const { me: currentUser } = useCurrentUser()
+const myId = computed(() => currentUser.value?.id ?? null)
+
+const members = useMembers(() => props.companyId)
+const rows = computed(() => members.data.value ?? [])
+const managers = computed(() => rows.value.filter((r) => r.financeRole === 'MANAGER').length)
+
+const ROLE_ITEMS = [
+  { value: 'MANAGER', label: `${ROLE_LABEL.MANAGER}: cuida de tudo` },
+  { value: 'VIEWER', label: `${ROLE_LABEL.VIEWER}: só vê` },
+  { value: '', label: 'Sem acesso' },
+]
+
+/** Valor combinado sendo digitado, por pessoa (grava ao sair do campo ou no Enter). */
+const pending = ref<Record<string, number | null>>({})
+function commitAmount(r: FinanceMemberRow) {
+  if (!(r.userId in pending.value)) return
+  const v = pending.value[r.userId] ?? null
+  const next = { ...pending.value }
+  delete next[r.userId]
+  pending.value = next
+  saveAmount(r, v)
+}
+
+/** Escolha mostrada na hora, por pessoa (volta ao gravado se a API recusar). */
+const shownRole = ref<Record<string, string>>({})
+const busy = ref<Record<string, boolean>>({})
+const roleShown = (r: FinanceMemberRow) => shownRole.value[r.userId] ?? r.financeRole ?? ''
+
+async function save(r: FinanceMemberRow, patch: MemberPatch, okText?: string): Promise<boolean> {
+  busy.value = { ...busy.value, [r.userId]: true }
+  try {
+    await updateMember(props.companyId, r.userId, patch)
+    if (okText) toast.success(okText)
+    await invalidate()
+    return true
+  } catch (e) {
+    toast.error(getApiErrorMessage(e, 'Não foi possível salvar.'))
+    return false
+  } finally {
+    busy.value = { ...busy.value, [r.userId]: false }
+  }
+}
+
+// Sair do papel: confirma (a pessoa perde o acesso na hora).
+const confirmSelf = ref<{ row: FinanceMemberRow; role: FinanceRole | null } | null>(null)
+async function pickRole(r: FinanceMemberRow, value: string) {
+  const role = (value || null) as FinanceRole | null
+  if (role === (r.financeRole ?? null)) return
+  if (r.userId === myId.value && r.financeRole === 'MANAGER' && role !== 'MANAGER') {
+    confirmSelf.value = { row: r, role }
+    return
+  }
+  await applyRole(r, role)
+}
+async function applyRole(r: FinanceMemberRow, role: FinanceRole | null) {
+  shownRole.value = { ...shownRole.value, [r.userId]: role ?? '' }
+  const ok = await save(
+    r,
+    { financeRole: role },
+    role ? `${r.name}: ${ROLE_LABEL[role]} no financeiro da ${props.companyName}.` : `${r.name} ficou sem acesso ao financeiro.`,
+  )
+  const next = { ...shownRole.value }
+  delete next[r.userId]
+  shownRole.value = next
+  void ok
+}
+async function confirmSelfChange() {
+  const c = confirmSelf.value
+  confirmSelf.value = null
+  if (c) await applyRole(c.row, c.role)
+}
+
+function toggleInvoice(r: FinanceMemberRow, on: boolean) {
+  void save(r, { sendsInvoice: on }, on ? `${r.name} passa a enviar nota todo mês.` : `${r.name} saiu das notas esperadas.`)
+}
+function saveDueDay(r: FinanceMemberRow, raw: string) {
+  const v = raw.trim() === '' ? null : Number(raw)
+  if (v !== null && (!Number.isInteger(v) || v < 1 || v > 28)) {
+    toast.error('Dia limite: de 1 a 28 (ou vazio para o padrão da empresa).')
+    return
+  }
+  if (v === (r.invoiceDueDay ?? null)) return
+  void save(r, { invoiceDueDay: v })
+}
+function saveAmount(r: FinanceMemberRow, cents: number | null) {
+  if (cents === (r.expectedAmountCents ?? null)) return
+  void save(r, { expectedAmountCents: cents })
+}
+
+const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro')
+</script>
+
+<template>
+  <div class="fst">
+    <div v-if="bootstrap" class="fm-note fm-note--warn" role="note" data-testid="bootstrap-note">
+      <ShieldCheck :size="16" aria-hidden="true" />
+      <p>
+        <strong>Ninguém cuida do financeiro da {{ companyName }} ainda.</strong>
+        Como Admin da empresa, você define o primeiro responsável (pode ser você). A mudança fica no histórico e os outros
+        Admins recebem o aviso. Depois disso, só quem cuida do financeiro mexe na equipe e nos valores.
+      </p>
+    </div>
+
+    <ul class="fst-roles" aria-label="O que cada papel faz">
+      <li><strong>{{ ROLE_LABEL.MANAGER }}:</strong> {{ ROLE_HINT.MANAGER }}</li>
+      <li><strong>{{ ROLE_LABEL.VIEWER }}:</strong> {{ ROLE_HINT.VIEWER }}</li>
+      <li><strong>Sem acesso:</strong> {{ ROLE_HINT.NONE }}</li>
+      <li class="fm-sub">Ser Admin da empresa não dá acesso ao financeiro: as notas mostram quanto cada pessoa recebe.</li>
+    </ul>
+
+    <Skeleton v-if="members.isLoading.value" type="text" :lines="5" />
+    <LoadError
+      v-else-if="members.isError.value && !members.data.value"
+      :error="members.error.value"
+      fallback="Não foi possível carregar a equipe."
+      :busy="members.isFetching.value"
+      @retry="members.refetch()"
+    />
+    <EmptyState v-else-if="!rows.length" :icon="Users" title="Ninguém na empresa" description="Inclua as pessoas na empresa em Usuários." />
+
+    <!-- Celular: cartões -->
+    <ul v-else-if="isPhone" class="fst-cards" data-testid="team-cards">
+      <li v-for="r in rows" :key="r.userId" class="fst-card" :data-user="r.userId">
+        <div class="fst-person">
+          <PersonAvatar :id="r.userId" :name="r.name" :avatar-url="r.avatarUrl" :size="28" decorative />
+          <div class="fst-person__text">
+            <strong>{{ r.name }}</strong>
+            <span class="fm-sub">{{ companyRoleLabel(r.companyRole) }} na empresa</span>
+          </div>
+        </div>
+        <div class="mk-field">
+          <span class="mk-label">Papel no financeiro</span>
+          <AppSelect
+            :model-value="roleShown(r)"
+            :items="ROLE_ITEMS"
+            :label="`Papel de ${r.name} no financeiro`"
+            density="compact"
+            :disabled="busy[r.userId]"
+            @update:model-value="pickRole(r, asText($event))"
+          />
+        </div>
+        <template v-if="!bootstrap">
+          <label class="fm-checkline">
+            <input type="checkbox" :checked="r.sendsInvoice" :disabled="busy[r.userId]" @change="toggleInvoice(r, ($event.target as HTMLInputElement).checked)" />
+            Envia nota fiscal todo mês
+          </label>
+          <div v-if="r.sendsInvoice" class="fm-grid2">
+            <label class="mk-field">
+              <span class="mk-label">Dia limite</span>
+              <input
+                class="mk-input mk-num"
+                type="number"
+                min="1"
+                max="28"
+                inputmode="numeric"
+                :value="r.invoiceDueDay ?? ''"
+                :placeholder="`Padrão: dia ${noteDueDay}`"
+                @change="saveDueDay(r, ($event.target as HTMLInputElement).value)"
+              />
+            </label>
+            <div class="mk-field">
+              <span class="mk-label">Valor combinado</span>
+              <MoneyInput
+                :model-value="r.expectedAmountCents"
+                :label="`Valor combinado de ${r.name}`"
+                @update:model-value="(v: number | null) => (pending[r.userId] = v)"
+                @blur="commitAmount(r)"
+                @enter="commitAmount(r)"
+              />
+            </div>
+          </div>
+        </template>
+      </li>
+    </ul>
+
+    <!-- Desktop: tabela -->
+    <div v-else class="fin-scroll">
+      <table class="mk-table fin-table fst-table" data-testid="team-table">
+        <thead>
+          <tr>
+            <th>Pessoa</th>
+            <th>Na empresa</th>
+            <th>Papel no financeiro</th>
+            <th v-if="!bootstrap">Envia nota</th>
+            <th v-if="!bootstrap" class="mk-num">Dia limite</th>
+            <th v-if="!bootstrap" class="mk-num">Valor combinado</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="r in rows" :key="r.userId" class="is-static" :data-user="r.userId">
+            <td>
+              <span class="fst-person">
+                <PersonAvatar :id="r.userId" :name="r.name" :avatar-url="r.avatarUrl" :size="24" decorative />
+                <span class="fst-person__text">
+                  <strong>{{ r.name }}<template v-if="r.userId === myId"> (você)</template></strong>
+                  <span class="fm-sub">{{ r.email }}</span>
+                </span>
+              </span>
+            </td>
+            <td class="fin-muted">{{ companyRoleLabel(r.companyRole) }}</td>
+            <td class="fst-role">
+              <AppSelect
+                :model-value="roleShown(r)"
+                :items="ROLE_ITEMS"
+                :label="`Papel de ${r.name} no financeiro`"
+                density="compact"
+                :disabled="busy[r.userId]"
+                @update:model-value="pickRole(r, asText($event))"
+              />
+            </td>
+            <td v-if="!bootstrap">
+              <label class="fm-checkline">
+                <input
+                  type="checkbox"
+                  :checked="r.sendsInvoice"
+                  :aria-label="`${r.name} envia nota fiscal todo mês`"
+                  :disabled="busy[r.userId]"
+                  @change="toggleInvoice(r, ($event.target as HTMLInputElement).checked)"
+                />
+                <span class="fm-sub">{{ r.sendsInvoice ? 'Sim' : 'Não' }}</span>
+              </label>
+            </td>
+            <td v-if="!bootstrap" class="fst-num">
+              <input
+                v-if="r.sendsInvoice"
+                class="mk-input mk-num fst-day"
+                type="number"
+                min="1"
+                max="28"
+                inputmode="numeric"
+                :value="r.invoiceDueDay ?? ''"
+                :placeholder="String(noteDueDay)"
+                :aria-label="`Dia limite da nota de ${r.name} (vazio: dia ${noteDueDay}, o padrão)`"
+                @change="saveDueDay(r, ($event.target as HTMLInputElement).value)"
+              />
+            </td>
+            <td v-if="!bootstrap" class="fst-num">
+              <MoneyInput
+                v-if="r.sendsInvoice"
+                class="fst-money"
+                :model-value="r.expectedAmountCents"
+                :label="`Valor combinado de ${r.name}`"
+                @update:model-value="(v: number | null) => (pending[r.userId] = v)"
+                @blur="commitAmount(r)"
+                @enter="commitAmount(r)"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p v-if="!members.isLoading.value && rows.length && !managers && !bootstrap" class="fm-note" role="note">
+      <Info :size="16" aria-hidden="true" />
+      <span>Ninguém cuida do financeiro desta empresa.</span>
+    </p>
+
+    <ConfirmDialog
+      :model-value="!!confirmSelf"
+      title="Sair do papel de responsável?"
+      :message="`Você deixa de cuidar do financeiro da ${companyName} na hora: notas da equipe e configurações somem para você.`"
+      confirm-label="Sair do papel"
+      danger
+      @update:model-value="(v: boolean) => { if (!v) confirmSelf = null }"
+      @confirm="confirmSelfChange"
+    />
+  </div>
+</template>
+
+<style scoped>
+.fst {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fst-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.fst-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fst-person__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fst-role {
+  width: 230px;
+}
+
+.fst-num {
+  width: 130px;
+}
+
+.fst-day {
+  width: 70px;
+  margin-left: auto;
+}
+
+.fst-money {
+  width: 140px;
+  margin-left: auto;
+}
+
+.fst-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fst-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+</style>

@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
 const port = process.env.PGPORT ?? '55432'
-const seed = JSON.parse(readFileSync(new URL('./seed-out.json', import.meta.url)))
-const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${port}/wf` })
+const seed = JSON.parse(readFileSync(new URL(`./${process.env.SEED_OUT ?? 'seed-out.json'}`, import.meta.url)))
+const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${port}/${process.env.HARNESS_DB ?? 'wf'}` })
 await db.connect()
 const id = () => 'c' + randomUUID().replace(/-/g, '').slice(0, 24)
 const company = seed.companies.pet

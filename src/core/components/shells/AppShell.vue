@@ -44,6 +44,7 @@ import IdleProtectionDialog from '@/components/onboarding/IdleProtectionDialog.v
 import AbandonedTimerDialog from '@/components/onboarding/AbandonedTimerDialog.vue'
 import { CANVAS_ENABLED } from '@/config/feature-flags'
 import { hasSession } from '@/composables/useSession'
+import { willChooseMode } from '@/features/modes/tab-mode'
 
 /**
  * Comemoração da sequência ("Dia garantido!", marcos). Assíncrona para o
@@ -177,6 +178,9 @@ const BARE_ROUTES = new Set([
   'public-booking',
   'public-booking-event',
   'public-booking-manage',
+  // Escolha do modo (spec central/01, M4): tela cheia, sem moldura. Pede sessão
+  // (não é pública): o guard manda quem não tem para o login.
+  'modes',
 ])
 
 /**
@@ -196,6 +200,9 @@ void router.isReady().then(() => {
 const bare = computed(() => {
   if (routerReady.value) return BARE_ROUTES.has(route.name as string)
   if (!hasSession.value) return true
+  // Aba nova em `/` que o guard vai mandar para a escolha de modo: a moldura
+  // logada não monta por baixo (nem as chamadas dela saem) por um instante.
+  if (willChooseMode(window.location.pathname, window.location.search, window.location.hash)) return true
   const initial = router.resolve(window.location.pathname + window.location.search)
   return BARE_ROUTES.has(initial.name as string)
 })
@@ -269,7 +276,10 @@ const marketingOnly = computed(
     !!marketingMe.data.value?.available &&
     (marketingMe.data.value?.groups.length ?? 0) > 0,
 )
-const MARKETING_ONLY_PATHS = ['/marketing', '/settings']
+// `/financeiro`: o financeiro da ala saiu da ala para o módulo Financeiro (spec
+// central/02) e as telas dele não pedem empresa. `/notas-fiscais` não entra:
+// nota fiscal é sempre para uma empresa da qual a pessoa é membro.
+const MARKETING_ONLY_PATHS = ['/marketing', '/settings', '/financeiro']
 // `route.matched` vazio = ainda é o START_LOCATION (path '/'), antes da 1ª
 // navegação resolver. Redirecionar nesse instante jogava fora o link profundo
 // (/marketing/cards/<id> aberto por aviso ou colado) de quem só tem a ala.

@@ -1,31 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  LayoutDashboard,
-  Columns3,
-  Milestone,
-  KeyRound,
-  Users,
-  StickyNote,
-  CalendarClock,
-  CalendarDays,
-  Settings,
-  ListTodo,
-  ChevronRight,
-  BarChart3,
-  CalendarRange,
-  Paintbrush,
-  Bug,
-  HardDrive,
-  Link2,
-  QrCode,
-  ScanText,
-  Timer,
-  Plug,
-  BookOpen,
-} from 'lucide-vue-next'
-import { useWorkspaceStore } from '@/stores/workspaceStores'
+import { Settings, ListTodo, ChevronRight, BarChart3, CalendarRange, PinOff } from 'lucide-vue-next'
 import BrandMark from './shared/BrandMark.vue'
 import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
@@ -36,10 +12,14 @@ import InboxBell from './shared/InboxBell.vue'
 import TimerWidget from './shared/TimerWidget.vue'
 import HelpButton from './shared/HelpButton.vue'
 import StreakChip from './shared/StreakChip.vue'
+import ModeSwitcher from './shared/ModeSwitcher.vue'
+import AppLauncher from './shared/AppLauncher.vue'
 import { useNavQuarters } from '@/composables/useNavQuarters'
-import { CANVAS_ENABLED } from '@/config/feature-flags'
-import { isNavHidden } from '@/config/nav-visibility'
-import { useIsAdminAnywhere } from '@/composables/useIsAdminAnywhere'
+import { useAppMode } from '@/composables/useAppMode'
+import { useToast } from '@/composables/useToast'
+import { offMenuLabel, toolForPath, type MenuItem } from '@/config/nav-catalog'
+import { cardOrigin, marketingSectionTitle } from '@/features/marketing/marketing-nav'
+import { SHELL_DRAWS_MARKETING_MENU } from '@/features/modes/shell-menu'
 
 defineEmits<{
   'open-command-palette': []
@@ -47,127 +27,70 @@ defineEmits<{
 
 const route = useRoute()
 const router = useRouter()
-const workspace = useWorkspaceStore()
-const isAdminAnywhere = useIsAdminAnywhere()
+const app = useAppMode()
+const { error: toastError } = useToast()
 
-const { quarters, firstMonth } = useNavQuarters()
-
-// Mesma regra de papel do NavList: sem isso o rail oferecia "Usuários" para
-// quem não é ADMIN e a rota barrava depois, virando beco sem saída.
-const ROLE_RANK: Record<string, number> = { WORKER: 0, ADMIN: 1 }
-
-function userMeetsRole(required?: 'WORKER' | 'ADMIN'): boolean {
-  if (!required) return true
-  const active = workspace.activeRole
-  if (!active) return false
-  return (ROLE_RANK[active] ?? -1) >= (ROLE_RANK[required] ?? -1)
-}
-
-type RailSectionName = 'Trabalho' | 'Empresa' | 'Pessoal' | 'Ferramentas'
-
-type RailItem = {
-  to: string
-  icon: Component
-  label: string
-  role?: 'WORKER' | 'ADMIN'
-  section: RailSectionName
-}
-
-/**
- * Espelha a navegação do CommandShell (shared/NavList.vue), com as mesmas
- * seções na mesma ordem. Trocar de shell é preferência visual, não deve
- * esconder features: Bug reports, QR Codes e Meu tempo existiam só lá e sumiam
- * para quem usa o Focus.
- */
-const railItems = computed<RailItem[]>(() => {
-  // Trabalho: o dia a dia de execução.
-  const items: RailItem[] = [
-    { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', section: 'Trabalho' },
-    { to: '/board', icon: Columns3, label: 'Board', section: 'Trabalho' },
-    // Canvas escondido via feature flag (ver feature-flags.ts).
-    ...(CANVAS_ENABLED
-      ? [{ to: '/boards', icon: Paintbrush, label: 'Canvas', section: 'Trabalho' as const }]
-      : []),
-  ]
-  if (firstMonth.value) {
-    items.push({
-      to: `/tasks/${firstMonth.value.id}`,
-      icon: ListTodo,
-      label: 'Tarefas',
-      section: 'Trabalho',
-    })
-  }
-  items.push(
-    { to: '/roadmap', icon: Milestone, label: 'Roadmap', section: 'Trabalho' },
-    { to: '/time', icon: Timer, label: 'Meu tempo', section: 'Pessoal' },
-    { to: '/notes', icon: StickyNote, label: 'Notas', section: 'Pessoal' },
-    { to: '/calendar', icon: CalendarDays, label: 'Calendário', section: 'Pessoal' },
-    { to: '/agendamentos', icon: CalendarClock, label: 'Agendamentos', section: 'Pessoal' },
-    // Empresa: recursos e administração da empresa.
-    { to: '/drive', icon: HardDrive, label: 'Drive', section: 'Empresa' },
-    { to: '/bug-reports', icon: Bug, label: 'Bug reports', role: 'WORKER', section: 'Empresa' },
-    { to: '/variables', icon: KeyRound, label: 'Variáveis', section: 'Empresa' },
-    { to: '/company-users', icon: Users, label: 'Usuários', role: 'ADMIN', section: 'Empresa' },
-    // Ferramentas de integração por último, espelhando o NavList do CommandShell.
-    { to: '/qr', icon: QrCode, label: 'QR Codes', section: 'Ferramentas' },
-    { to: '/links', icon: Link2, label: 'Encurtador', section: 'Ferramentas' },
-    { to: '/ocr', icon: ScanText, label: 'OCR Digital', section: 'Ferramentas' },
-    { to: '/recursos', icon: BookOpen, label: 'Biblioteca', section: 'Ferramentas' },
-  )
-  // Tokens das ferramentas: só ADMIN de alguma empresa (página agregada).
-  if (isAdminAnywhere.value) {
-    items.push({
-      to: '/public-access',
-      icon: Plug,
-      label: 'Acessos Públicos',
-      section: 'Ferramentas',
-    })
-  }
-  return items.filter((i) => userMeetsRole(i.role) && !isNavHidden(i.to))
-})
-
-const SECTION_ORDER: RailSectionName[] = ['Trabalho', 'Pessoal', 'Empresa', 'Ferramentas']
-
-/**
- * Rail e coluna de contexto desenham os MESMOS grupos, na ordem do NavList.
- * Grupo sem item para o papel da pessoa não aparece (nem rótulo, nem divisória).
- */
-const railSections = computed(() =>
-  SECTION_ORDER.map((name) => ({
-    name,
-    items: railItems.value.filter((i) => i.section === name),
-  })).filter((s) => s.items.length > 0),
+// O rail e a coluna de contexto desenham o menu do modo; no Marketing, o da ala (M9).
+provide(
+  SHELL_DRAWS_MARKETING_MENU,
+  computed(() => app.mode.value === 'marketing'),
 )
 
-const isActive = (to: string) => {
-  if (to === '/dashboard') return route.path === '/' || route.path === '/dashboard'
-  if (to.startsWith('/tasks/')) return route.path.startsWith('/tasks/') || route.path.startsWith('/relatorio/')
-  return route.path === to || route.path.startsWith(to + '/')
+const { quarters } = useNavQuarters()
+
+/**
+ * Rail e coluna de contexto saem do MESMO menu do modo (catálogo único,
+ * `config/nav-catalog.ts`, spec central/01 M11): as mesmas seções, na mesma
+ * ordem, com a mesma regra de papel. Tarefas vira um atalho para o mês (a
+ * árvore dos trimestres aparece na coluna quando a tela é de tarefas).
+ * Grupo sem item não aparece (nem rótulo, nem divisória).
+ */
+const railSections = computed(() =>
+  app.menu.value
+    .map((s) => ({
+      name: s.name,
+      pins: !!s.pins,
+      items: s.items
+        .map((i) => (i.children ? { ...i, children: undefined, to: i.to ?? app.tasksTo.value ?? undefined } : i))
+        .filter((i): i is MenuItem & { to: string } => !!i.to),
+    }))
+    .filter((s) => s.items.length > 0),
+)
+
+/** Card da ala em página própria: acende a seção de onde ele veio (ou Aprovações). */
+const forcedActive = computed(() =>
+  route.name === 'marketing-card' && app.mode.value === 'marketing'
+    ? `mkt-${cardOrigin.value?.key ?? 'approvals'}`
+    : null,
+)
+
+const isActive = (item: MenuItem & { to: string }) => {
+  const path = route.path
+  if (forcedActive.value) return item.id === forcedActive.value
+  if (item.id === 'dashboard') return path === '/' || path === '/dashboard'
+  if (item.id === 'tasks') return path.startsWith('/tasks/') || path.startsWith('/relatorio/')
+  // A casa da ala e a do financeiro só acendem nelas mesmas (as áreas têm item próprio).
+  if (item.id === 'mkt-home' || item.id === 'fin-overview') return path === item.to
+  return path === item.to || path.startsWith(item.to + '/')
 }
 
 /**
- * Telas que existem mas não estão no rail. Sem isto o título da barra caía no
- * fallback em Configurações, Proteção e Repositórios. Mesmos rótulos do
- * breadcrumb do CommandShell. Tarefas entra aqui também porque o item do rail
- * só existe depois que os trimestres carregam.
+ * Título da barra: o rótulo do catálogo (o mesmo do menu), as áreas da ala e
+ * do financeiro e as telas fora do menu (Configurações, Proteção). Rota sem
+ * rótulo cai no nome do produto.
  */
-const OFF_RAIL_LABELS: Array<{ prefix: string; label: string }> = [
-  { prefix: '/settings', label: 'Configurações' },
-  { prefix: '/protecao', label: 'Proteção do cronômetro' },
-  { prefix: '/repos', label: 'Repositórios' },
-  { prefix: '/tasks', label: 'Tarefas' },
-  { prefix: '/relatorio', label: 'Tarefas' },
-]
-
 const currentLabel = computed(() => {
-  const active = railItems.value.find((i) => isActive(i.to))
-  if (active) return active.label
   const path = route.path
-  const offRail = OFF_RAIL_LABELS.find((i) => path === i.prefix || path.startsWith(i.prefix + '/'))
-  // Nome do produto (o mesmo do título da aba e do BrandMark) para rota sem
-  // rótulo próprio, como a página de "não encontrado".
-  return offRail?.label ?? 'Nevo'
+  if (path === '/marketing' || path.startsWith('/marketing/')) return marketingSectionTitle(path) ?? 'Marketing'
+  const tool = toolForPath(path)
+  if (tool) return tool.crumb ?? tool.title
+  return offMenuLabel(path) ?? 'Nevo'
 })
+
+async function unpin(item: MenuItem) {
+  const result = await app.setPinned(item.id, false)
+  if (result === 'failed') toastError('Não deu para tirar do menu agora. Tente de novo.')
+}
 
 const openQuarter = ref<string | null>(null)
 
@@ -197,7 +120,7 @@ const showTasks = computed(() =>
   <div class="focus-shell">
     <!-- Rail -->
     <aside class="rail">
-      <BrandMark class="rail-brand" />
+      <BrandMark class="rail-brand" :to="app.brand.value.to" :label="app.brand.value.label" />
       <!-- Um grupo por seção do menu, separados por um traço discreto: o rail
            não tem espaço para rótulo, e a divisória é o que diz onde termina
            Trabalho e começa Pessoal. -->
@@ -211,16 +134,17 @@ const showTasks = computed(() =>
         >
           <button
             v-for="item in section.items"
-            :key="item.to"
+            :key="item.id"
             class="rail-btn"
-            :class="{ 'rail-btn--active': isActive(item.to) }"
-            :title="item.label"
-            :aria-label="item.label"
-            :aria-current="isActive(item.to) ? 'page' : undefined"
+            :class="{ 'rail-btn--active': isActive(item) }"
+            :data-tool="item.id"
+            :title="item.title"
+            :aria-label="item.title"
+            :aria-current="isActive(item) ? 'page' : undefined"
             @click="router.push(item.to)"
           >
             <component :is="item.icon" :size="16" />
-            <span v-if="isActive(item.to)" class="rail-indicator" />
+            <span v-if="isActive(item)" class="rail-indicator" />
           </button>
         </div>
       </nav>
@@ -235,6 +159,7 @@ const showTasks = computed(() =>
     <!-- Context column -->
     <aside class="context">
       <div class="context-header">
+        <ModeSwitcher />
         <CompanySwitcher variant="full" />
       </div>
       <div class="context-scroll">
@@ -296,17 +221,28 @@ const showTasks = computed(() =>
               role="group"
               :aria-labelledby="`focus-eyebrow-${section.name}`"
             >
-              <button
-                v-for="item in section.items"
-                :key="item.to"
-                class="quick-item"
-                :class="{ 'quick-item--active': isActive(item.to) }"
-                :aria-current="isActive(item.to) ? 'page' : undefined"
-                @click="router.push(item.to)"
-              >
-                <component :is="item.icon" :size="12" class="quick-icon" />
-                <span class="quick-label">{{ item.label }}</span>
-              </button>
+              <div v-for="item in section.items" :key="item.id" class="quick-row">
+                <button
+                  class="quick-item"
+                  :class="{ 'quick-item--active': isActive(item) }"
+                  :data-tool="item.id"
+                  :aria-current="isActive(item) ? 'page' : undefined"
+                  @click="router.push(item.to)"
+                >
+                  <component :is="item.icon" :size="12" class="quick-icon" />
+                  <span class="quick-label">{{ item.title }}</span>
+                </button>
+                <button
+                  v-if="item.pinned"
+                  type="button"
+                  class="quick-unpin"
+                  :aria-label="`Tirar ${item.title} do menu`"
+                  title="Tirar do menu"
+                  @click="unpin(item)"
+                >
+                  <PinOff :size="12" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </template>
         </template>
@@ -321,6 +257,7 @@ const showTasks = computed(() =>
       <header class="slim-top">
         <span class="slim-label">{{ currentLabel }}</span>
         <div class="spacer" />
+        <AppLauncher />
         <HelpButton />
         <StreakChip />
         <TimerWidget />
@@ -454,8 +391,16 @@ const showTasks = computed(() =>
 }
 
 .context-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   padding: 12px;
   border-bottom: 1px solid var(--border);
+}
+
+.context-header > :last-child {
+  align-self: stretch;
 }
 
 .context-scroll {
@@ -482,6 +427,42 @@ const showTasks = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.quick-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.quick-unpin {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.quick-row:hover .quick-unpin,
+.quick-unpin:focus-visible {
+  opacity: 1;
+}
+
+.quick-unpin:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.quick-unpin:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .quick-item {

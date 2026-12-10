@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, provide } from 'vue'
 import { useRoute } from 'vue-router'
 import { FolderPlus } from 'lucide-vue-next'
 import { useCompanyCreation } from '@/composables/useCompanyCreation'
 import { useNavQuarters } from '@/composables/useNavQuarters'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
+import { useAppMode } from '@/composables/useAppMode'
 import { taskKey } from '@/features/tasks/task-key'
 import BrandMark from './shared/BrandMark.vue'
 import CompanySwitcher from './shared/CompanySwitcher.vue'
@@ -17,14 +18,23 @@ import InboxBell from './shared/InboxBell.vue'
 import TimerWidget from './shared/TimerWidget.vue'
 import HelpButton from './shared/HelpButton.vue'
 import StreakChip from './shared/StreakChip.vue'
-import { CANVAS_ENABLED } from '@/config/feature-flags'
+import ModeSwitcher from './shared/ModeSwitcher.vue'
+import AppLauncher from './shared/AppLauncher.vue'
+import { offMenuLabel, toolForPath } from '@/config/nav-catalog'
 import { marketingSectionTitle } from '@/features/marketing/marketing-nav'
+import { SHELL_DRAWS_MARKETING_MENU } from '@/features/modes/shell-menu'
 
 defineEmits<{
   'open-command-palette': []
 }>()
 
 const route = useRoute()
+const app = useAppMode()
+// O menu lateral desta moldura É o menu da ala no modo Marketing (M9).
+provide(
+  SHELL_DRAWS_MARKETING_MENU,
+  computed(() => app.mode.value === 'marketing'),
+)
 const { openCreateCompany } = useCompanyCreation()
 const workspace = useWorkspaceStore()
 // Só ADMIN cria empresa (regra do backend); WORKER veria um botão que sempre 403.
@@ -73,44 +83,39 @@ const breadcrumbs = computed<Crumb[]>(() => {
   return plainCrumbs(path).map((label) => ({ label }))
 })
 
+/** Telas de detalhe: o crumb da ferramenta mais o nome do que está aberto. */
+const DETAIL_CRUMBS: { prefix: string; label: string }[] = [
+  { prefix: '/notes/', label: 'Editor' },
+  { prefix: '/bug-reports/', label: 'Detalhes' },
+  { prefix: '/repos/', label: 'Detalhes' },
+  { prefix: '/boards/', label: 'Board' },
+]
+
 function plainCrumbs(path: string): string[] {
-  // Rótulos IGUAIS aos do menu lateral (shared/NavList.vue): o crumb confirma
-  // onde a pessoa clicou, e nome diferente do menu parece outra tela. Rota que
-  // não está aqui caía no fallback, e o /time mostrava um nome antigo do app.
-  const routes: Record<string, string> = {
-    '/': 'Dashboard',
-    '/dashboard': 'Dashboard',
-    '/board': 'Board',
-    // Canvas: breadcrumb '/boards' só existe com a flag ligada (ver feature-flags.ts).
-    ...(CANVAS_ENABLED ? { '/boards': 'Canvas' } : {}),
-    '/roadmap': 'Roadmap',
-    '/drive': 'Drive',
-    '/bug-reports': 'Bug reports',
-    // Fora do menu por enquanto (só por URL direta), mas é uma tela do app.
-    '/repos': 'Repositórios',
-    '/settings': 'Configurações',
-    '/protecao': 'Proteção do cronômetro',
-    '/variables': 'Variáveis',
-    '/company-users': 'Usuários',
-    '/time': 'Meu tempo',
-    '/notes': 'Notas',
-    '/calendar': 'Calendário',
-    '/qr': 'QR Codes',
-    '/links': 'Encurtador',
-    '/ocr': 'OCR Digital',
-    '/public-access': 'Acessos Públicos',
-    '/agendamentos': 'Agendamentos',
-  }
-  if (routes[path]) return [routes[path]]
+  // Rótulos do CATÁLOGO (config/nav-catalog.ts), os mesmos do menu: o crumb
+  // confirma onde a pessoa clicou, e nome diferente do menu parece outra tela
+  // (spec central/01, M12).
   if (path.startsWith('/relatorio/')) return ['Tarefas', 'Relatório']
-  if (CANVAS_ENABLED && path.startsWith('/boards/')) return ['Canvas', 'Board']
-  if (path.startsWith('/notes/')) return ['Notas', 'Editor']
-  if (path.startsWith('/bug-reports/')) return ['Bug reports', 'Detalhes']
-  if (path.startsWith('/repos/')) return ['Repositórios', 'Detalhes']
   // Ala Marketing: o rótulo da área vem da lista de seções da própria ala.
   if (path === '/marketing' || path.startsWith('/marketing/')) {
     const area = marketingSectionTitle(path)
     return area ? ['Marketing', area] : ['Marketing']
+  }
+  // Financeiro: o módulo e a área (a Visão geral é a casa, como o Painel da ala).
+  if (path === '/financeiro' || path.startsWith('/financeiro/')) {
+    const area = toolForPath(path)
+    return area && area.to !== '/financeiro' ? ['Financeiro', area.crumb ?? area.title] : ['Financeiro']
+  }
+  const off = offMenuLabel(path)
+  if (off) {
+    const detail = DETAIL_CRUMBS.find((d) => path.startsWith(d.prefix))
+    return detail ? [off, detail.label] : [off]
+  }
+  const tool = toolForPath(path)
+  if (tool) {
+    const detail = path !== tool.to && DETAIL_CRUMBS.find((d) => path.startsWith(d.prefix))
+    const label = tool.crumb ?? tool.title
+    return detail ? [label, detail.label] : [label]
   }
   // Nome do produto (o mesmo do título da aba e do BrandMark), para rota sem
   // rótulo próprio, como a página de "não encontrado".
@@ -136,7 +141,8 @@ function crumbTooltip(crumb: string): string | undefined {
 <template>
   <div class="command-shell">
     <header class="topbar">
-      <BrandMark />
+      <BrandMark :to="app.brand.value.to" :label="app.brand.value.label" />
+      <ModeSwitcher />
       <CompanySwitcher variant="compact" />
       <div class="topbar-sep" />
       <nav class="breadcrumbs" aria-label="Você está em">
@@ -162,6 +168,7 @@ function crumbTooltip(crumb: string): string | undefined {
       </nav>
       <div class="spacer" />
       <CmdKButton variant="full" @open="$emit('open-command-palette')" />
+      <AppLauncher />
       <HelpButton />
       <StreakChip />
       <TimerWidget />

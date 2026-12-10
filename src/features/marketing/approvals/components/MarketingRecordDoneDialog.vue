@@ -225,9 +225,11 @@ async function submit() {
 .mkrd__note {
   margin: 0;
   padding: 8px 10px;
-  border-left: 3px solid var(--warn, var(--due-soon, var(--border-strong)));
-  border-radius: var(--radius-xs);
-  background: var(--surface-2);
+  /* Aviso pela cor do fundo e por um fio fino em volta, sem a faixa grossa de
+     um lado só (marca de interface genérica que o Nicolas rejeitou). */
+  border: 1px solid color-mix(in srgb, var(--warn, var(--due-soon, var(--border-strong))) 35%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warn, var(--due-soon, var(--border-strong))) 7%, var(--surface-2));
   color: var(--text-2);
   font-size: 12.5px;
   line-height: 18px;

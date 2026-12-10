@@ -37,16 +37,23 @@ function close() {
   isOpen.value = false
 }
 
+/** Aviso que vale em qualquer empresa ativa (ala Marketing e Financeiro). */
+function crossesCompanies(type: string | null | undefined): boolean {
+  return !!type && (type.startsWith('MARKETING_') || type.startsWith('FINANCE_'))
+}
+
 async function handleOpenNotification(notification: AppNotification) {
   // Fire-and-forget: marcar como lida não pode atrasar (nem impedir) a navegação.
   if (!notification.read) markRead.mutate(notification.id)
   close()
   if (!notification.link) return
   // Notificação de outra empresa: ativa a empresa certa antes de navegar.
-  // Aviso da ala Marketing não: a ala é do GRUPO (o grupo vem no `?grupo=` do
-  // link) e trocar a empresa ativa do topo aqui só atrapalharia quem volta.
-  const isMarketing = notification.type?.startsWith('MARKETING_') ?? false
-  if (!isMarketing && notification.companyId && notification.companyId !== workspaceStore.activeCompanyId) {
+  // Avisos da ala Marketing e do Financeiro não: os dois atravessam empresas
+  // (o sino da API mostra os prefixos `MARKETING_` e `FINANCE_` em qualquer
+  // empresa ativa, épico central D12). A ala é do GRUPO (`?grupo=` no link) e
+  // as telas do Financeiro escolhem a empresa delas; trocar a empresa ativa do
+  // topo aqui só atrapalharia quem volta.
+  if (!crossesCompanies(notification.type) && notification.companyId && notification.companyId !== workspaceStore.activeCompanyId) {
     workspaceStore.setActiveCompany(notification.companyId)
   }
   try {

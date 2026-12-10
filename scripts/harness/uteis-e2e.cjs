@@ -17,7 +17,7 @@ const check = (name, ok, extra = '') => results.push(`${ok ? 'OK   ' : 'FALHA'} 
 let restore = async () => {}
 
 ;(async () => {
-  const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PGPORT}/wf` })
+  const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PGPORT}/${process.env.HARNESS_DB ?? 'wf'}` })
   await db.connect()
   const company = (await db.query(`SELECT id FROM "Company" WHERE name='PetJourney'`)).rows[0].id
   const nicolas = (await db.query(`SELECT id FROM "User" WHERE email='nicolas@nevo.test'`)).rows[0].id
@@ -69,6 +69,8 @@ let restore = async () => {}
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } })
   await ctx.addInitScript(([t, co]) => {
     localStorage.setItem('token', t); localStorage.setItem('activeCompany', co)
+    // Aba já no modo Tudo (o menu de antes): sem isto a home vira a escolha de modo (spec central/01).
+    sessionStorage.setItem('ui.mode', 'all')
     localStorage.setItem('onboarding.completed', '1'); localStorage.setItem('onboarding.autoShown', '1')
     localStorage.setItem('ui.idlePermissionPrompt', 'done'); localStorage.setItem('ui.theme', 'light'); localStorage.setItem('dashboard.tab', 'today')
     localStorage.setItem('ui.timerSounds', 'false')
@@ -169,6 +171,8 @@ let restore = async () => {}
   const m = await b.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
   await m.addInitScript(([t, co]) => {
     localStorage.setItem('token', t); localStorage.setItem('activeCompany', co)
+    // Aba já no modo Tudo (o menu de antes): sem isto a home vira a escolha de modo (spec central/01).
+    sessionStorage.setItem('ui.mode', 'all')
     localStorage.setItem('onboarding.completed', '1'); localStorage.setItem('onboarding.autoShown', '1')
     localStorage.setItem('ui.idlePermissionPrompt', 'done'); localStorage.setItem('ui.theme', 'light'); localStorage.setItem('dashboard.tab', 'today')
   }, [token, company])

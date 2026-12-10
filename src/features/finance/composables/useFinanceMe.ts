@@ -1,0 +1,62 @@
+import { useQuery } from '@tanstack/vue-query'
+import { computed } from 'vue'
+import { hasSession } from '@/composables/useSession'
+import { EMPTY_FINANCE_ME, getFinanceMe, isStatus } from '@/service/finance/finance-service'
+import type { FinanceMe } from '@/service/finance/finance-types'
+
+/**
+ * O que a pessoa pode no Financeiro (`GET /finance/me`, chave `['finance', 'me']`).
+ *
+ * Ponto estável de import: o menu do modo Financeiro, os contadores do lançador
+ * e da escolha (agente Modos, spec central/01) e as guardas das telas leem daqui.
+ *
+ * - API sem o módulo (404) vira `available: false` dentro do `data` (não é erro);
+ * - rede fora e 5xx ficam em `isError` para a tela mostrar "Tentar de novo",
+ *   e `available`/`access` valem `false` enquanto isso (o menu não mostra o que
+ *   não sabe se existe).
+ */
+export const financeMeKey = ['finance', 'me'] as const
+
+export interface FinanceAccess {
+  /** Tem o modo Financeiro. */
+  available: boolean
+  /** Lê lançamentos, recorrentes, orçamento e ano (papel em alguma empresa). */
+  ledger: boolean
+  /** MANAGER em alguma empresa (notas fiscais da equipe, configurações, editar). */
+  manager: boolean
+  /** Vê o financeiro da ala Marketing em algum grupo. */
+  marketing: boolean
+  /** Abre Configurações: MANAGER em alguma, ou ADMIN que define o primeiro responsável. */
+  settings: boolean
+  /** Envia nota fiscal (membro de alguma empresa). */
+  myNotes: boolean
+}
+
+/** Regras do menu e das guardas a partir do `/finance/me` (função pura). */
+export function financeAccessOf(me: FinanceMe | null | undefined): FinanceAccess {
+  const m = me ?? EMPTY_FINANCE_ME
+  const manager = m.companies.some((c) => c.role === 'MANAGER')
+  return {
+    available: m.available,
+    ledger: m.companies.length > 0,
+    manager,
+    marketing: m.marketing.length > 0,
+    settings: manager || m.bootstrap.length > 0,
+    myNotes: m.noteCompanies.length > 0,
+  }
+}
+
+export function useFinanceMe() {
+  const query = useQuery({
+    queryKey: financeMeKey,
+    queryFn: getFinanceMe,
+    enabled: hasSession,
+    staleTime: 60_000,
+    // 4xx não melhora tentando de novo; rede e 5xx tentam uma vez.
+    retry: (count, error) => count < 1 && !isStatus(error, 400, 401, 403, 404),
+  })
+  const me = computed<FinanceMe>(() => query.data.value ?? EMPTY_FINANCE_ME)
+  const access = computed(() => financeAccessOf(query.data.value))
+  const available = computed(() => access.value.available)
+  return { ...query, me, access, available }
+}

@@ -1,192 +1,30 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import {
-  ChevronRight,
-  LayoutDashboard,
-  Columns3,
-  ListTodo,
-  KeyRound,
-  StickyNote,
-  CalendarClock,
-  CalendarDays,
-  Timer,
-  Users,
-  BarChart3,
-  CalendarRange,
-  Bug,
-  HardDrive,
-  Milestone,
-  Paintbrush,
-  Link2,
-  BookOpen,
-  QrCode,
-  ScanText,
-  Megaphone,
-  type LucideIcon,
-  Plug,
-} from 'lucide-vue-next'
-import { useNavQuarters } from '@/composables/useNavQuarters'
-import { useWorkspaceStore } from '@/stores/workspaceStores'
+import { ChevronRight, PinOff } from 'lucide-vue-next'
 import { useUiPreferences } from '@/composables/useUiPreferences'
-import { useIsAdminAnywhere } from '@/composables/useIsAdminAnywhere'
-import { CANVAS_ENABLED } from '@/config/feature-flags'
-import { isNavHidden } from '@/config/nav-visibility'
-import { useMarketingMe } from '@/features/marketing/composables/useMarketing'
+import { useAppMode } from '@/composables/useAppMode'
+import type { MenuItem, MenuSection } from '@/config/nav-catalog'
+import { cardOrigin } from '@/features/marketing/marketing-nav'
+import { useToast } from '@/composables/useToast'
+
+/**
+ * Menu lateral do MODO da aba (spec central/01, M2 e M8). As seções e os itens
+ * saem do catálogo único (`config/nav-catalog.ts`, `buildModeMenu`): este
+ * componente só desenha. No modo Tudo o menu é o de sempre (Trabalho, Pessoal,
+ * Empresa, Ferramentas) mais Marketing e Financeiro quando a pessoa tem acesso;
+ * no modo Marketing é o menu da ala (M9). "Fixados" fecha a lista, com o
+ * alfinete para tirar no hover.
+ *
+ * Usado pelo CommandShell e pela folha "Mais" do celular.
+ */
 
 const { density } = useUiPreferences()
 // v-list aceita 'compact' | 'comfortable' | 'default'. Mapeamos direto.
 const listDensity = computed(() => (density.value === 'comfortable' ? 'comfortable' : 'compact'))
 
-export type NavSectionName = 'Trabalho' | 'Empresa' | 'Pessoal' | 'Ferramentas'
-
-export type NavItem = {
-  title: string
-  icon: LucideIcon
-  to?: string
-  children?: NavItem[]
-  role?: 'WORKER' | 'ADMIN'
-  section?: NavSectionName
-}
-
-type NavSection = { name: NavSectionName; items: NavItem[] }
-
-const { quarters } = useNavQuarters()
-const workspace = useWorkspaceStore()
-const isAdminAnywhere = useIsAdminAnywhere()
-// Ala Marketing: o item só existe para quem é membro de algum grupo (papel do
-// GRUPO, não da empresa ativa). Sem a ala na API, `available` vem false.
-const marketingMe = useMarketingMe()
-const hasMarketing = computed(
-  () => !!marketingMe.data.value?.available && (marketingMe.data.value?.groups.length ?? 0) > 0,
-)
-
-const ROLE_RANK: Record<string, number> = {
-  WORKER: 0,
-  ADMIN: 1,
-}
-
-function userMeetsRole(required?: string): boolean {
-  if (!required) return true
-  const active = workspace.activeRole
-  if (!active) return false
-  return (ROLE_RANK[active] ?? -1) >= (ROLE_RANK[required] ?? -1)
-}
-
-/**
- * TRABALHO é o dia a dia de execução: o que a pessoa abre várias vezes por dia.
- * Tarefas entra entre Board e Roadmap (ver `workItems`), porque só existe
- * depois que os trimestres carregam.
- */
-const mainItems = computed<NavItem[]>(() => (<NavItem[]>[
-  { title: 'Dashboard', icon: LayoutDashboard, to: '/dashboard', section: 'Trabalho' },
-  { title: 'Board', icon: Columns3, to: '/board', section: 'Trabalho' },
-  // Canvas: escondido via feature flag (CANVAS_ENABLED). Reativar = VITE_CANVAS_ENABLED=true.
-  ...(CANVAS_ENABLED
-    ? [{ title: 'Canvas', icon: Paintbrush, to: '/boards', section: 'Trabalho' } as NavItem]
-    : []),
-  { title: 'Roadmap', icon: Milestone, to: '/roadmap', section: 'Trabalho' },
-  ...(hasMarketing.value
-    ? [{ title: 'Marketing', icon: Megaphone, to: '/marketing', section: 'Trabalho' } as NavItem]
-    : []),
-]).filter((i) => !isNavHidden(i.to)))
-
-/**
- * EMPRESA reúne os recursos e a administração da empresa: não é execução do
- * dia, é o que a empresa guarda (arquivos, erros relatados, segredos) e quem
- * faz parte dela. Morava tudo em "Trabalho", que tinha oito itens
- * misturando as duas coisas.
- */
-const companyItems = computed<NavItem[]>(() => {
-  const items: NavItem[] = [
-    { title: 'Drive', icon: HardDrive, to: '/drive', section: 'Empresa' },
-    { title: 'Bug reports', icon: Bug, to: '/bug-reports', role: 'WORKER', section: 'Empresa' },
-    // Repos: oculto da sidebar por enquanto (acesso ainda via URL direta /repos)
-    { title: 'Variáveis', icon: KeyRound, to: '/variables', section: 'Empresa' },
-    { title: 'Usuários', icon: Users, to: '/company-users', role: 'ADMIN', section: 'Empresa' },
-  ]
-  return items.filter((i) => userMeetsRole(i.role) && !isNavHidden(i.to))
-})
-
-/**
- * Ferramentas de INTEGRAÇÃO: o que a empresa consome de fora do workflow, via
- * API com token (QR dinâmico, leitura de documentos). Seção própria, por
- * último, para não misturar com o dia a dia de gestão. O QR morava em
- * "Trabalho" e mudou para cá quando a seção nasceu.
- */
-const toolsItems = computed<NavItem[]>(() => (<NavItem[]>[
-  { title: 'QR Codes', icon: QrCode, to: '/qr', section: 'Ferramentas' },
-  { title: 'Encurtador', icon: Link2, to: '/links', section: 'Ferramentas' },
-  { title: 'OCR Digital', icon: ScanText, to: '/ocr', section: 'Ferramentas' },
-  { title: 'Biblioteca', icon: BookOpen, to: '/recursos', section: 'Ferramentas' },
-  // Tokens das duas ferramentas acima. Só para quem é ADMIN de alguma empresa
-  // (a página é agregada; não depende da empresa ativa).
-  ...(isAdminAnywhere.value
-    ? [
-        {
-          title: 'Acessos Públicos',
-          icon: Plug,
-          to: '/public-access',
-          section: 'Ferramentas',
-        } as NavItem,
-      ]
-    : []),
-]).filter((i) => !isNavHidden(i.to)))
-
-const taskItem = computed<NavItem | null>(() => {
-  if (!quarters.value.length) return null
-  return {
-    title: 'Tarefas',
-    icon: ListTodo,
-    section: 'Trabalho',
-    children: quarters.value.map((quarter) => ({
-      title: `${quarter.label} • ${quarter.monthsLabel}`,
-      icon: ListTodo,
-      children: [
-        {
-          title: `Relatório ${quarter.label}`,
-          icon: BarChart3,
-          to: `/relatorio/${quarter.id}`,
-        },
-        ...quarter.months.map((month) => ({
-          title: month.name,
-          icon: CalendarRange,
-          to: `/tasks/${month.id}`,
-        })),
-      ],
-    })),
-  }
-})
-
-const personalItems = computed<NavItem[]>(() => (<NavItem[]>[
-  { title: 'Meu tempo', icon: Timer, to: '/time', section: 'Pessoal' },
-  { title: 'Notas', icon: StickyNote, to: '/notes', section: 'Pessoal' },
-  { title: 'Calendário', icon: CalendarDays, to: '/calendar', section: 'Pessoal' },
-  { title: 'Agendamentos', icon: CalendarClock, to: '/agendamentos', section: 'Pessoal' },
-]).filter((i) => !isNavHidden(i.to)))
-
-const workItems = computed<NavItem[]>(() => {
-  const items = [...mainItems.value]
-  if (taskItem.value) {
-    const idx = items.findIndex((i) => i.to === '/roadmap')
-    items.splice(idx >= 0 ? idx : items.length, 0, taskItem.value)
-  }
-  return items.filter((i) => userMeetsRole(i.role))
-})
-
-/**
- * Ordem das seções: execução, pessoal, empresa e, por último, as ferramentas de
- * integração (Pessoal antes de Empresa a pedido do Nicolas, out/2026: é o que se
- * usa no dia a dia). Seção sem item para o papel da pessoa não desenha nem o rótulo.
- */
-const sections = computed<NavSection[]>(() =>
-  [
-    { name: 'Trabalho' as const, items: workItems.value },
-    { name: 'Pessoal' as const, items: personalItems.value },
-    { name: 'Empresa' as const, items: companyItems.value },
-    { name: 'Ferramentas' as const, items: toolsItems.value },
-  ].filter((s) => s.items.length > 0),
-)
+const app = useAppMode()
+const sections = computed<MenuSection[]>(() => app.menu.value)
 
 // ── Seções recolhíveis ───────────────────────────────────────────────────────
 //
@@ -195,26 +33,24 @@ const sections = computed<NavSection[]>(() =>
 // que se abrem de vez em quando, e o menu fica enxuto. Recolhida, a seção
 // ainda mostra o item da tela aberta, para ninguém perder onde está.
 const COLLAPSE_KEY = 'nav.collapsed'
-const DEFAULT_COLLAPSED: NavSectionName[] = ['Empresa', 'Ferramentas']
+const DEFAULT_COLLAPSED: string[] = ['Empresa', 'Ferramentas']
 
-function readCollapsed(): NavSectionName[] {
+function readCollapsed(): string[] {
   try {
     const raw = localStorage.getItem(COLLAPSE_KEY)
     if (raw === null) return [...DEFAULT_COLLAPSED]
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as NavSectionName[]) : [...DEFAULT_COLLAPSED]
+    return Array.isArray(parsed) ? (parsed as string[]) : [...DEFAULT_COLLAPSED]
   } catch {
     return [...DEFAULT_COLLAPSED]
   }
 }
 
-const collapsed = ref<NavSectionName[]>(readCollapsed())
-const isCollapsed = (name: NavSectionName) => collapsed.value.includes(name)
+const collapsed = ref<string[]>(readCollapsed())
+const isCollapsed = (name: string) => collapsed.value.includes(name)
 
-function toggleSection(name: NavSectionName) {
-  collapsed.value = isCollapsed(name)
-    ? collapsed.value.filter((n) => n !== name)
-    : [...collapsed.value, name]
+function toggleSection(name: string) {
+  collapsed.value = isCollapsed(name) ? collapsed.value.filter((n) => n !== name) : [...collapsed.value, name]
   try {
     localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed.value))
   } catch {
@@ -224,40 +60,65 @@ function toggleSection(name: NavSectionName) {
 
 const route = useRoute()
 
+/**
+ * Card da ala aberto em página própria: acende a seção de onde ele veio (ou
+ * Aprovações), como a fita de abas faz (`cardOrigin`, marketing-nav.ts).
+ */
+const forcedActive = computed<string | null>(() => {
+  if (route.name !== 'marketing-card' || app.mode.value !== 'marketing') return null
+  const key = cardOrigin.value?.key ?? 'approvals'
+  return `mkt-${key}`
+})
+
 /** O item (ou um filho dele) é a tela aberta. */
-function isCurrent(item: NavItem): boolean {
+function isCurrent(item: MenuItem): boolean {
+  if (forcedActive.value) return forcedActive.value === item.id || (item.children?.some(isCurrent) ?? false)
+  if (item.exact) return route.path === item.to
   if (item.to && (route.path === item.to || route.path.startsWith(`${item.to}/`))) return true
   return item.children?.some(isCurrent) ?? false
 }
 
 /** O que a seção desenha: tudo, ou só a tela aberta quando recolhida. */
-function visibleItems(section: NavSection): NavItem[] {
+function visibleItems(section: MenuSection): MenuItem[] {
   return isCollapsed(section.name) ? section.items.filter(isCurrent) : section.items
 }
 
-defineExpose({ workItems, companyItems, personalItems, toolsItems })
+/** Ids de DOM estáveis (nome de seção pode ter espaço e acento). */
+function slug(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+}
+
+const { error: toastError } = useToast()
+
+async function unpin(item: MenuItem) {
+  const result = await app.setPinned(item.id, false)
+  if (result === 'failed') toastError('Não deu para tirar do menu agora. Tente de novo.')
+}
 </script>
 
 <template>
-  <div class="nav-sections" :class="`nav-sections--${density}`">
-    <!-- A ordem vem de `sections` (Ferramentas sempre por último). O rótulo
-         "Empresa" não leva o nome da empresa ativa: o seletor do topo já mostra
-         qual é, e o Drive abre no escopo Pessoal, então o nome prometeria um
-         filtro que a tela não aplica. -->
+  <div class="nav-sections" :class="`nav-sections--${density}`" :data-mode="app.mode.value">
+    <!-- A ordem vem do catálogo (por modo). O rótulo "Empresa" não leva o nome
+         da empresa ativa: o seletor do topo já mostra qual é. -->
     <div
       v-for="section in sections"
       :key="section.name"
       class="nav-section"
-      :class="{ 'nav-section--collapsed': isCollapsed(section.name) }"
+      :class="{ 'nav-section--collapsed': isCollapsed(section.name), 'nav-section--pins': section.pins }"
+      :data-section="section.name"
     >
       <!-- O nome da seção é o botão de recolher: alvo grande e sem ícone a
            mais competindo com os itens. -->
       <button
-        :id="`nav-eyebrow-${section.name}`"
+        :id="`nav-eyebrow-${slug(section.name)}`"
         type="button"
         class="nav-eyebrow"
         :aria-expanded="!isCollapsed(section.name)"
-        :aria-controls="`nav-list-${section.name}`"
+        :aria-controls="`nav-list-${slug(section.name)}`"
         :title="isCollapsed(section.name) ? `Mostrar ${section.name}` : `Recolher ${section.name}`"
         @click="toggleSection(section.name)"
       >
@@ -274,30 +135,45 @@ defineExpose({ workItems, companyItems, personalItems, toolsItems })
       </button>
       <v-list
         v-if="visibleItems(section).length"
-        :id="`nav-list-${section.name}`"
+        :id="`nav-list-${slug(section.name)}`"
         nav
         :density="listDensity"
         class="nav-list"
-        :aria-labelledby="`nav-eyebrow-${section.name}`"
+        :aria-labelledby="`nav-eyebrow-${slug(section.name)}`"
       >
-        <template v-for="item in visibleItems(section)" :key="item.title">
+        <template v-for="item in visibleItems(section)" :key="item.id">
           <v-list-item
             v-if="!item.children"
             :to="item.to"
-            :value="item.title"
+            :value="item.id"
+            :active="forcedActive ? forcedActive === item.id : undefined"
+            :exact="item.exact"
             rounded="lg"
             class="nav-item"
+            :class="{ 'nav-item--pinned': item.pinned }"
+            :data-tool="item.id"
             color="secondary"
           >
             <template #prepend>
               <component :is="item.icon" :size="15" class="nav-icon" />
             </template>
             <v-list-item-title class="nav-label">{{ item.title }}</v-list-item-title>
+            <template v-if="item.pinned" #append>
+              <button
+                type="button"
+                class="nav-unpin"
+                :aria-label="`Tirar ${item.title} do menu`"
+                title="Tirar do menu"
+                @click.stop.prevent="unpin(item)"
+              >
+                <PinOff :size="13" aria-hidden="true" />
+              </button>
+            </template>
           </v-list-item>
 
-          <v-list-group v-else :value="item.title">
+          <v-list-group v-else :value="item.id">
             <template #activator="{ props }">
-              <v-list-item v-bind="props" rounded="lg" class="nav-item" color="secondary">
+              <v-list-item v-bind="props" rounded="lg" class="nav-item" :data-tool="item.id" color="secondary">
                 <template #prepend>
                   <component :is="item.icon" :size="15" class="nav-icon" />
                 </template>
@@ -305,11 +181,11 @@ defineExpose({ workItems, companyItems, personalItems, toolsItems })
               </v-list-item>
             </template>
 
-            <template v-for="subItem in item.children" :key="subItem.title">
+            <template v-for="subItem in item.children" :key="subItem.id">
               <v-list-item
                 v-if="!subItem.children"
                 :to="subItem.to"
-                :value="subItem.title"
+                :value="subItem.id"
                 class="nav-item nav-item--sub"
                 rounded="lg"
                 color="secondary"
@@ -320,7 +196,7 @@ defineExpose({ workItems, companyItems, personalItems, toolsItems })
                 <v-list-item-title class="nav-label">{{ subItem.title }}</v-list-item-title>
               </v-list-item>
 
-              <v-list-group v-else :value="subItem.title" no-action>
+              <v-list-group v-else :value="subItem.id" no-action>
                 <template #activator="{ props }">
                   <v-list-item v-bind="props" class="nav-item nav-item--sub" rounded="lg">
                     <template #prepend>
@@ -332,9 +208,9 @@ defineExpose({ workItems, companyItems, personalItems, toolsItems })
 
                 <v-list-item
                   v-for="child in subItem.children"
-                  :key="child.title"
+                  :key="child.id"
                   :to="child.to"
-                  :value="child.title"
+                  :value="child.id"
                   class="nav-item nav-item--deep"
                   rounded="lg"
                   color="secondary"
@@ -495,6 +371,47 @@ defineExpose({ workItems, companyItems, personalItems, toolsItems })
   font-size: 12.5px !important;
   font-weight: 500 !important;
   color: var(--text-2) !important;
+}
+
+/* Alfinete do fixado: aparece com a mão (hover) ou o foco no item; no toque
+   fica sempre à vista. */
+.nav-unpin {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nav-item--pinned:hover .nav-unpin,
+.nav-item--pinned:focus-within .nav-unpin,
+.nav-unpin:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .nav-unpin {
+    opacity: 1;
+    width: 36px;
+    height: 36px;
+  }
+}
+
+.nav-unpin:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.nav-unpin:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* Tela aberta na cor escolhida em Configurações: fundo tingido e ícone e texto

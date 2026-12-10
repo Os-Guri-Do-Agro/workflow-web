@@ -17,7 +17,7 @@
  * botão do assistente, os recados do Nevo e os toasts sobem acima da tab bar
  * lendo essa variável, sem cada um precisar saber em que moldura está.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { House, Menu, NotebookPen, SquareKanban, Timer } from 'lucide-vue-next'
 import BrandMark from './shared/BrandMark.vue'
@@ -27,25 +27,23 @@ import CmdKButton from './shared/CmdKButton.vue'
 import InboxBell from './shared/InboxBell.vue'
 import StreakChip from './shared/StreakChip.vue'
 import MobileMoreSheet from './shared/MobileMoreSheet.vue'
-import { useNavQuarters } from '@/composables/useNavQuarters'
+import ModeSwitcher from './shared/ModeSwitcher.vue'
 import { useTimeTracking } from '@/composables/useTimeTracking'
 import { formatTimer } from '@/utils/duration'
-import { currentMonthId } from './shared/current-month'
 import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useShellChrome } from '@/composables/useShellChrome'
+import { useAppMode } from '@/composables/useAppMode'
+import { canUseTool, MODES, toolById } from '@/config/nav-catalog'
 
 defineEmits<{
   'open-command-palette': []
 }>()
 
 const route = useRoute()
-const { quarters } = useNavQuarters()
+const app = useAppMode()
 const { isRunning, elapsedSec } = useTimeTracking()
 
-const tasksTo = computed(() => {
-  const id = currentMonthId(quarters.value)
-  return id ? `/tasks/${id}` : '/board'
-})
+const tasksTo = computed(() => app.tasksTo.value ?? '/board')
 
 const moreOpen = ref(false)
 watch(
@@ -55,16 +53,70 @@ watch(
   },
 )
 
-type TabKey = 'home' | 'tasks' | 'time' | 'notes' | 'more'
+/**
+ * Barra de baixo POR MODO (spec central/01, M10): ela é o menu do celular.
+ * Board e Tudo: Início, Tarefas, Tempo e Notas (a de sempre). Marketing:
+ * Painel, Aprovações, Calendário e Acervo. Financeiro: Visão geral,
+ * Lançamentos e as Notas fiscais da equipe (ou as minhas, para quem não
+ * confere). Sempre com "Mais", que abre o menu do modo inteiro.
+ */
+interface Tab {
+  key: string
+  label: string
+  icon: Component
+  to: string
+  active: (path: string) => boolean
+  /** A aba do cronômetro (relógio no rótulo e a bolinha de gravando). */
+  timer?: boolean
+}
 
-const activeTab = computed<TabKey | null>(() => {
+function catalogTab(id: string, label: string, active: (path: string) => boolean): Tab | null {
+  const tool = toolById(id)
+  if (!tool || !canUseTool(tool, app.access.value)) return null
+  return { key: id, label, icon: tool.icon, to: tool.to, active }
+}
+
+const tabs = computed<Tab[]>(() => {
+  const mode = app.mode.value
+  if (mode === 'marketing') {
+    return [
+      catalogTab('mkt-home', 'Painel', (p) => p === '/marketing'),
+      catalogTab('mkt-approvals', 'Aprovações', (p) => p.startsWith('/marketing/aprovacoes') || p.startsWith('/marketing/cards/')),
+      catalogTab('mkt-calendar', 'Calendário', (p) => p.startsWith('/marketing/calendario')),
+      catalogTab('mkt-library', 'Acervo', (p) => p.startsWith('/marketing/acervo')),
+    ].filter((t): t is Tab => !!t)
+  }
+  if (mode === 'finance') {
+    const notes =
+      catalogTab('fin-notes', 'Notas fiscais', (p) => p.startsWith('/financeiro/notas')) ??
+      catalogTab('my-fiscal-notes', 'Minhas notas', (p) => p.startsWith('/notas-fiscais'))
+    return [
+      catalogTab('fin-overview', 'Visão geral', (p) => p === '/financeiro'),
+      catalogTab('fin-entries', 'Lançamentos', (p) => p.startsWith('/financeiro/lancamentos')),
+      notes,
+    ].filter((t): t is Tab => !!t)
+  }
+  // Board e Tudo: a barra de sempre, com os destinos do catálogo (os ícones
+  // de celular continuam os de antes, desenhados para 20px).
+  const time = toolById('time')!.to
+  const notes = toolById('notes')!.to
+  return [
+    { key: 'home', label: 'Início', icon: House, to: MODES.board.home, active: (p) => p === '/' || p === '/dashboard' },
+    {
+      key: 'tasks',
+      label: 'Tarefas',
+      icon: SquareKanban,
+      to: tasksTo.value,
+      active: (p) => p.startsWith('/tasks') || p === '/board' || p.startsWith('/activity'),
+    },
+    { key: 'time', label: 'Tempo', icon: Timer, to: time, active: (p) => p.startsWith(time), timer: true },
+    { key: 'notes', label: 'Notas', icon: NotebookPen, to: notes, active: (p) => p.startsWith(notes) },
+  ]
+})
+
+const activeTab = computed<string | null>(() => {
   if (moreOpen.value) return 'more'
-  const p = route.path
-  if (p === '/' || p === '/dashboard') return 'home'
-  if (p.startsWith('/tasks') || p === '/board' || p.startsWith('/activity')) return 'tasks'
-  if (p.startsWith('/time')) return 'time'
-  if (p.startsWith('/notes')) return 'notes'
-  return null
+  return tabs.value.find((t) => t.active(route.path))?.key ?? null
 })
 
 const timerLabel = computed(() => (isRunning.value ? formatTimer(elapsedSec.value) : 'Tempo'))
@@ -119,7 +171,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="mobile-shell">
     <header ref="topRef" class="m-top">
-      <BrandMark :size="28" />
+      <BrandMark :size="28" :to="app.brand.value.to" :label="app.brand.value.label" />
+      <ModeSwitcher variant="compact" />
       <div class="m-company">
         <CompanySwitcher variant="compact" />
       </div>
@@ -135,32 +188,41 @@ onBeforeUnmount(() => {
       <slot />
     </main>
 
-    <nav v-show="!tabbarHidden" class="m-tabs" aria-label="Navegação principal">
-      <RouterLink to="/" class="m-tab" :class="{ 'is-active': activeTab === 'home' }" :aria-current="activeTab === 'home' ? 'page' : undefined">
-        <span class="m-tab-icon"><House :size="20" aria-hidden="true" /></span>
-        <span class="m-tab-label">Início</span>
-      </RouterLink>
-      <RouterLink :to="tasksTo" class="m-tab" :class="{ 'is-active': activeTab === 'tasks' }" :aria-current="activeTab === 'tasks' ? 'page' : undefined">
-        <span class="m-tab-icon"><SquareKanban :size="20" aria-hidden="true" /></span>
-        <span class="m-tab-label">Tarefas</span>
-      </RouterLink>
-      <RouterLink
-        to="/time"
-        class="m-tab"
-        :class="{ 'is-active': activeTab === 'time', 'is-recording': isRunning }"
-        :aria-current="activeTab === 'time' ? 'page' : undefined"
-        :aria-label="isRunning ? `Meu tempo, cronômetro rodando: ${timerLabel}` : 'Meu tempo'"
-      >
-        <span class="m-tab-icon">
-          <Timer :size="20" aria-hidden="true" />
-          <span v-if="isRunning" class="m-rec-dot" aria-hidden="true" />
-        </span>
-        <span class="m-tab-label m-tab-label--clock">{{ timerLabel }}</span>
-      </RouterLink>
-      <RouterLink to="/notes" class="m-tab" :class="{ 'is-active': activeTab === 'notes' }" :aria-current="activeTab === 'notes' ? 'page' : undefined">
-        <span class="m-tab-icon"><NotebookPen :size="20" aria-hidden="true" /></span>
-        <span class="m-tab-label">Notas</span>
-      </RouterLink>
+    <nav
+      v-show="!tabbarHidden"
+      class="m-tabs"
+      aria-label="Navegação principal"
+      :data-mode="app.mode.value"
+      :style="{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }"
+    >
+      <template v-for="tab in tabs" :key="tab.key">
+        <RouterLink
+          v-if="tab.timer"
+          :to="tab.to"
+          class="m-tab"
+          :data-tab="tab.key"
+          :class="{ 'is-active': activeTab === tab.key, 'is-recording': isRunning }"
+          :aria-current="activeTab === tab.key ? 'page' : undefined"
+          :aria-label="isRunning ? `Meu tempo, cronômetro rodando: ${timerLabel}` : 'Meu tempo'"
+        >
+          <span class="m-tab-icon">
+            <component :is="tab.icon" :size="20" aria-hidden="true" />
+            <span v-if="isRunning" class="m-rec-dot" aria-hidden="true" />
+          </span>
+          <span class="m-tab-label m-tab-label--clock">{{ timerLabel }}</span>
+        </RouterLink>
+        <RouterLink
+          v-else
+          :to="tab.to"
+          class="m-tab"
+          :data-tab="tab.key"
+          :class="{ 'is-active': activeTab === tab.key }"
+          :aria-current="activeTab === tab.key ? 'page' : undefined"
+        >
+          <span class="m-tab-icon"><component :is="tab.icon" :size="20" aria-hidden="true" /></span>
+          <span class="m-tab-label">{{ tab.label }}</span>
+        </RouterLink>
+      </template>
       <button
         type="button"
         class="m-tab"

@@ -43,7 +43,7 @@ function linkOf(entry: HomeActivity): RouteLocationRaw | null {
     case 'expense':
     case 'recurring_expense':
     case 'budget':
-      return { name: 'marketing-finance' }
+      return { name: 'finance-marketing' }
     // Acervo (R1): item abre o painel dele; pasta e envio em lote abrem o Acervo.
     case 'library':
       return { name: 'marketing-library', query: { item: id } }

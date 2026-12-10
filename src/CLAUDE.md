@@ -227,8 +227,35 @@ View Transitions API registrado via `::view-transition-*` no reset — ativo se 
 | Sequência (Nevo) | [`features/dashboard/components/StreakHero.vue`](./features/dashboard/components/StreakHero.vue) | `/#sequencia` (home) + chip nos 3 shells | Sequência diária, missões, níveis, marcos, ranking de pontos da equipe e vitrine 3D. Ver a seção **Nevo (sequência diária)**. Spec: [sequencia-diaria-nevo.md](../docs/specs/2026/q3/q3-3/sequencia-diaria-nevo.md) |
 
 | **Marketing** | [`features/marketing/MarketingLayout.vue`](./features/marketing/MarketingLayout.vue) | `/marketing/*` | Ala de um GRUPO de empresas (cada empresa ligada é uma marca). Acesso pelo papel no grupo, não pela empresa ativa. Ver a seção **Ala Marketing** abaixo. Épico: [ala-marketing.md](../docs/specs/epicos/ala-marketing.md) |
+| **Modos** | [`features/modes/ModeSelectView.vue`](./features/modes/ModeSelectView.vue) | `/modos` | Escolha de modo na entrada (Board, Marketing, Financeiro, Tudo), seletor e lançador no topo. Ver **Modos e menu**. Spec: [01-modos-e-escolha.md](../docs/specs/2026/q4/q4-3/central/01-modos-e-escolha.md) |
+| **Financeiro** | [`features/finance/`](./features/finance/) | `/financeiro/*`, `/notas-fiscais` | Lançamentos, recorrentes, orçamento, ano, notas fiscais da equipe, custos da ala e "Minhas notas fiscais". Ver **Financeiro e notas fiscais**. Spec: [02-financeiro-e-notas.md](../docs/specs/2026/q4/q4-3/central/02-financeiro-e-notas.md) |
 
 ★ = redesign completo entregue pelo design-system-evolution spec.
+
+### Modos e menu (dez/2026)
+
+Épico: [central-de-ferramentas.md](../docs/specs/epicos/central-de-ferramentas.md). Spec: [01-modos-e-escolha.md](../docs/specs/2026/q4/q4-3/central/01-modos-e-escolha.md).
+
+1. **O modo é da ABA** (`sessionStorage` `ui.mode`, lido por `useAppMode`), não da conta: Marketing numa aba e Board na outra é uso pensado. A conta (`UserPreference`, `GET/PATCH /user/preferences`) guarda só o padrão ("Sempre entrar em"), o último modo e os fixados por modo, com cópia em `localStorage` (`ui.modePrefs`) para o primeiro desenho não esperar a rede.
+2. **O modo só filtra o MENU.** Nenhuma rota é bloqueada por modo: link colado, aviso do sino e Ctrl K abrem qualquer tela que a pessoa já podia abrir.
+3. **Rota dona acende o modo dela:** `/marketing/**` acende Marketing e `/financeiro/**` acende Financeiro (link do sino para um card da ala abre "no site de marketing"). `?modo=<id>` abre uma aba já num modo ("Abrir em nova aba" do seletor).
+4. **A escolha (`/modos`) só aparece** quando a aba nova cai em `/`, a pessoa tem escolha de verdade e não marcou "Sempre entrar em". Link profundo nunca passa por ela.
+5. **Catálogo único** (`config/nav-catalog.ts`): menu de cada moldura, barra do celular, lançador, Ctrl K, Modo XP e breadcrumb leem dele, com `buildModeMenu(modo, acesso)` (função pura, testada em `scripts/harness/nav-catalog.test.mjs`). Ferramenta nova = uma linha no catálogo.
+6. **Fixar no menu** é pelo lançador (grade no topo); fixados são por modo e aparecem na seção "Fixados".
+7. **Modo Marketing no desktop:** o menu lateral vira o menu da ala e o `MarketingLayout` esconde a fita de abas e os atalhos do cabeçalho. No celular e no `MarketingOnlyShell` a fita continua.
+8. Roteiro: `scripts/harness/modos-e2e.cjs`. Os roteiros antigos que abrem o app pela home precisam abrir a aba num modo (`?modo=all` ou `sessionStorage['ui.mode']`), senão caem na escolha.
+
+### Financeiro e notas fiscais (dez/2026)
+
+Spec: [02-financeiro-e-notas.md](../docs/specs/2026/q4/q4-3/central/02-financeiro-e-notas.md) (leia "Como a API ficou" e "Como as telas ficaram").
+
+1. **Papel do financeiro é por empresa e separado do papel da empresa** (`FinanceMember.role`: `MANAGER` aparece como "Responsável", `VIEWER` como "Leitura"). ADMIN da empresa NÃO vê o financeiro por ser ADMIN: nota fiscal mostra quanto cada pessoa ganha. Empresa sem Responsável aceita que um ADMIN defina o primeiro.
+2. **Quem vê nota fiscal:** a própria pessoa e o Responsável da empresa para a qual ela enviou. A API responde 404 (não 403) para o resto. A Leitura vê no caixa o lançamento do pagamento da nota (valor e nome), mas não abre a nota.
+3. **Pagar a nota cria o lançamento de saída** na mesma transação; desfazer o pagamento apaga esse lançamento. Lançamento de nota não vai para a lixeira.
+4. **Arquivo do financeiro** (nota, comprovante) vai para o bucket privado do Drive por upload direto assinado (`upload-url`, PUT sem o JWT, `confirm`), nunca como `DriveFile` (que todo membro da empresa veria). Download só por URL assinada gerada na hora.
+5. **Custos da ala Marketing moram em `/financeiro/marketing`** com a API da ala, que não mudou (`/marketing/financeiro` redireciona). As colunas de gasto de Campanhas e Ativações continuam na ala.
+6. **Avisos `FINANCE_*` atravessam empresas** no sino, como os `MARKETING_*` (API: `companyScope`; front: o `InboxBell` não troca a empresa ativa ao abrir).
+7. Chave do Vue Query começa com `'finance'` (`['finance','me']` é o acesso, usado também pelo menu). Roteiros: `finance-api-e2e.cjs`, `finance-e2e.cjs`, `fiscal-notes-e2e.cjs` e `marketing-finance-e2e.cjs` (rota nova).
 
 ### Ala Marketing (nov/2026)
 
@@ -777,11 +804,30 @@ Quatro coisas que não são óbvias:
    interruptor). Destaque de conteúdo (dia com horário, horário, selo de duração)
    usa `--accent-soft` e `--accent-ink`.
 
+8. **Rodada Calendly (dez/2026, spec [03-agendamento-calendly.md](../docs/specs/2026/q4/q4-3/central/03-agendamento-calendly.md)).**
+   Apoio puro em `booking-calendly.ts` (local, cor do tipo, rótulos, "adicionar
+   à agenda", modo incorporado). Componentes novos: `BookingForm` (perguntas,
+   telefone, convidados), `AddToCalendar`, e no painel `BookingDetailDialog`,
+   `SingleUseLinksDialog`, `ConflictsCard` (teto diário e agendas que contam
+   como ocupado) e `EmbedPanel`. Cor do tipo é a chave da paleta de tags
+   (`typeColor`), sempre como traço ou bolinha, nunca pintando o texto.
+9. **Incorporar:** `?embed=1` (inline: sem moldura, fundo transparente via
+   `html.bk-embed`, altura por `postMessage` `nevo-agenda:height`) e
+   `?embed=popup` (dentro do popup; Esc manda `nevo-agenda:close`). O script
+   público é `public/embed/nevo-agenda.js` (JS puro, só abre `/agendar/` do
+   mesmo Nevo e só ouve o iframe que criou). Dentro do iframe, link que sai
+   do `/agendar` (gerenciar) abre em aba nova: `/reuniao/*` não é incorporável
+   (`vercel.json`). A prévia de link para robôs é uma regra estática do
+   `vercel.json`, não middleware (C15 da spec).
+
 Provas no harness: `booking-shot.mjs` (todas as telas com a API de agendamento
 simulada no navegador: reunião acontecendo agora, Google recusando, pausada,
 horário tomado, remarcar e cancelar; `VP=d1440,m375`, `TALL=1`) e
 `booking-real-e2e.mjs` (painel inteiro contra a API real do harness, conferido
-no banco; apaga a página no fim). Banco: `wf_bk`.
+no banco; apaga a página no fim). Banco: `wf_bk`. A rodada Calendly tem o
+`booking-calendly-e2e.cjs` (ponta a ponta com o Google FALSO,
+`fake-google.mjs`, e prints em `prints/booking/`) e o
+`booking-og-vercel.test.mjs` (regras da Vercel).
 
 ### Memória do filtro do board
 
@@ -1040,7 +1086,7 @@ Atalhos globais na página Variables: `/` (foca busca), `N` (abre criação), `E
 
 1. Crie `features/<nome>/<Nome>View.vue`.
 2. Registre a rota em [`router/index.ts`](./router/index.ts).
-3. Adicione entrada em `NavList.vue` na seção certa (`mainItems` = Trabalho, `companyItems` = Empresa, `personalItems` = Pessoal, `toolsItems` = Ferramentas) e nos shells `FocusShell` (`railItems`, com o mesmo `section`) / `CanvasShell` (`tabGroups`, e `dockGroups` se for atalho frequente). O rótulo do breadcrumb vai no mapa `routes` do `CommandShell`, com o mesmo texto do menu (sem ele a topbar mostra o fallback "Nevo").
+3. Adicione UMA entrada no catálogo [`config/nav-catalog.ts`](./config/nav-catalog.ts) (`id` estável, `title`, `icon`, `to`, `group`, `modes` em que aparece por padrão, `can` com a regra de acesso, `keywords` para o Ctrl K). Menu lateral de todas as molduras, barra do celular, folha "Mais", lançador, Ctrl K, menu do Modo XP e breadcrumb leem o catálogo: não existe mais lista para copiar. Ver **Modos e menu** abaixo.
 4. Use tokens e lucide icons desde o início.
 5. Atualize a tabela de features nesta doc.
 

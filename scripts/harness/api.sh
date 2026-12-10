@@ -19,5 +19,16 @@ export TIMER_AUTO_STOP_ENABLED="false"
 export FRONTEND_URL="${HARNESS_FRONT_URL:-http://localhost:5174}"
 export PUBLIC_API_URL="http://127.0.0.1:$PORT"
 export QR_PUBLIC_BASE_URL="http://127.0.0.1:$PORT"
+# Caminho do harness no formato do Windows (C:/...) para o `--import` abaixo.
+HARNESS_DIR="$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })"
 cd "$DIR"
+# API_DIST: build de outro lugar (ex.: o rascunho de cada agente, feito com
+# `npx tsc -p tsconfig.build.json --outDir <pasta>`), rodando com o diretório da
+# API como raiz (caminhos por process.cwd()) e os node_modules dela. Assim vários
+# builds convivem sem pasta de cópia dentro ou ao lado do repositório.
+if [ -n "${API_DIST:-}" ]; then
+  export NODE_PATH="$PWD/node_modules"
+  # O NODE_PATH vale só para `require`; o gancho resolve os `import()` de pacote ESM.
+  exec node --import "file:///${HARNESS_DIR#/}/esm-resolve.mjs" "$API_DIST/src/main.js"
+fi
 exec node dist/src/main.js

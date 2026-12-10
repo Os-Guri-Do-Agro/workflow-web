@@ -780,3 +780,200 @@ textarea.bk-input--lg {
     animation: none;
   }
 }
+
+/* ─── Rodada Calendly (spec central/03) ───────────────────────────────────── */
+
+/* Incorporada num site (`?embed=1`): quem decide o fundo é a página de fora.
+   O reset pinta html, body e #app com --bg; aqui eles somem. */
+html.bk-embed,
+html.bk-embed body,
+html.bk-embed #app,
+html.bk-embed .v-application,
+html.bk-embed .v-application__wrap {
+  height: auto;
+  min-height: 0;
+  background: transparent !important;
+}
+
+/* O esmaecer de "tem mais horários" vai para a cor da superfície, que não
+   existe no fundo transparente: no embed ele vira uma faixa clara. */
+html.bk-embed .sp__scroll::after {
+  display: none;
+}
+
+/* A barra de carregamento do roteador, dentro do site de fora, parece borda. */
+html.bk-embed #nprogress,
+html.bk-embed-popup #nprogress {
+  display: none;
+}
+
+/* Escolhas em pílula (durações, opções de pergunta, cor). */
+.bk-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bk-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--motion-ease),
+    background var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+.bk-choice:hover:not(:disabled):not(.is-active) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.bk-choice.is-active {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.bk-choice--soft.is-active {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.bk-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bk-choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Linha de caixa de seleção com rótulo (opções de múltipla escolha, agendas). */
+.bk-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.bk-check:hover {
+  border-color: var(--border-strong);
+}
+
+.bk-check input {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+
+.bk-check:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+}
+
+.bk-check:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.bk-check__sub {
+  display: block;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* Abas pequenas dentro de diálogo. */
+.bk-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 -2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+
+.bk-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 9px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bk-tab:hover {
+  color: var(--text);
+}
+
+.bk-tab.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.bk-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.bk-tab__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--err);
+}
+
+/* Marca de cor de tipo (token da paleta de tags). */
+.bk-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* Código para copiar (incorporar no site). */
+.bk-code {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+}

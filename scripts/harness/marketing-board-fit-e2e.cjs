@@ -725,7 +725,7 @@ const enabledOf = (items) => items.filter((i) => !i.disabled && !i.record).map((
     m = await metrics(gp)
     const del = col(m, 'DELIVERED')
     // Outro roteiro (marketing-print-e2e) pode ter deixado peças entregues neste banco.
-    const deliveredDb = (await q(`SELECT count(*)::int n FROM "MarketingCard" WHERE "groupId"=$1 AND kind='PRINT' AND status='DELIVERED' AND "archivedAt" IS NULL`, [G]))[0].n
+    const deliveredDb = (await q(`SELECT count(*)::int n FROM "MarketingCard" WHERE "groupId"=$1 AND kind='PRINT' AND status='DELIVERED' AND "archivedAt" IS NULL AND "deletedAt" IS NULL`, [G]))[0].n
     check('grafica', m.cols.map((c) => c.s).join() === 'IDEA,IN_PRODUCTION,AWAITING_APPROVAL,CHANGES_REQUESTED,APPROVED,SENT_TO_PRINTER,PROOF_RECEIVED,DELIVERED', 'Gráfica: as 8 colunas da trilha da peça', m.cols.map((c) => c.s).join(','))
     check(
       'grafica',
@@ -747,7 +747,9 @@ const enabledOf = (items) => items.filter((i) => !i.disabled && !i.record).map((
     )
     await shot(gp, 'grafica-menu-d1512.png')
     await gp.click('[role="menu"] [data-action="open-print"]')
-    await gp.waitForURL(/\/marketing\/grafica/, { timeout: 8000 }).catch(() => {})
+    // 20 s: a tela Gráfica é carregada sob demanda e o Vite de desenvolvimento,
+    // com o harness ocupado, passou de 8 s (a navegação chegava depois).
+    await gp.waitForURL(/\/marketing\/grafica/, { timeout: 20000 }).catch(() => {})
     check('grafica', gp.url().includes('/marketing/grafica') && gp.url().includes(`peca=${ids.printApproved}`), '"Abrir na Gráfica" leva à peça na tela Gráfica', gp.url().replace(WEB, ''))
     await goto(gp, `${BOARD}?trilha=grafica`)
     await gp.click('[data-col="DELIVERED"] [data-action="expand-column"]')

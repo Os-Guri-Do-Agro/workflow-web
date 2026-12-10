@@ -1,0 +1,280 @@
+// Testes da montagem do menu por modo e papel (src/config/nav-catalog.ts,
+// spec docs/specs/2026/q4/q4-3/central/01-modos-e-escolha.md, M1, M2 e M8).
+//
+// O front não tem vitest. Este roteiro compila o MÓDULO DE VERDADE com o
+// esbuild do próprio projeto (alias `@` -> src) e roda com o `node:test`.
+// O cliente HTTP (`service/api.ts`, puxado pela lista da ala) entra como um
+// stub: aqui só a regra do menu interessa.
+//
+// O principal: o modo Tudo reproduz o menu de antes do catálogo item a item
+// (a lista `MENU_DE_HOJE` abaixo é a do NavList de 10/12/2026), mais
+// Marketing e Financeiro quando a pessoa tem acesso.
+//
+// Uso (de qualquer pasta):
+//   node scripts/harness/nav-catalog.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(HERE, '../..')
+const require = createRequire(path.join(ROOT, 'package.json'))
+const esbuild = require('esbuild')
+
+const stubApi = {
+  name: 'stub-api',
+  setup(build) {
+    build.onResolve({ filter: /(^|\/)api$/ }, (args) =>
+      args.importer.includes(`${path.sep}service${path.sep}`) || args.path === '@/service/api'
+        ? { path: 'stub-api', namespace: 'stub' }
+        : undefined,
+    )
+    build.onResolve({ filter: /session-hooks$/ }, () => ({ path: 'stub-hooks', namespace: 'stub' }))
+    build.onLoad({ filter: /^stub-api$/, namespace: 'stub' }, () => ({
+      contents: 'export default {}; export const apiBaseUrl = () => ""',
+      loader: 'js',
+    }))
+    build.onLoad({ filter: /^stub-hooks$/, namespace: 'stub' }, () => ({
+      contents: 'export const onSessionReset = () => () => {}',
+      loader: 'js',
+    }))
+  },
+}
+
+async function loadCatalog() {
+  const out = await esbuild.build({
+    entryPoints: [path.join(ROOT, 'src/config/nav-catalog.ts')],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+    target: 'node20',
+    alias: { '@': path.join(ROOT, 'src') },
+    plugins: [stubApi],
+    loader: { '.css': 'empty' },
+    define: {
+      'import.meta.env': JSON.stringify({ VITE_CANVAS_ENABLED: 'false', VITE_SHOW_ALL_NAV: 'false' }),
+      'process.env.NODE_ENV': '"production"',
+      __VUE_OPTIONS_API__: 'true',
+      __VUE_PROD_DEVTOOLS__: 'false',
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+    },
+    logLevel: 'silent',
+  })
+  const code = out.outputFiles[0].text
+  return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
+}
+
+const cat = await loadCatalog()
+const { buildModeMenu, availableTools, toolForPath, isDefaultInMode, ownerModeOf, NAV_TOOLS, MODES } = cat
+
+// ── Dados ───────────────────────────────────────────────────────────────────
+const QUARTERS = [
+  {
+    id: 'q4',
+    label: 'Q4',
+    monthsLabel: 'Out-Nov-Dez',
+    months: [
+      { id: 'm10', name: 'Outubro' },
+      { id: 'm11', name: 'Novembro' },
+      { id: 'm12', name: 'Dezembro' },
+    ],
+  },
+]
+const group = (role, seeFinance = false) => ({
+  id: 'g1',
+  name: 'Grupo',
+  role,
+  title: null,
+  marketingEnabled: true,
+  brands: [],
+  settings: {},
+  permissions: { seeFinance, revealSecrets: false, approve: false, edit: false, manageMembers: false, ownerSettings: false },
+})
+const finance = (over = {}) => ({ available: true, hasRole: true, manager: true, marketing: true, bootstrap: false, ...over })
+
+/** Nicolas: ADMIN de tudo, Dono da ala, gerente do financeiro. */
+const ADMIN_TUDO = {
+  activeRole: 'ADMIN',
+  hasCompany: true,
+  adminAnywhere: true,
+  marketing: { role: 'OWNER', group: group('OWNER', true) },
+  finance: finance(),
+}
+/** Luis: WORKER só de empresa (sem ala, sem financeiro). */
+const WORKER = { activeRole: 'WORKER', hasCompany: true, adminAnywhere: false, marketing: null, finance: null }
+/** Marcel: WORKER nas empresas e Editor na ala. */
+const EDITOR = { ...WORKER, marketing: { role: 'EDITOR', group: group('EDITOR') } }
+
+const opts = { quarters: QUARTERS, tasksTo: '/tasks/m12' }
+const shape = (sections) => sections.map((s) => [s.name, s.items.map((i) => i.title)])
+
+/**
+ * O menu de 10/12/2026 (NavList antes do catálogo), para o ADMIN de tudo:
+ * Calendário e Bug reports fora (nav-visibility), Canvas desligado.
+ */
+const MENU_DE_HOJE_ADMIN = [
+  ['Trabalho', ['Dashboard', 'Board', 'Tarefas', 'Roadmap', 'Marketing']],
+  ['Pessoal', ['Meu tempo', 'Notas', 'Agendamentos']],
+  ['Empresa', ['Drive', 'Variáveis', 'Usuários']],
+  ['Ferramentas', ['QR Codes', 'Encurtador', 'OCR Digital', 'Biblioteca', 'Acessos Públicos']],
+]
+const MENU_DE_HOJE_WORKER = [
+  ['Trabalho', ['Dashboard', 'Board', 'Tarefas', 'Roadmap']],
+  ['Pessoal', ['Meu tempo', 'Notas', 'Agendamentos']],
+  ['Empresa', ['Drive', 'Variáveis']],
+  ['Ferramentas', ['QR Codes', 'Encurtador', 'OCR Digital', 'Biblioteca']],
+]
+
+/** O de hoje mais o que a central acrescenta (Financeiro em Trabalho, Minhas notas fiscais em Pessoal). */
+function withCentral(menu, { financeEntry }) {
+  return menu.map(([name, items]) => {
+    if (name === 'Trabalho' && financeEntry) return [name, [...items, 'Financeiro']]
+    if (name === 'Pessoal') return [name, [...items, 'Minhas notas fiscais']]
+    return [name, items]
+  })
+}
+
+// ── Tudo = o menu de hoje ───────────────────────────────────────────────────
+test('Tudo (ADMIN de tudo) reproduz o menu de hoje item a item, mais Financeiro e Minhas notas fiscais', () => {
+  assert.deepEqual(shape(buildModeMenu('all', ADMIN_TUDO, opts)), withCentral(MENU_DE_HOJE_ADMIN, { financeEntry: true }))
+})
+
+test('Tudo (WORKER só de empresa) reproduz o menu de hoje, sem Usuários, Acessos Públicos, Marketing e Financeiro', () => {
+  assert.deepEqual(shape(buildModeMenu('all', WORKER, opts)), withCentral(MENU_DE_HOJE_WORKER, { financeEntry: false }))
+})
+
+test('Tudo sem trimestres carregados: Tarefas some (como antes)', () => {
+  const trabalho = buildModeMenu('all', WORKER, { quarters: [] })[0]
+  assert.deepEqual(trabalho.items.map((i) => i.title), ['Dashboard', 'Board', 'Roadmap'])
+})
+
+test('Tarefas traz os trimestres, o relatório e os meses, como o NavList', () => {
+  const tasks = buildModeMenu('all', WORKER, opts)[0].items.find((i) => i.id === 'tasks')
+  assert.equal(tasks.to, '/tasks/m12')
+  assert.equal(tasks.children[0].title, 'Q4 • Out-Nov-Dez')
+  assert.deepEqual(
+    tasks.children[0].children.map((c) => [c.title, c.to]),
+    [
+      ['Relatório Q4', '/relatorio/q4'],
+      ['Outubro', '/tasks/m10'],
+      ['Novembro', '/tasks/m11'],
+      ['Dezembro', '/tasks/m12'],
+    ],
+  )
+})
+
+// ── Board, Marketing, Financeiro ────────────────────────────────────────────
+test('Board: Trabalho e Pessoal do dia a dia, e o Drive em Fixados (padrão)', () => {
+  const menu = buildModeMenu('board', WORKER, { ...opts, pins: ['drive'] })
+  assert.deepEqual(shape(menu), [
+    ['Trabalho', ['Dashboard', 'Board', 'Tarefas', 'Roadmap']],
+    ['Pessoal', ['Meu tempo', 'Notas', 'Agendamentos', 'Minhas notas fiscais']],
+    ['Fixados', ['Drive']],
+  ])
+  assert.equal(menu.at(-1).pins, true)
+  assert.equal(menu.at(-1).items[0].pinned, true)
+})
+
+test('Fixados: na ordem em que foram fixados; repetido, inexistente, sem acesso e o que já é do modo ficam de fora', () => {
+  const menu = buildModeMenu('board', WORKER, {
+    ...opts,
+    pins: ['qr', 'drive', 'qr', 'nada-disso', 'users', 'public-access', 'notes', 'mkt-approvals', 'fin-entries', 'marketing-area'],
+  })
+  assert.deepEqual(menu.at(-1).items.map((i) => i.id), ['qr', 'drive'])
+})
+
+test('Fixar Tarefas fora do Board vira um atalho para o mês (sem a árvore)', () => {
+  const menu = buildModeMenu('marketing', EDITOR, { ...opts, pins: ['tasks'] })
+  const pinned = menu.at(-1)
+  assert.equal(pinned.name, 'Fixados')
+  assert.deepEqual(pinned.items.map((i) => [i.title, i.to, !!i.children]), [['Tarefas', '/tasks/m12', false]])
+})
+
+test('Marketing (Dono): seções da ala agrupadas, sem o Financeiro (saiu da ala), e os atalhos embaixo', () => {
+  assert.deepEqual(shape(buildModeMenu('marketing', ADMIN_TUDO, opts)), [
+    ['Produção', ['Painel', 'Aprovações', 'Calendário', 'Ideias', 'Acervo']],
+    ['Divulgação', ['Campanhas', 'UTMs e QR', 'Gráfica', 'Dados']],
+    ['Eventos e dinheiro', ['Ativações', 'Parceiros']],
+    ['Base', ['Links']],
+    ['Atalhos', ['Meus avisos', 'Lixeira', 'Configurações']],
+  ])
+})
+
+test('Marketing (Visualizador): sem a Lixeira (Editor em diante)', () => {
+  const viewer = { ...WORKER, marketing: { role: 'VIEWER', group: group('VIEWER') } }
+  const atalhos = buildModeMenu('marketing', viewer, opts).find((s) => s.name === 'Atalhos')
+  assert.deepEqual(atalhos.items.map((i) => i.title), ['Meus avisos', 'Configurações'])
+})
+
+test('Marketing sem ala: menu vazio (o modo nem fica disponível)', () => {
+  assert.deepEqual(buildModeMenu('marketing', WORKER, opts), [])
+})
+
+test('Financeiro: cada item com a regra de quem vê do épico', () => {
+  assert.deepEqual(shape(buildModeMenu('finance', ADMIN_TUDO, opts)), [
+    ['Financeiro', ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano', 'Notas fiscais', 'Marketing', 'Configurações']],
+    ['Pessoal', ['Minhas notas fiscais']],
+  ])
+  const viewer = { ...WORKER, finance: finance({ manager: false, marketing: false }) }
+  assert.deepEqual(shape(buildModeMenu('finance', viewer, opts))[0][1], ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano'])
+  // Só o financeiro da ala (sem papel em empresa): Visão geral e Marketing.
+  const alaOnly = { ...WORKER, finance: finance({ hasRole: false, manager: false, marketing: true }) }
+  assert.deepEqual(shape(buildModeMenu('finance', alaOnly, opts))[0][1], ['Visão geral', 'Marketing'])
+  // ADMIN que pode definir o primeiro responsável vê Configurações.
+  const boot = { ...WORKER, finance: finance({ available: false, hasRole: false, manager: false, marketing: false, bootstrap: true }) }
+  assert.deepEqual(availableTools(boot).filter((t) => t.group === 'Financeiro').map((t) => t.id), ['fin-settings'])
+})
+
+// ── Lançador, Ctrl K, breadcrumb, rota dona ─────────────────────────────────
+test('Lançador e Ctrl K: todas as ferramentas que a pessoa pode abrir, sem as entradas de modo e sem as escondidas', () => {
+  const ids = availableTools(ADMIN_TUDO).map((t) => t.id)
+  for (const id of ['drive', 'qr', 'mkt-approvals', 'fin-notes', 'my-fiscal-notes', 'public-access', 'users']) {
+    assert.ok(ids.includes(id), id)
+  }
+  for (const id of ['marketing-area', 'finance-area', 'calendar', 'bug-reports', 'canvas', 'mkt-finance']) {
+    assert.ok(!ids.includes(id), id)
+  }
+  const worker = availableTools(WORKER).map((t) => t.id)
+  assert.ok(!worker.includes('users') && !worker.includes('public-access') && !worker.some((id) => id.startsWith('mkt-')))
+})
+
+test('Fixar não duplica: o que já é do modo não ganha alfinete', () => {
+  assert.equal(isDefaultInMode('notes', 'board', WORKER), true)
+  assert.equal(isDefaultInMode('drive', 'board', WORKER), false)
+  assert.equal(isDefaultInMode('drive', 'all', WORKER), true)
+  assert.equal(isDefaultInMode('mkt-approvals', 'marketing', EDITOR), true)
+})
+
+test('Ids estáveis e únicos, no formato que a API aceita (^[a-z0-9-]{1,40}$)', () => {
+  const ids = NAV_TOOLS.map((t) => t.id)
+  assert.equal(new Set(ids).size, ids.length)
+  for (const id of ids) assert.match(id, /^[a-z0-9-]{1,40}$/)
+})
+
+test('Breadcrumb pelo catálogo: o rótulo do menu, o mais longo que é prefixo e as rotas do financeiro', () => {
+  const label = (p) => toolForPath(p)?.title ?? null
+  assert.equal(label('/'), 'Dashboard')
+  assert.equal(label('/time'), 'Meu tempo')
+  assert.equal(label('/notes/abc'), 'Notas')
+  assert.equal(label('/tasks/m12'), 'Tarefas')
+  assert.equal(label('/relatorio/q4'), 'Tarefas')
+  assert.equal(label('/recursos'), 'Biblioteca')
+  assert.equal(label('/financeiro'), 'Visão geral')
+  assert.equal(label('/financeiro/notas'), 'Notas fiscais')
+  assert.equal(label('/financeiro/marketing'), 'Marketing')
+  assert.equal(label('/notas-fiscais'), 'Minhas notas fiscais')
+  assert.equal(label('/settings'), null)
+})
+
+test('Rota dona do modo (épico D3)', () => {
+  assert.equal(ownerModeOf('/marketing'), 'marketing')
+  assert.equal(ownerModeOf('/marketing/cards/x'), 'marketing')
+  assert.equal(ownerModeOf('/financeiro/lancamentos'), 'finance')
+  assert.equal(ownerModeOf('/notas-fiscais'), null)
+  assert.equal(ownerModeOf('/marketingx'), null)
+  assert.equal(ownerModeOf('/board'), null)
+  assert.deepEqual(Object.keys(MODES), ['board', 'marketing', 'finance', 'all'])
+})

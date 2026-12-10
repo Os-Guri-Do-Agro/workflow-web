@@ -4,7 +4,7 @@
 // no harness, então a página nasce "fora do ar": é o estado que o roteiro
 // confere do lado público. Apaga a página no fim (o banco volta como estava).
 //
-// Uso: node booking-real-e2e.mjs   (env: WEB, API, HARNESS_DB, SHOTS)
+// Uso: node booking-real-e2e.mjs   (env: WEB, API, HARNESS_DB, PGPORT, SHOTS)
 import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync } from 'node:fs'
 import pg from 'pg'
@@ -29,7 +29,7 @@ const check = (label, cond, extra) => {
 }
 
 const seed = JSON.parse(readFileSync(new URL(`./seed-out.${DB}.json`, import.meta.url)))
-const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:55432/${DB}` })
+const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.PGPORT ?? 55432}/${DB}` })
 await db.connect()
 const userId = seed.users.nicolas
 await db.query('DELETE FROM "BookingPage" WHERE "userId" = $1', [userId])
@@ -81,7 +81,9 @@ try {
   await page.getByRole('tab', { name: /Tipos de reunião/ }).click()
   await page.getByRole('button', { name: 'Novo tipo' }).click()
   await page.locator('.bk-dialog input.bk-input').first().fill('Mentoria de produto')
-  await page.getByRole('radio', { name: '45 min' }).click()
+  // Durações são escolha múltipla (spec central/03): liga 45 e desliga 30.
+  await page.getByRole('button', { name: '45 min', exact: true }).click()
+  await page.getByRole('button', { name: '30 min', exact: true }).click()
   await page.getByRole('button', { name: 'Criar' }).click()
   await page.locator('.etp__item', { hasText: 'Mentoria de produto' }).waitFor()
   // O diálogo sai com transição: clicar antes cai no fundo escurecido.

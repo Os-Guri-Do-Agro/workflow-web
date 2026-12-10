@@ -48,7 +48,7 @@ async function tokenFor(email) {
 }
 
 ;(async () => {
-  const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PGPORT}/wf` })
+  const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PGPORT}/${process.env.HARNESS_DB ?? 'wf'}` })
   await db.connect()
   const company = (await db.query(`SELECT id FROM "Company" WHERE name='PetJourney'`)).rows[0].id
   const now = new Date()
@@ -77,6 +77,8 @@ async function tokenFor(email) {
   const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })
   await ctx.addInitScript(([t, co]) => {
     localStorage.setItem('token', t); localStorage.setItem('activeCompany', co)
+    // Aba já no modo Tudo (o menu de antes): sem isto a home vira a escolha de modo (spec central/01).
+    sessionStorage.setItem('ui.mode', 'all')
     localStorage.setItem('onboarding.completed', '1'); localStorage.setItem('onboarding.autoShown', '1')
     localStorage.setItem('ui.idlePermissionPrompt', 'done'); localStorage.setItem('ui.theme', 'light')
     localStorage.setItem('roadmap.view', 'month'); localStorage.removeItem('roadmap.hidden')
@@ -226,6 +228,8 @@ async function tokenFor(email) {
   const m = await b.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'pt-BR' })
   await m.addInitScript(([t, co]) => {
     localStorage.setItem('token', t); localStorage.setItem('activeCompany', co)
+    // Aba já no modo Tudo (o menu de antes): sem isto a home vira a escolha de modo (spec central/01).
+    sessionStorage.setItem('ui.mode', 'all')
     localStorage.setItem('onboarding.completed', '1'); localStorage.setItem('onboarding.autoShown', '1')
     localStorage.setItem('ui.idlePermissionPrompt', 'done'); localStorage.setItem('roadmap.view', 'month')
   }, [token, company])

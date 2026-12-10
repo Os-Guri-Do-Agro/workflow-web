@@ -8,13 +8,19 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CalendarOff, ChevronRight, Globe, Video } from 'lucide-vue-next'
 import { bookingErrorMessage } from '../booking-errors'
-import { publicBookingService, type PublicPage } from '@/service/booking/booking-service'
+import { publicBookingService, type PublicEventType, type PublicPage } from '@/service/booking/booking-service'
 import PublicBookingFrame from '../components/PublicBookingFrame.vue'
-import { browserTimeZone, durationBadge as badge, formatDuration, zoneLabel } from '../booking-time'
+import { browserTimeZone, durationBadge as badge, zoneLabel } from '../booking-time'
+import { durationsLabel, embedModeOf, embedQuery, locationIcon, themeOf, typeColor } from '../booking-calendly'
 
 const route = useRoute()
 const router = useRouter()
 const slug = String(route.params.slug ?? '')
+const embedMode = embedModeOf(route.query)
+const forceTheme = themeOf(route.query)
+const keep = embedQuery(route.query)
+
+const durationsOf = (type: PublicEventType) => (type.durations?.length ? type.durations : [type.durationMin])
 
 const page = ref<PublicPage | null>(null)
 const error = ref<string | null>(null)
@@ -28,6 +34,7 @@ onMounted(async () => {
       await router.replace({
         name: 'public-booking-event',
         params: { slug: data.slug, eventSlug: data.eventTypes[0]!.slug },
+        query: keep,
       })
       return
     }
@@ -42,9 +49,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PublicBookingFrame v-if="loading" loading />
+  <PublicBookingFrame v-if="loading" loading :embed="embedMode === 'inline'" :popup="embedMode === 'popup'" :force-theme="forceTheme" />
 
-  <PublicBookingFrame v-else-if="error || !page" compact>
+  <PublicBookingFrame v-else-if="error || !page" compact :embed="embedMode === 'inline'" :popup="embedMode === 'popup'" :force-theme="forceTheme">
     <div class="pb-state">
       <span class="pb-state__icon"><CalendarOff :size="22" /></span>
       <h1>Agenda indisponível</h1>
@@ -57,6 +64,9 @@ onMounted(async () => {
     :host-name="page.host.name"
     :headline="page.host.headline"
     :avatar-url="page.host.avatarUrl"
+    :embed="embedMode === 'inline'"
+    :popup="embedMode === 'popup'"
+    :force-theme="forceTheme"
   >
     <template #aside>
       <div class="pb-intro">
@@ -66,7 +76,7 @@ onMounted(async () => {
         <ul class="bk-facts">
           <li class="bk-fact">
             <Video :size="16" />
-            <span>Google Meet <span class="bk-fact__sub">O link chega no convite, por e-mail</span></span>
+            <span>Convite por e-mail <span class="bk-fact__sub">Com o local ou o link da reunião</span></span>
           </li>
           <li class="bk-fact">
             <Globe :size="16" />
@@ -101,7 +111,8 @@ onMounted(async () => {
         <li v-for="type in page.eventTypes" :key="type.slug">
           <RouterLink
             class="pb-type"
-            :to="{ name: 'public-booking-event', params: { slug: page.slug, eventSlug: type.slug } }"
+            :to="{ name: 'public-booking-event', params: { slug: page.slug, eventSlug: type.slug }, query: keep }"
+            :style="{ '--type-color': typeColor(type) }"
           >
             <span class="pb-type__dur" aria-hidden="true">
               <strong>{{ badge(type.durationMin).value }}</strong>
@@ -109,7 +120,13 @@ onMounted(async () => {
             </span>
             <span class="pb-type__body">
               <span class="pb-type__title">{{ type.title }}</span>
-              <span class="pb-type__meta">{{ formatDuration(type.durationMin) }} · Google Meet</span>
+              <span class="pb-type__meta">
+                {{ durationsLabel(durationsOf(type)) }}
+                <span class="pb-type__loc">
+                  <component :is="locationIcon(type.location?.kind)" :size="12" />
+                  {{ type.location?.title ?? 'Google Meet' }}
+                </span>
+              </span>
               <span v-if="type.description" class="pb-type__desc">{{ type.description }}</span>
             </span>
             <ChevronRight :size="18" class="pb-type__go" />
@@ -164,6 +181,7 @@ onMounted(async () => {
 }
 
 .pb-type {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -177,6 +195,18 @@ onMounted(async () => {
     border-color var(--motion-fast) var(--motion-ease),
     background var(--motion-fast) var(--motion-ease),
     box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+/* Cor do tipo como sinal: o traço na borda esquerda. */
+.pb-type::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: -1px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--type-color, transparent);
 }
 
 .pb-type:hover {
@@ -232,8 +262,18 @@ onMounted(async () => {
 }
 
 .pb-type__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
   color: var(--text-3);
   font-size: 12.5px;
+}
+
+.pb-type__loc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .pb-type__desc {

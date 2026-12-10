@@ -58,10 +58,22 @@ const INBOX_LABEL: Record<string, string> = {
   MARKETING_SOCIAL_EXPIRED: 'Reconectar rede',
   // R2 (C4): meta de cadência da semana atrasada
   MARKETING_CADENCE_BEHIND: 'Cadência da semana',
+  // Financeiro (spec central/02, F12): `FINANCE_<kind>`, atravessam empresas no sino como os da ala.
+  FINANCE_NOTE_SENT: 'Nota fiscal recebida',
+  FINANCE_NOTE_APPROVED: 'Nota conferida',
+  FINANCE_NOTE_REJECTED: 'Nota devolvida',
+  FINANCE_NOTE_PAID: 'Nota paga',
+  FINANCE_NOTE_REMINDER: 'Lembrete da nota',
+  FINANCE_NOTE_LATE: 'Nota atrasada',
+  FINANCE_DIGEST: 'Resumo do financeiro',
+  FINANCE_TEAM_CHANGED: 'Equipe do financeiro',
+  FINANCE_MANAGER_NEEDED: 'Financeiro sem responsável',
 }
 
 export function inboxTypeLabel(type: string | null | undefined): string {
   const key = (type ?? '').toUpperCase()
-  // Tipo novo da ala que ainda não tem rótulo: ao menos diz de onde veio.
-  return INBOX_LABEL[key] ?? (key.startsWith('MARKETING_') ? 'Marketing' : 'Aviso')
+  // Tipo novo (da ala ou do financeiro) que ainda não tem rótulo: ao menos diz de onde veio.
+  if (INBOX_LABEL[key]) return INBOX_LABEL[key]
+  if (key.startsWith('MARKETING_')) return 'Marketing'
+  return key.startsWith('FINANCE_') ? 'Financeiro' : 'Aviso'
 }

@@ -1,0 +1,559 @@
+/*
+ * Peças do módulo Financeiro (prefixo `fm-`), por cima dos utilitários `mk-`
+ * da ala (botão, campo, chip, tabela densa) e das `fin-` do financeiro da ala.
+ * Importado pelas telas do módulo. Só tokens; denso estilo Jira/Azure, cor só
+ * como sinal, número tabular à direita, alvo de 44px no celular.
+ */
+
+.fm-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 20px 32px;
+}
+
+.fm-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fm-head__row {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.fm-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.fm-head__meta {
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fm-spacer {
+  flex: 1;
+}
+
+.fm-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Painel com cabeçalho (reaproveita .mk-panel) */
+.fm-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.fm-sub {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* Valor com direção: sinal + ícone, cor neutra (a cor fica para o que é sinal). */
+.fm-amount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fm-amount svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.fm-amount.is-in svg {
+  color: var(--success);
+}
+
+.fm-late {
+  color: var(--due-late);
+  font-weight: 600;
+}
+
+.fm-soon {
+  color: var(--due-soon);
+  font-weight: 600;
+}
+
+/* Cabeçalho de coluna de número alinhado com os números (o `.mk-table th` deixava à esquerda). */
+.fm-page .mk-table th.mk-num {
+  text-align: right;
+}
+
+/* Tabela com cabeçalho fixo: rola dentro da caixa (o cabeçalho fica à vista). */
+.fm-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  max-height: min(70vh, 760px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.fm-table-wrap > table {
+  min-width: 100%;
+}
+
+.fm-table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.fm-table-wrap tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+
+.fm-table tbody tr {
+  cursor: pointer;
+}
+
+.fm-table tbody tr.is-static {
+  cursor: default;
+}
+
+.fm-table tbody tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.fm-table tbody tr.is-selected {
+  background: var(--accent-soft);
+}
+
+.fm-table .fm-col-check {
+  width: 36px;
+  padding-right: 0;
+}
+
+.fm-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Barra de ações em lote (aparece com seleção) */
+.fm-bulk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.fm-bulk strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Números do topo */
+.fm-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.fm-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+  border-right: 1px solid var(--border);
+}
+
+.fm-kpis > div:last-child {
+  border-right: 0;
+}
+
+.fm-kpis dt {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fm-kpis dd {
+  margin: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-kpis .fm-kpi-sub {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Lista de cartões do celular */
+.fm-cards {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.fm-cards > li {
+  border-bottom: 1px solid var(--border);
+}
+
+.fm-cards > li:last-child {
+  border-bottom: 0;
+}
+
+.fm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fm-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.fm-card__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fm-card__title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.fm-card__total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Paginação */
+.fm-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Caixa de aviso neutra (info) e de alerta */
+.fm-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.fm-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--text-3);
+}
+
+.fm-note--warn {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+  color: var(--text);
+}
+
+.fm-note--warn svg {
+  color: var(--warn);
+}
+
+.fm-note--err {
+  border-color: color-mix(in srgb, var(--err) 40%, var(--border));
+  background: color-mix(in srgb, var(--err) 7%, var(--surface));
+  color: var(--text);
+}
+
+.fm-note--err svg {
+  color: var(--err);
+}
+
+.fm-note p {
+  margin: 0;
+}
+
+.fm-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.fm-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Cabeçalho e corpo dos diálogos do módulo */
+.fm-dlg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+}
+
+.fm-dlg-head h2 {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-dlg-head .mk-icon-btn {
+  margin-left: auto;
+}
+
+.fm-dlg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+}
+
+.fm-dlg-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.fm-grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.fm-span {
+  grid-column: 1 / -1;
+}
+
+.fm-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.fm-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fm-seg button[aria-pressed='true'],
+.fm-seg button[aria-checked='true'] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.fm-seg button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.fm-checkline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fm-checkline input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Diálogo que vira folha cheia no celular (formulário longo, teclado na tela). */
+@media (max-width: 640px) {
+  .dlg-overlay:has(.fm-sheet) {
+    align-items: stretch;
+    grid-template-rows: minmax(0, 1fr);
+    padding: 0;
+  }
+
+  .dlg:has(.fm-sheet) {
+    width: 100%;
+    height: 100%;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  /* A folha ocupa a tela; só o corpo rola (cabeçalho e botões ficam à vista). */
+  .fm-sheet {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .fm-sheet .fm-dlg-body {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .fm-sheet .fm-dlg-foot {
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .fm-sheet .fm-dlg-foot .mk-btn {
+    flex: 1;
+  }
+
+  .fm-page {
+    gap: 12px;
+    padding: 12px 12px 24px;
+  }
+
+  .fm-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fm-kpis > div:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .fm-kpis > div:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .fm-kpis dd {
+    font-size: 16px;
+  }
+
+  .fm-grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fm-seg button {
+    min-height: 44px;
+  }
+
+  .fm-checkline {
+    min-height: 44px;
+  }
+
+  .fm-check {
+    width: 20px;
+    height: 20px;
+  }
+
+  .fm-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

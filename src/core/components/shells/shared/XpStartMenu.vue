@@ -4,11 +4,11 @@ import { useRouter } from 'vue-router'
 import { LogOut, Power } from 'lucide-vue-next'
 import XpIcon from './XpIcon.vue'
 import { useUiPreferences } from '@/composables/useUiPreferences'
-import { useNavQuarters } from '@/composables/useNavQuarters'
 import { getUserToken } from '@/utils/authContent'
 import { requestLogout } from '@/composables/useLogout'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
-import { isNavHidden } from '@/config/nav-visibility'
+import { useAppMode } from '@/composables/useAppMode'
+import { canUseTool, toolById } from '@/config/nav-catalog'
 
 /*
  * Menu Iniciar do easter egg Windows XP (tema Luna).
@@ -25,7 +25,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
 const { toggleXp } = useUiPreferences()
-const { firstMonth } = useNavQuarters()
+const app = useAppMode()
 
 // Usuário do JWT (mesmo caminho do UserMenu). Sem token → "Usuário".
 const user = getUserToken()
@@ -37,28 +37,32 @@ interface MenuLink {
   to: string
 }
 
-// Coluna esquerda: TODOS os destinos de navegação (a sidebar some no XP, então
-// o Menu Iniciar é a navegação principal). Tarefas cai no primeiro mês.
-const appLinks = computed<MenuLink[]>(() => {
-  const links: MenuLink[] = [
-    { label: 'Dashboard', icon: 'dashboard', to: '/dashboard' },
-    { label: 'Board', icon: 'board', to: '/board' },
-    { label: 'Roadmap', icon: 'roadmap', to: '/roadmap' },
-  ]
-  if (firstMonth.value) {
-    links.push({ label: 'Tarefas', icon: 'documents', to: `/tasks/${firstMonth.value.id}` })
-  }
-  links.push(
-    { label: 'Notas', icon: 'notes', to: '/notes' },
-    { label: 'Calendário', icon: 'calendar', to: '/calendar' },
-    { label: 'Agendamentos', icon: 'calendar', to: '/agendamentos' },
-    { label: 'Variáveis', icon: 'variables', to: '/variables' },
-    { label: 'Usuários', icon: 'users', to: '/company-users' },
-    { label: 'QR Codes', icon: 'qr', to: '/qr' },
-    { label: 'Meu tempo', icon: 'clock', to: '/time' },
-  )
-  return links.filter((l) => !isNavHidden(l.to))
-})
+// Coluna esquerda: os destinos de navegação (a sidebar some no XP, então o
+// Menu Iniciar é a navegação principal). Lê o catálogo único no modo Tudo
+// (spec central/01, M11), sem mudança visual: os mesmos atalhos, na mesma
+// ordem, com o ícone Luna de cada um. Tarefas cai no mês corrente.
+const XP_START: { id: string; icon: string }[] = [
+  { id: 'dashboard', icon: 'dashboard' },
+  { id: 'board', icon: 'board' },
+  { id: 'roadmap', icon: 'roadmap' },
+  { id: 'tasks', icon: 'documents' },
+  { id: 'notes', icon: 'notes' },
+  { id: 'calendar', icon: 'calendar' },
+  { id: 'booking', icon: 'calendar' },
+  { id: 'variables', icon: 'variables' },
+  { id: 'users', icon: 'users' },
+  { id: 'qr', icon: 'qr' },
+  { id: 'time', icon: 'clock' },
+]
+
+const appLinks = computed<MenuLink[]>(() =>
+  XP_START.flatMap(({ id, icon }): MenuLink[] => {
+    const tool = toolById(id)
+    if (!tool || !canUseTool(tool, app.access.value)) return []
+    const to = tool.special === 'tasks' ? app.tasksTo.value : tool.to
+    return to ? [{ label: tool.title, icon, to }] : []
+  }),
+)
 
 function go(to: string): void {
   void router.push(to)

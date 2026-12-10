@@ -6,12 +6,16 @@
  * horário escolhido não é algo que faça sentido compartilhar ou recarregar, e
  * um F5 no meio volta ao calendário com horários FRESCOS, que é o certo.
  *
+ * Query aceitas: `link` (link de uso único), `embed=1` e `theme` (incorporada
+ * num site, spec central/03, C10).
+ *
  * Erros do POST têm destinos diferentes porque pedem ações diferentes:
  * - 409 (horário tomado): volta ao calendário recarregado, com o aviso.
- * - 429 (limite por e-mail): fica no formulário; a saída é o link do convite.
- * - 503 (Google fora): fica no formulário para tentar de novo sem redigitar.
+ * - 410 (link de uso único gasto ou expirado): estado de link encerrado.
+ * - 429 (limite por e-mail) e 503 (Google fora): ficam no formulário para
+ *   tentar de novo sem redigitar.
  */
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
 import {
@@ -19,15 +23,17 @@ import {
   CalendarCheck2,
   CalendarOff,
   Check,
+  ExternalLink,
   Globe,
-  Loader2,
-  Lock,
+  Link2Off,
+  Ticket,
   TriangleAlert,
   Video,
 } from 'lucide-vue-next'
 import { bookingErrorMessage } from '../booking-errors'
 import {
   publicBookingService,
+  type CreateBookingInput,
   type PublicBooking,
   type PublicEventTypeView,
 } from '@/service/booking/booking-service'
@@ -35,15 +41,24 @@ import PublicBookingFrame from '../components/PublicBookingFrame.vue'
 import BookingSteps from '../components/BookingSteps.vue'
 import SlotPicker from '../components/SlotPicker.vue'
 import BookingSummary from '../components/BookingSummary.vue'
+import BookingForm from '../components/BookingForm.vue'
+import AddToCalendar from '../components/AddToCalendar.vue'
 import { useInviteeTimezone } from '../composables/useInviteeTimezone'
-import { formatDayOf, formatTimeRange, zoneLabel } from '../booking-time'
+import { formatDayOf, formatDuration, formatTimeRange, zoneLabel } from '../booking-time'
+import { cutoffLabel, durationsLabel, embedModeOf, embedQuery, postToHost, themeOf, typeColor } from '../booking-calendly'
 
 const route = useRoute()
 const slug = String(route.params.slug ?? '')
 const eventSlug = String(route.params.eventSlug ?? '')
+const linkToken = typeof route.query.link === 'string' ? route.query.link : undefined
+const embedMode = embedModeOf(route.query)
+/** Em qualquer iframe do script: link de gerenciar abre em aba nova etc. */
+const embed = embedMode !== null
+const forceTheme = themeOf(route.query)
 
 const info = ref<PublicEventTypeView | null>(null)
 const loadError = ref<string | null>(null)
+const linkGone = ref(false)
 const loading = ref(true)
 
 const timezone = useInviteeTimezone()
@@ -51,12 +66,20 @@ const step = ref<'pick' | 'form' | 'done'>('pick')
 const chosen = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const picker = ref<InstanceType<typeof SlotPicker> | null>(null)
+const formRef = ref<InstanceType<typeof BookingForm> | null>(null)
 
-const form = reactive({ name: '', email: '', notes: '' })
 const submitting = ref(false)
 const formError = ref<string | null>(null)
 const booking = ref<PublicBooking | null>(null)
-const nameInput = ref<HTMLInputElement | null>(null)
+const redirecting = ref<string | null>(null)
+let redirectTimer: ReturnType<typeof setTimeout> | null = null
+
+const type = computed(() => info.value?.eventType ?? null)
+const durations = computed(() => type.value?.durations?.length ? type.value.durations : [type.value?.durationMin ?? 30])
+const duration = ref<number | null>(null)
+const chosenDuration = computed(() => duration.value ?? type.value?.durationMin ?? 30)
+const color = computed(() => (type.value ? typeColor(type.value) : null))
+const locationKind = computed(() => type.value?.location?.kind ?? 'google_meet')
 
 /**
  * "Outros tipos de reunião" só aparece para quem veio da lista. Quem chegou
@@ -65,33 +88,87 @@ const nameInput = ref<HTMLInputElement | null>(null)
  */
 const backState = window.history.state as { back?: unknown } | null
 const cameFromList =
-  typeof backState?.back === 'string' && /^\/agendar\/[^/]+\/?$/.test(backState.back.split('?')[0]!)
+  !linkToken &&
+  typeof backState?.back === 'string' &&
+  /^\/agendar\/[^/]+\/?$/.test(backState.back.split('?')[0]!)
 
 const endOfChosen = computed(() =>
-  chosen.value && info.value
-    ? new Date(Date.parse(chosen.value) + info.value.eventType.durationMin * 60_000).toISOString()
-    : '',
+  chosen.value ? new Date(Date.parse(chosen.value) + chosenDuration.value * 60_000).toISOString() : '',
 )
 
-const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()))
-const showEmailError = ref(false)
-const canSubmit = computed(
-  () => form.name.trim().length >= 2 && emailValid.value && !submitting.value,
-)
+const inviteHint = computed(() => {
+  const host = info.value?.host.name ?? ''
+  if (locationKind.value === 'google_meet') return `Seus dados vão só para ${host} e para o convite do Google Calendar, com o link do Meet.`
+  return `Seus dados vão só para ${host} e para o convite do Google Calendar.`
+})
+
+const doneLead = computed(() => {
+  if (!booking.value) return ''
+  const host = booking.value.host.name
+  switch (booking.value.location?.kind) {
+    case 'phone_invitee':
+      return `${host} vai ligar para ${booking.value.location.phone ?? 'o seu número'} no horário.`
+    case 'phone_host':
+      return `Ligue para ${host} no horário: o número está abaixo e no convite.`
+    case 'in_person':
+      return `O endereço está abaixo e no convite.`
+    case 'custom_link':
+      return `O link da sala está abaixo e no convite.`
+    default:
+      return `A reunião já está na agenda de ${host}, com o link do Google Meet.`
+  }
+})
+
+const calendarEvent = computed(() => {
+  const b = booking.value
+  if (!b) return null
+  const where = b.location && b.location.kind !== 'google_meet' ? b.location.detail : b.meetLink
+  return {
+    title: `${b.eventType.title} com ${b.host.name}`,
+    start: b.startAt,
+    end: b.endAt,
+    details: [
+      b.meetLink ? `Google Meet: ${b.meetLink}` : null,
+      `Remarcar ou cancelar: ${window.location.origin}/reuniao/${b.manageToken}`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    location: where ?? null,
+  }
+})
+
+const manageHref = computed(() => (booking.value ? `/reuniao/${booking.value.manageToken}` : ''))
 
 onMounted(async () => {
   try {
-    info.value = await publicBookingService.eventType(slug, eventSlug)
+    info.value = await publicBookingService.eventType(slug, eventSlug, linkToken)
+    duration.value = info.value.eventType.durationMin
     document.title = `${info.value.eventType.title} · ${info.value.host.name}`
   } catch (e) {
+    if (axios.isAxiosError(e) && e.response?.status === 410) linkGone.value = true
     loadError.value = bookingErrorMessage(e, 'Não foi possível abrir esta agenda agora.')
   } finally {
     loading.value = false
   }
 })
 
+onBeforeUnmount(() => {
+  if (redirectTimer) clearTimeout(redirectTimer)
+})
+
 function loadSlots(range: { start: string; end: string }) {
-  return publicBookingService.slots(slug, eventSlug, range)
+  return publicBookingService.slots(slug, eventSlug, range, {
+    duration: chosenDuration.value,
+    link: linkToken,
+  })
+}
+
+async function pickDuration(value: number) {
+  if (value === chosenDuration.value) return
+  duration.value = value
+  notice.value = null
+  await nextTick()
+  await picker.value?.refresh()
 }
 
 async function onPick(startAt: string) {
@@ -100,8 +177,8 @@ async function onPick(startAt: string) {
   formError.value = null
   step.value = 'form'
   await nextTick()
-  window.scrollTo({ top: 0 })
-  nameInput.value?.focus({ preventScroll: true })
+  if (!embed) window.scrollTo({ top: 0 })
+  formRef.value?.focus()
 }
 
 function backToPick() {
@@ -109,21 +186,27 @@ function backToPick() {
   formError.value = null
 }
 
-async function submit() {
-  showEmailError.value = form.email.length > 0 && !emailValid.value
-  if (!chosen.value || !canSubmit.value) return
+async function submit(input: Omit<CreateBookingInput, 'startAt' | 'timezone' | 'durationMin' | 'link'>) {
+  if (!chosen.value) return
   submitting.value = true
   formError.value = null
   try {
     booking.value = await publicBookingService.book(slug, eventSlug, {
+      ...input,
       startAt: chosen.value,
-      name: form.name.trim(),
-      email: form.email.trim(),
       timezone: timezone.value,
-      notes: form.notes.trim() || undefined,
+      durationMin: chosenDuration.value,
+      link: linkToken,
     })
     step.value = 'done'
-    window.scrollTo({ top: 0 })
+    if (!embed) window.scrollTo({ top: 0 })
+    postToHost({
+      type: 'nevo-agenda:booked',
+      start: booking.value.startAt,
+      end: booking.value.endAt,
+      eventType: booking.value.eventType.title,
+    })
+    if (booking.value.redirectTo) startRedirect(booking.value.redirectTo)
   } catch (e) {
     const status = axios.isAxiosError(e) ? e.response?.status : undefined
     const message = bookingErrorMessage(e, 'Não foi possível confirmar agora. Tente de novo.')
@@ -131,7 +214,11 @@ async function submit() {
       notice.value = message
       chosen.value = null
       step.value = 'pick'
+      await nextTick()
       await picker.value?.refresh()
+    } else if (status === 410) {
+      linkGone.value = true
+      loadError.value = message
     } else {
       formError.value = message
     }
@@ -139,15 +226,37 @@ async function submit() {
     submitting.value = false
   }
 }
+
+/**
+ * Destino do anfitrião depois de marcar. Incorporada, quem navega é a página
+ * de fora (o script do Nevo escuta `nevo-agenda:redirect`); sem o script, a
+ * própria página tenta levar a janela de cima e, se o navegador barrar, fica
+ * o botão "Continuar".
+ */
+function startRedirect(url: string) {
+  redirecting.value = url
+  redirectTimer = setTimeout(() => {
+    if (embed) {
+      postToHost({ type: 'nevo-agenda:redirect', url })
+      try {
+        if (window.top && window.top !== window) window.top.location.href = url
+      } catch {
+        /* o navegador barrou: o botão continua na tela */
+      }
+      return
+    }
+    window.location.assign(url)
+  }, 1600)
+}
 </script>
 
 <template>
-  <PublicBookingFrame v-if="loading" loading />
+  <PublicBookingFrame v-if="loading" loading :embed="embedMode === 'inline'" :popup="embedMode === 'popup'" :force-theme="forceTheme" />
 
-  <PublicBookingFrame v-else-if="loadError || !info" compact>
+  <PublicBookingFrame v-else-if="loadError || !info" compact :embed="embedMode === 'inline'" :popup="embedMode === 'popup'" :force-theme="forceTheme">
     <div class="ev-state">
-      <span class="ev-state__icon"><CalendarOff :size="22" /></span>
-      <h1>Agenda indisponível</h1>
+      <span class="ev-state__icon"><component :is="linkGone ? Link2Off : CalendarOff" :size="22" /></span>
+      <h1>{{ linkGone ? 'Link encerrado' : 'Agenda indisponível' }}</h1>
       <p>{{ loadError }}</p>
     </div>
   </PublicBookingFrame>
@@ -158,8 +267,14 @@ async function submit() {
     :headline="info.host.headline"
     :avatar-url="info.host.avatarUrl"
     :title="info.eventType.title"
-    :duration-min="info.eventType.durationMin"
+    :duration-min="chosenDuration"
+    :duration-text="step === 'pick' && durations.length > 1 ? durationsLabel(durations) : formatDuration(chosenDuration)"
     :description="step === 'pick' ? info.eventType.description : null"
+    :location="info.eventType.location ?? null"
+    :color="color"
+    :embed="embedMode === 'inline'"
+    :popup="embedMode === 'popup'"
+    :force-theme="forceTheme"
   >
     <template v-if="step !== 'pick' && chosen" #facts>
       <li class="bk-fact bk-fact--key">
@@ -175,8 +290,27 @@ async function submit() {
       </li>
     </template>
 
+    <template v-if="step === 'pick' && (info.singleUse || info.eventType.inviteeCutoffMin)" #aside>
+      <ul class="bk-facts ev-extra">
+        <li v-if="info.singleUse" class="bk-fact">
+          <Ticket :size="16" />
+          <span>
+            Link de uso único
+            <span class="bk-fact__sub">Vale para uma reunião até {{ new Date(info.singleUse.expiresAt).toLocaleDateString('pt-BR') }}</span>
+          </span>
+        </li>
+        <li v-if="info.eventType.inviteeCutoffMin" class="bk-fact">
+          <CalendarCheck2 :size="16" />
+          <span>
+            Remarque ou cancele {{ cutoffLabel(info.eventType.inviteeCutoffMin) }}
+            <span class="bk-fact__sub">pelo link do convite</span>
+          </span>
+        </li>
+      </ul>
+    </template>
+
     <template v-if="step === 'pick' && cameFromList" #aside-foot>
-      <RouterLink class="bk-back" :to="{ name: 'public-booking', params: { slug: info.slug } }">
+      <RouterLink class="bk-back" :to="{ name: 'public-booking', params: { slug: info.slug }, query: embedQuery(route.query) }">
         <ArrowLeft :size="14" />
         Outros tipos de reunião
       </RouterLink>
@@ -195,6 +329,23 @@ async function submit() {
         <BookingSteps :current="1" />
         <h2>Escolha dia e horário</h2>
       </header>
+      <div v-if="durations.length > 1" class="ev-durations">
+        <span id="ev-duration" class="bk-label">Duração</span>
+        <div class="bk-choices" role="radiogroup" aria-labelledby="ev-duration">
+          <button
+            v-for="d in durations"
+            :key="d"
+            type="button"
+            role="radio"
+            class="bk-choice bk-choice--soft"
+            :class="{ 'is-active': chosenDuration === d }"
+            :aria-checked="chosenDuration === d"
+            @click="pickDuration(d)"
+          >
+            {{ formatDuration(d) }}
+          </button>
+        </div>
+      </div>
       <p v-if="notice" class="bk-alert bk-alert--warn ev-notice" role="alert">
         <TriangleAlert :size="15" />
         <span>{{ notice }}</span>
@@ -209,7 +360,7 @@ async function submit() {
     </template>
 
     <!-- 2. Identificar -->
-    <form v-else-if="step === 'form'" class="ev-form" novalidate @submit.prevent="submit">
+    <div v-else-if="step === 'form'" class="ev-form">
       <header class="ev-head">
         <BookingSteps :current="2" />
         <button type="button" class="bk-back ev-back" :disabled="submitting" @click="backToPick">
@@ -217,74 +368,32 @@ async function submit() {
           Trocar horário
         </button>
         <h2>Seus dados</h2>
-        <p class="ev-sub">O convite com o link do Google Meet vai para o e-mail que você informar.</p>
+        <p class="ev-sub">O convite vai para o e-mail que você informar.</p>
       </header>
-
-      <label class="bk-field">
-        <span class="bk-label">Nome</span>
-        <input
-          ref="nameInput"
-          v-model="form.name"
-          class="bk-input bk-input--lg"
-          type="text"
-          autocomplete="name"
-          maxlength="120"
-          required
-          :disabled="submitting"
-        />
-      </label>
-      <label class="bk-field">
-        <span class="bk-label">E-mail</span>
-        <input
-          v-model="form.email"
-          class="bk-input bk-input--lg"
-          type="email"
-          autocomplete="email"
-          inputmode="email"
-          maxlength="254"
-          required
-          :aria-invalid="showEmailError && !emailValid"
-          :disabled="submitting"
-          @blur="showEmailError = form.email.length > 0 && !emailValid"
-        />
-        <small v-if="showEmailError && !emailValid" class="bk-hint bk-hint--err">
-          Confira o e-mail: é para ele que o convite vai.
-        </small>
-      </label>
-      <label class="bk-field">
-        <span class="bk-label">O que você quer tratar? <span class="bk-label__opt">(opcional)</span></span>
-        <textarea
-          v-model="form.notes"
-          class="bk-input bk-input--lg"
-          rows="4"
-          maxlength="2000"
-          placeholder="Contexto que ajude a preparar a reunião"
-          :disabled="submitting"
-        />
-      </label>
-
-      <p v-if="formError" class="bk-alert bk-alert--err" role="alert">
-        <TriangleAlert :size="15" />
-        <span>{{ formError }}</span>
-      </p>
-
-      <button type="submit" class="bk-btn bk-btn--primary bk-btn--lg bk-btn--block press" :disabled="!canSubmit">
-        <Loader2 v-if="submitting" :size="16" class="bk-spin" />
-        {{ submitting ? 'Confirmando...' : 'Confirmar reunião' }}
-      </button>
-      <p class="ev-privacy">
-        <Lock :size="12" />
-        Seus dados vão só para {{ info.host.name }} e para o convite do Google Calendar.
-      </p>
-    </form>
+      <BookingForm
+        ref="formRef"
+        :host-name="info.host.name"
+        :questions="info.eventType.questions ?? []"
+        :max-guests="info.eventType.maxGuests ?? 0"
+        :needs-phone="locationKind === 'phone_invitee'"
+        :invite-hint="inviteHint"
+        :submitting="submitting"
+        :error="formError"
+        @submit="submit"
+      />
+    </div>
 
     <!-- 3. Confirmado -->
     <div v-else-if="booking" class="ev-done">
       <span class="ev-done__icon"><Check :size="26" :stroke-width="2.6" /></span>
       <h2>Reunião confirmada</h2>
       <p class="ev-done__lead">
-        Enviamos o convite para <strong>{{ booking.inviteeEmail }}</strong>. A reunião já está na
-        agenda de {{ booking.host.name }}, com o link do Google Meet.
+        Enviamos o convite para <strong>{{ booking.inviteeEmail }}</strong>. {{ doneLead }}
+      </p>
+      <p v-if="redirecting" class="bk-alert bk-alert--info ev-redirect" role="status">
+        <ExternalLink :size="15" />
+        <span>Levando você para a próxima página...</span>
+        <a class="bk-link" :href="redirecting" target="_top" rel="noopener">Continuar</a>
       </p>
       <BookingSummary
         class="ev-done__summary"
@@ -294,10 +403,18 @@ async function submit() {
         :host-name="booking.host.name"
         :host-timezone="booking.host.timezone"
         :meet-link="booking.meetLink"
+        :location="booking.location ?? null"
+        :guests="booking.guests"
+      />
+      <AddToCalendar
+        v-if="calendarEvent"
+        class="ev-done__calendar"
+        :event="calendarEvent"
+        :ics-url="publicBookingService.icsUrl(booking.manageToken)"
       />
       <div class="ev-done__actions">
         <a
-          v-if="booking.meetLink"
+          v-if="booking.meetLink && (booking.location?.kind ?? 'google_meet') === 'google_meet'"
           :href="booking.meetLink"
           target="_blank"
           rel="noopener noreferrer"
@@ -306,10 +423,10 @@ async function submit() {
           <Video :size="16" />
           Abrir o Google Meet
         </a>
-        <RouterLink
-          class="bk-btn bk-btn--lg"
-          :to="{ name: 'public-booking-manage', params: { token: booking.manageToken } }"
-        >
+        <a v-if="embed" class="bk-btn bk-btn--lg" :href="manageHref" target="_blank" rel="noopener">
+          Remarcar ou cancelar
+        </a>
+        <RouterLink v-else class="bk-btn bk-btn--lg" :to="{ name: 'public-booking-manage', params: { token: booking.manageToken } }">
           Remarcar ou cancelar
         </RouterLink>
       </div>
@@ -345,35 +462,30 @@ async function submit() {
   line-height: 1.55;
 }
 
+.ev-durations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: -6px 0 18px;
+}
+
 .ev-notice {
   margin-bottom: 16px;
+}
+
+.ev-extra {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 .ev-form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 460px;
 }
 
 .ev-form .ev-head {
-  margin-bottom: 4px;
-}
-
-.ev-privacy {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: -4px 0 0;
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: center;
-}
-
-.ev-privacy :deep(svg) {
-  flex-shrink: 0;
+  margin-bottom: 16px;
 }
 
 /* ─── Confirmado ──────────────────────────────────────────────────────────── */
@@ -400,7 +512,6 @@ async function submit() {
   margin-bottom: 16px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--success) 15%, transparent);
-  box-shadow: 0 0 0 8px color-mix(in srgb, var(--success) 6%, transparent);
   color: var(--success);
   animation: ev-pop var(--motion-slow) var(--motion-ease);
 }
@@ -427,9 +538,26 @@ async function submit() {
   overflow-wrap: anywhere;
 }
 
+.ev-redirect {
+  align-self: stretch;
+  align-items: center;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.ev-redirect span {
+  flex: 1;
+}
+
 .ev-done__summary {
   align-self: stretch;
   margin-top: 22px;
+}
+
+.ev-done__calendar {
+  align-self: stretch;
+  margin-top: 16px;
+  text-align: left;
 }
 
 .ev-done__actions {
@@ -492,6 +620,12 @@ async function submit() {
   from {
     opacity: 0;
     transform: scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ev-done__icon {
+    animation: none;
   }
 }
 

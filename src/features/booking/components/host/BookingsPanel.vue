@@ -1,68 +1,115 @@
 <script setup lang="ts">
 /**
- * Reuniões marcadas pela página, agrupadas por dia. A hora aparece no fuso do
- * NAVEGADOR do anfitrião (onde ele está agora, igual ao /calendar), e o fuso
- * do convidado aparece ao lado quando é outro: "10:00 · 14:00 em Lisboa" é o
- * lembrete que evita cumprimentar com "bom dia" às 18h dela.
+ * Reuniões marcadas pela página (spec central/03, C14): escopo com contador
+ * (próximas, passadas, canceladas), busca por nome ou e-mail, filtro por tipo
+ * e páginas de 50. Agrupadas por dia, uma linha por reunião, e a linha abre o
+ * detalhe (respostas, convidados, local, "não compareceu", cancelar, link de
+ * remarcar).
  *
- * Cada dia é UM cartão com as reuniões em linhas (hora, quem, o quê, ações),
- * e não um cartão por reunião: a lista lê como agenda, e a hora fica sempre
- * na mesma coluna para o olho descer por ela.
+ * A hora aparece no fuso do NAVEGADOR do anfitrião (onde ele está agora,
+ * igual ao /calendar), e o fuso do convidado aparece ao lado quando é outro:
+ * "10:00 · 14:00 em Lisboa" é o lembrete que evita cumprimentar com "bom dia"
+ * às 18h dela.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   CalendarCheck2,
   CalendarX2,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Globe,
   History,
-  Loader2,
   MessageSquareText,
+  Search,
+  SearchX,
+  UserX,
+  Users,
   Video,
   X,
 } from 'lucide-vue-next'
-import AppDialog from '@/components/ui/AppDialog.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { useQueryClient } from '@tanstack/vue-query'
 import { useToast } from '@/composables/useToast'
-import { getApiErrorMessage } from '@/service/api'
-import { bookingService, type BookingScope, type HostBooking } from '@/service/booking/booking-service'
+import type {
+  BookingEventType,
+  BookingSearchParams,
+  HostBooking,
+  SearchScope,
+} from '@/service/booking/booking-service'
 import BookingAvatar from '../BookingAvatar.vue'
-import { bookingKeys, useHostBookings } from '../../composables/useBookingSettings'
+import BookingDetailDialog from './BookingDetailDialog.vue'
+import { useBookingSearch } from '../../composables/useBookingSettings'
 import {
   addDays,
   browserTimeZone,
   dateKeyInZone,
   formatDateKey,
-  formatDuration,
   formatTime,
   gmtOffset,
   todayKey,
   zoneCity,
   zoneLabel,
 } from '../../booking-time'
+import { locationIcon, typeColor } from '../../booking-calendly'
 
-const props = defineProps<{ publicUrl: string }>()
+const props = defineProps<{ publicUrl: string; eventTypes: BookingEventType[] }>()
 
-const scope = ref<BookingScope>('upcoming')
-const { data, isLoading, isError, refetch } = useHostBookings(scope)
-const queryClient = useQueryClient()
-const { success: showSuccess, error: showError } = useToast()
+const PAGE_SIZE = 50
+const scope = ref<Exclude<SearchScope, 'all'>>('upcoming')
+const typeFilter = ref<string>('')
+const query = ref('')
+const debounced = ref('')
+const page = ref(1)
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(query, (value) => {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => {
+    debounced.value = value.trim()
+    page.value = 1
+  }, 250)
+})
+watch([scope, typeFilter], () => (page.value = 1))
+
+const params = computed<BookingSearchParams>(() => ({
+  scope: scope.value,
+  eventTypeId: typeFilter.value || undefined,
+  q: debounced.value || undefined,
+  page: page.value,
+  pageSize: PAGE_SIZE,
+}))
+const { data, isLoading, isError, isFetching, refetch } = useBookingSearch(params)
+const { error: showError } = useToast()
 
 const tz = browserTimeZone()
 const today = todayKey(tz)
 const tzName = zoneLabel(tz)
 
-const SCOPES: Array<{ key: BookingScope; label: string }> = [
+const SCOPES: Array<{ key: Exclude<SearchScope, 'all'>; label: string }> = [
   { key: 'upcoming', label: 'Próximas' },
   { key: 'past', label: 'Passadas' },
   { key: 'canceled', label: 'Canceladas' },
 ]
 
+const typeItems = computed(() => [
+  { label: 'Todos os tipos', value: '' },
+  ...props.eventTypes.map((t) => ({ label: t.title, value: t.id })),
+])
+
+const filtered = computed(() => !!debounced.value || !!typeFilter.value)
+const items = computed(() => data.value?.items ?? [])
+const total = computed(() => data.value?.total ?? 0)
+const pages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
+const range = computed(() => {
+  const start = (page.value - 1) * PAGE_SIZE + 1
+  return `${Math.min(start, total.value)}–${Math.min(page.value * PAGE_SIZE, total.value)} de ${total.value}`
+})
+
 const groups = computed(() => {
   const map = new Map<string, HostBooking[]>()
-  for (const booking of data.value ?? []) {
+  for (const booking of items.value) {
     const key = dateKeyInZone(booking.startAt, tz)
     const list = map.get(key)
     if (list) list.push(booking)
@@ -82,7 +129,6 @@ function dayTitle(key: string) {
 function dayDate(key: string) {
   const sameYear = key.slice(0, 4) === today.slice(0, 4)
   const date = formatDateKey(key, { day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) })
-  // "Hoje" e "Amanhã" pedem o dia da semana junto; os outros já são o dia da semana.
   const near = key === today || key === addDays(today, 1) || key === addDays(today, -1)
   return near ? `${formatDateKey(key, { weekday: 'long' })}, ${date}` : date
 }
@@ -94,15 +140,30 @@ function otherZone(booking: HostBooking) {
 const isLive = (b: HostBooking) =>
   b.status === 'CONFIRMED' && Date.parse(b.startAt) <= Date.now() && Date.parse(b.endAt) > Date.now()
 
-const expanded = ref<string | null>(null)
+const answersCount = (b: HostBooking) => (b.answers?.length ?? 0) + (b.notes ? 1 : 0)
 
-const emptyTitle = computed(() =>
-  scope.value === 'upcoming'
+const emptyTitle = computed(() => {
+  if (filtered.value) return 'Nada encontrado'
+  return scope.value === 'upcoming'
     ? 'Nenhuma reunião marcada'
     : scope.value === 'past'
       ? 'Nenhuma reunião passada'
-      : 'Nenhuma reunião cancelada',
-)
+      : 'Nenhuma reunião cancelada'
+})
+
+function clearFilters() {
+  query.value = ''
+  debounced.value = ''
+  typeFilter.value = ''
+}
+
+// ─── Detalhe ────────────────────────────────────────────────────────────────
+const detailOpen = ref(false)
+const selected = ref<HostBooking | null>(null)
+function openDetail(booking: HostBooking) {
+  selected.value = booking
+  detailOpen.value = true
+}
 
 // ─── Link (estado vazio) ────────────────────────────────────────────────────
 const copied = ref(false)
@@ -113,32 +174,6 @@ async function copyLink() {
     setTimeout(() => (copied.value = false), 1600)
   } catch {
     showError('Não foi possível copiar. Selecione o link e copie manualmente.')
-  }
-}
-
-// ─── Cancelar ───────────────────────────────────────────────────────────────
-
-const canceling = ref<HostBooking | null>(null)
-const reason = ref('')
-const cancelBusy = ref(false)
-
-function askCancel(booking: HostBooking) {
-  canceling.value = booking
-  reason.value = ''
-}
-
-async function confirmCancel() {
-  if (!canceling.value) return
-  cancelBusy.value = true
-  try {
-    await bookingService.cancelBooking(canceling.value.id, reason.value.trim())
-    showSuccess('Reunião cancelada. O Google avisou o convidado.')
-    canceling.value = null
-    await queryClient.invalidateQueries({ queryKey: bookingKeys.all })
-  } catch (e) {
-    showError(getApiErrorMessage(e, 'Não foi possível cancelar agora.'))
-  } finally {
-    cancelBusy.value = false
   }
 }
 </script>
@@ -158,13 +193,29 @@ async function confirmCancel() {
           @click="scope = s.key"
         >
           {{ s.label }}
+          <span v-if="data" class="bk-seg__count">{{ data.counts[s.key] }}</span>
         </button>
       </div>
-      <p class="bp__tz" :title="`Horários mostrados no fuso do seu navegador: ${tzName}`">
-        <Globe :size="13" />
-        {{ tzName }}
-      </p>
+
+      <div class="bp__filters">
+        <label class="bp__search">
+          <Search :size="14" aria-hidden="true" />
+          <input v-model="query" type="search" placeholder="Buscar nome ou e-mail" aria-label="Buscar reuniões por nome ou e-mail" />
+          <button v-if="query" type="button" class="bp__clear" aria-label="Limpar busca" @click="query = ''">
+            <X :size="13" />
+          </button>
+        </label>
+        <div v-if="eventTypes.length > 1" class="bp__type">
+          <AppSelect v-model="typeFilter" :items="typeItems" density="compact" label="Filtrar por tipo" />
+        </div>
+      </div>
     </div>
+
+    <p class="bp__tz" :title="`Horários mostrados no fuso do seu navegador: ${tzName}`">
+      <Globe :size="13" />
+      {{ tzName }}
+      <span v-if="isFetching && !isLoading" class="bp__refreshing">atualizando...</span>
+    </p>
 
     <div v-if="isLoading" class="bp__loading" aria-busy="true">
       <div v-for="n in 2" :key="n" class="bp__group">
@@ -188,15 +239,20 @@ async function confirmCancel() {
 
     <div v-else-if="!groups.length" class="bp__empty bk-card">
       <EmptyState
-        :icon="scope === 'upcoming' ? CalendarCheck2 : scope === 'past' ? History : CalendarX2"
+        :icon="filtered ? SearchX : scope === 'upcoming' ? CalendarCheck2 : scope === 'past' ? History : CalendarX2"
         :title="emptyTitle"
         :description="
-          scope === 'upcoming'
-            ? 'Divulgue o link da sua página: as reuniões marcadas aparecem aqui na hora, sem recarregar.'
-            : undefined
+          filtered
+            ? 'Nenhuma reunião com esse filtro. Tente outro nome ou limpe os filtros.'
+            : scope === 'upcoming'
+              ? 'Divulgue o link da sua página: as reuniões marcadas aparecem aqui na hora, sem recarregar.'
+              : undefined
         "
       >
-        <template v-if="scope === 'upcoming'" #action>
+        <template v-if="filtered" #action>
+          <button type="button" class="bk-btn" @click="clearFilters">Limpar filtros</button>
+        </template>
+        <template v-else-if="scope === 'upcoming'" #action>
           <button type="button" class="bk-btn bk-btn--primary" @click="copyLink">
             <component :is="copied ? Check : Copy" :size="14" />
             {{ copied ? 'Copiado' : 'Copiar link da página' }}
@@ -206,41 +262,57 @@ async function confirmCancel() {
     </div>
 
     <div v-else class="bp__groups">
-      <section v-for="[key, items] in groups" :key="key" class="bp__group" :aria-label="`${dayTitle(key)}, ${dayDate(key)}`">
+      <section v-for="[key, rows] in groups" :key="key" class="bp__group" :aria-label="`${dayTitle(key)}, ${dayDate(key)}`">
         <header class="bp__day">
           <h3>{{ dayTitle(key) }}</h3>
           <span class="bp__day-date">{{ dayDate(key) }}</span>
-          <span class="bp__day-count">{{ items.length }} {{ items.length === 1 ? 'reunião' : 'reuniões' }}</span>
+          <span class="bp__day-count">{{ rows.length }} {{ rows.length === 1 ? 'reunião' : 'reuniões' }}</span>
         </header>
 
         <ul class="bp__list bk-card">
           <li
-            v-for="b in items"
+            v-for="b in rows"
             :key="b.id"
             class="bp__row"
             :class="{ 'is-canceled': b.status === 'CANCELED', 'is-live': isLive(b), 'is-past': scope === 'past' }"
           >
+            <button type="button" class="bp__open" :aria-label="`Abrir a reunião com ${b.inviteeName}`" @click="openDetail(b)" />
             <div class="bp__time">
               <span class="bp__start">{{ formatTime(b.startAt, tz) }}</span>
               <span class="bp__end">{{ formatTime(b.endAt, tz) }}</span>
             </div>
 
             <div class="bp__who">
-              <BookingAvatar :name="b.inviteeName" :size="34" />
+              <BookingAvatar :name="b.inviteeName" :size="32" />
               <div class="bp__who-text">
                 <p class="bp__name">
                   <span class="bp__name-text">{{ b.inviteeName }}</span>
                   <span v-if="isLive(b)" class="bk-chip bk-chip--accent bp__live"><span class="bk-dot" /> Agora</span>
+                  <span v-else-if="b.noShowAt" class="bk-chip bk-chip--warn"><UserX :size="11" /> Não veio</span>
                   <span v-else-if="b.rescheduleCount && b.status === 'CONFIRMED'" class="bk-chip">Remarcada</span>
                 </p>
-                <a class="bp__email" :href="`mailto:${b.inviteeEmail}`">{{ b.inviteeEmail }}</a>
+                <span class="bp__email">{{ b.inviteeEmail }}</span>
               </div>
             </div>
 
             <div class="bp__what">
-              <p class="bp__type">{{ b.eventType.title }}</p>
+              <p class="bp__type">
+                <span class="bk-swatch" :style="{ background: typeColor(b.eventType) }" aria-hidden="true" />
+                {{ b.eventType.title }}
+              </p>
               <p class="bp__meta">
-                {{ formatDuration(b.eventType.durationMin) }}
+                <span class="bp__loc">
+                  <component :is="locationIcon(b.location?.kind)" :size="12" />
+                  {{ b.location?.title ?? 'Google Meet' }}
+                </span>
+                <span v-if="b.guests?.length" class="bp__loc" :title="b.guests.join(', ')">
+                  <Users :size="12" />
+                  +{{ b.guests.length }}
+                </span>
+                <span v-if="answersCount(b)" class="bp__loc" title="Respostas do formulário">
+                  <MessageSquareText :size="12" />
+                  {{ answersCount(b) }}
+                </span>
                 <span v-if="otherZone(b)" class="bp__zone" :title="`Fuso do convidado: ${zoneLabel(b.inviteeTimezone, Date.parse(b.startAt))}`">
                   <Globe :size="12" />
                   {{ formatTime(b.startAt, b.inviteeTimezone) }} em {{ zoneCity(b.inviteeTimezone) }}
@@ -250,7 +322,7 @@ async function confirmCancel() {
 
             <div class="bp__actions">
               <a
-                v-if="b.meetLink && b.status === 'CONFIRMED' && scope === 'upcoming'"
+                v-if="b.meetLink && b.status === 'CONFIRMED' && scope === 'upcoming' && (b.location?.kind ?? 'google_meet') === 'google_meet'"
                 class="bk-btn bk-btn--sm"
                 :class="{ 'bk-btn--primary': isLive(b) }"
                 :href="b.meetLink"
@@ -260,32 +332,8 @@ async function confirmCancel() {
                 <Video :size="14" />
                 {{ isLive(b) ? 'Entrar' : 'Meet' }}
               </a>
-              <button
-                v-if="scope === 'upcoming' && !isLive(b)"
-                type="button"
-                class="bk-icon-btn bk-icon-btn--danger bp__cancel"
-                data-cancel
-                :aria-label="`Cancelar reunião com ${b.inviteeName}`"
-                title="Cancelar reunião"
-                @click="askCancel(b)"
-              >
-                <X :size="16" />
-                <span class="bp__cancel-text">Cancelar</span>
-              </button>
+              <ChevronRight :size="16" class="bp__chev" aria-hidden="true" />
             </div>
-
-            <button
-              v-if="b.notes"
-              type="button"
-              class="bp__notes"
-              :class="{ 'is-open': expanded === b.id }"
-              :aria-expanded="expanded === b.id"
-              :title="expanded === b.id ? 'Recolher assunto' : 'Ver o assunto inteiro'"
-              @click="expanded = expanded === b.id ? null : b.id"
-            >
-              <MessageSquareText :size="13" />
-              <span>{{ b.notes }}</span>
-            </button>
 
             <p v-if="b.status === 'CANCELED'" class="bp__canceled">
               Cancelada {{ b.canceledBy === 'INVITEE' ? 'pelo convidado' : 'por você' }}{{ b.cancelReason ? `: “${b.cancelReason}”` : '' }}
@@ -293,50 +341,20 @@ async function confirmCancel() {
           </li>
         </ul>
       </section>
+
+      <nav v-if="pages > 1" class="bp__pager" aria-label="Páginas">
+        <span class="bp__range">{{ range }}</span>
+        <button type="button" class="bk-icon-btn" :disabled="page <= 1" aria-label="Página anterior" @click="page -= 1">
+          <ChevronLeft :size="16" />
+        </button>
+        <span class="bp__page">{{ page }} / {{ pages }}</span>
+        <button type="button" class="bk-icon-btn" :disabled="page >= pages" aria-label="Próxima página" @click="page += 1">
+          <ChevronRight :size="16" />
+        </button>
+      </nav>
     </div>
 
-    <AppDialog
-      :model-value="!!canceling"
-      label="Cancelar reunião"
-      size="sm"
-      :loading="cancelBusy"
-      @update:model-value="!$event && (canceling = null)"
-    >
-      <div v-if="canceling" class="bk-dialog">
-        <header class="bk-dialog__head">
-          <div>
-            <h2>Cancelar a reunião?</h2>
-            <p>O Google manda o cancelamento para {{ canceling.inviteeEmail }} e o evento sai das duas agendas.</p>
-          </div>
-          <button type="button" class="bk-icon-btn" aria-label="Fechar" :disabled="cancelBusy" @click="canceling = null">
-            <X :size="16" />
-          </button>
-        </header>
-        <div class="bk-dialog__body">
-          <div class="bp__dialog-who">
-            <BookingAvatar :name="canceling.inviteeName" :size="36" />
-            <div>
-              <p class="bp__dialog-name">{{ canceling.inviteeName }}</p>
-              <p class="bp__dialog-when">
-                {{ dayTitle(dateKeyInZone(canceling.startAt, tz)) }}, {{ dayDate(dateKeyInZone(canceling.startAt, tz)) }} ·
-                {{ formatTime(canceling.startAt, tz) }} – {{ formatTime(canceling.endAt, tz) }}
-              </p>
-            </div>
-          </div>
-          <label class="bk-field">
-            <span class="bk-label">Motivo <span class="bk-label__opt">(opcional, vai junto no aviso)</span></span>
-            <textarea v-model="reason" class="bk-input" rows="3" maxlength="500" :disabled="cancelBusy" />
-          </label>
-        </div>
-        <footer class="bk-dialog__foot">
-          <button type="button" class="bk-btn" :disabled="cancelBusy" @click="canceling = null">Manter</button>
-          <button type="button" class="bk-btn bk-btn--danger" :disabled="cancelBusy" @click="confirmCancel">
-            <Loader2 v-if="cancelBusy" :size="14" class="bk-spin" />
-            Cancelar reunião
-          </button>
-        </footer>
-      </div>
-    </AppDialog>
+    <BookingDetailDialog v-model="detailOpen" :booking="selected" />
   </div>
 </template>
 
@@ -344,7 +362,7 @@ async function confirmCancel() {
 .bp {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
   padding-top: 4px;
 }
 
@@ -356,6 +374,65 @@ async function confirmCancel() {
   gap: 10px 16px;
 }
 
+.bp__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bp__search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 240px;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-3);
+}
+
+.bp__search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.bp__search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.bp__search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.bp__clear {
+  display: inline-flex;
+  padding: 2px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.bp__clear:hover {
+  color: var(--text);
+}
+
+.bp__type {
+  width: 200px;
+}
+
 .bp__tz {
   display: inline-flex;
   align-items: center;
@@ -365,11 +442,15 @@ async function confirmCancel() {
   font-size: 12px;
 }
 
+.bp__refreshing {
+  color: var(--text-4);
+}
+
 .bp__loading,
 .bp__groups {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
 }
 
 .bp__skel-card {
@@ -380,7 +461,7 @@ async function confirmCancel() {
 }
 
 .bp__skel-row {
-  height: 56px;
+  height: 52px;
   margin: 4px;
 }
 
@@ -394,7 +475,7 @@ async function confirmCancel() {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   padding: 0 2px;
 }
 
@@ -428,16 +509,13 @@ async function confirmCancel() {
 .bp__row {
   position: relative;
   display: grid;
-  /* Ações com largura fixa: com "Entrar" numa linha e "Meet + X" na outra, a
-     coluna do meio andaria e a lista perderia o alinhamento. */
-  grid-template-columns: 58px minmax(0, 1.35fr) minmax(0, 1fr) 112px;
+  grid-template-columns: 54px minmax(0, 1.3fr) minmax(0, 1fr) 96px;
   grid-template-areas:
     'time who what actions'
-    '.    notes notes notes'
     '.    canceled canceled canceled';
   align-items: center;
-  gap: 4px 16px;
-  padding: 14px 16px;
+  gap: 2px 14px;
+  padding: 11px 14px;
   transition: background var(--motion-fast) var(--motion-ease);
 }
 
@@ -449,7 +527,33 @@ async function confirmCancel() {
   background: color-mix(in srgb, var(--surface-2) 55%, transparent);
 }
 
-/* Acontecendo agora: faixa do acento na borda e fundo levemente tingido. */
+/* A linha inteira abre o detalhe; o botão invisível cobre a linha e os links
+   (Meet, e-mail) ficam por cima dele. */
+.bp__open {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bp__open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.bp__row > :not(.bp__open) {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.bp__row a,
+.bp__row button:not(.bp__open) {
+  pointer-events: auto;
+}
+
 .bp__row.is-live {
   background: var(--accent-wash);
 }
@@ -475,7 +579,7 @@ async function confirmCancel() {
 
 .bp__start {
   color: var(--text);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -489,7 +593,7 @@ async function confirmCancel() {
   grid-area: who;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -525,14 +629,8 @@ async function confirmCancel() {
   overflow: hidden;
   color: var(--text-3);
   font-size: 12.5px;
-  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.bp__email:hover {
-  color: var(--text-2);
-  text-decoration: underline;
 }
 
 .bp__what {
@@ -545,6 +643,9 @@ async function confirmCancel() {
 }
 
 .bp__type {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   overflow: hidden;
   color: var(--text-2);
   font-size: 13px;
@@ -557,16 +658,20 @@ async function confirmCancel() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 2px 10px;
   margin-top: 2px !important;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
+.bp__loc,
 .bp__zone {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.bp__zone {
   color: var(--text-2);
 }
 
@@ -575,59 +680,15 @@ async function confirmCancel() {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
-  min-width: 32px;
+  gap: 6px;
 }
 
-.bp__cancel-text {
-  display: none;
+.bp__chev {
+  color: var(--text-4);
 }
 
-.bp__notes {
-  grid-area: notes;
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  max-width: 100%;
-  margin: 6px 0 0;
-  padding: 7px 10px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+.bp__row:hover .bp__chev {
   color: var(--text-2);
-  font-family: inherit;
-  font-size: 12.5px;
-  line-height: 1.5;
-  text-align: left;
-  cursor: pointer;
-}
-
-.bp__notes > svg {
-  flex-shrink: 0;
-  margin-top: 3px;
-  color: var(--text-3);
-}
-
-.bp__notes span {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow-wrap: anywhere;
-}
-
-.bp__notes.is-open span {
-  display: block;
-  white-space: pre-wrap;
-}
-
-.bp__notes:hover {
-  color: var(--text);
-}
-
-.bp__notes:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .bp__canceled {
@@ -650,32 +711,23 @@ async function confirmCancel() {
   opacity: 0.8;
 }
 
-/* ─── Diálogo ─────────────────────────────────────────────────────────────── */
-
-.bp__dialog-who {
+.bp__pager {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-}
-
-.bp__dialog-who p {
-  margin: 0;
-}
-
-.bp__dialog-name {
-  color: var(--text);
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
-.bp__dialog-when {
-  margin-top: 2px !important;
+  justify-content: flex-end;
+  gap: 6px;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 12px;
+}
+
+.bp__range {
+  margin-right: auto;
+}
+
+.bp__page {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 @keyframes bp-blink {
@@ -684,63 +736,42 @@ async function confirmCancel() {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .bp__live .bk-dot {
+    animation: none;
+  }
+}
+
 /* ─── Telas menores ───────────────────────────────────────────────────────── */
 
 @media (max-width: 720px) {
-  .bp__row {
-    grid-template-columns: 50px minmax(0, 1fr);
-    grid-template-areas:
-      'time who'
-      'time what'
-      '.    notes'
-      '.    canceled'
-      '.    actions';
-    align-items: start;
-    gap: 8px 12px;
-    padding: 14px;
+  .bp__filters {
+    width: 100%;
   }
 
-  .bp__what {
-    padding-left: 45px;
-  }
-
-  .bp__notes {
-    margin-top: 0;
-  }
-
-  /* Sem ação nenhuma (passadas, canceladas, ao vivo sem Meet), a linha some. */
-  .bp__actions {
-    justify-content: flex-start;
-    gap: 8px;
+  .bp__search {
+    flex: 1;
+    width: auto;
     min-width: 0;
   }
 
-  .bp__actions:empty {
-    display: none;
+  .bp__type {
+    width: 100%;
   }
 
-  .bp__cancel {
-    gap: 6px;
-    width: auto;
-    padding: 0 10px;
-    border-color: var(--border);
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .bp__cancel-text {
-    display: inline;
+  .bp__row {
+    grid-template-columns: 46px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'time who actions'
+      'time what actions'
+      '.    canceled canceled';
+    align-items: start;
+    gap: 6px 10px;
+    padding: 12px;
   }
 
   .bp__day-count {
     display: none;
-  }
-}
-
-@media (max-width: 420px) {
-  .bp__what {
-    padding-left: 0;
   }
 }
 </style>

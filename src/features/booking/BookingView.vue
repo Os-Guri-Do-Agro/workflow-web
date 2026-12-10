@@ -19,6 +19,7 @@ import {
   CalendarRange,
   Check,
   Clock4,
+  Code2,
   Copy,
   ExternalLink,
   Loader2,
@@ -37,17 +38,20 @@ import BookingsPanel from './components/host/BookingsPanel.vue'
 import EventTypesPanel from './components/host/EventTypesPanel.vue'
 import AvailabilityPanel from './components/host/AvailabilityPanel.vue'
 import PageSettingsPanel from './components/host/PageSettingsPanel.vue'
+import ConflictsCard from './components/host/ConflictsCard.vue'
+import EmbedPanel from './components/host/EmbedPanel.vue'
 import { useBookingRealtime, useBookingSettings, useHostBookings } from './composables/useBookingSettings'
 import { browserTimeZone, formatTime, relativeDayLabel } from './booking-time'
 import './styles/booking.css'
 
-type Tab = 'reunioes' | 'tipos' | 'horarios' | 'pagina'
+type Tab = 'reunioes' | 'tipos' | 'horarios' | 'pagina' | 'incorporar'
 
 const TABS: Array<{ key: Tab; label: string; short: string; icon: typeof CalendarCheck2 }> = [
   { key: 'reunioes', label: 'Reuniões', short: 'Reuniões', icon: CalendarCheck2 },
   { key: 'tipos', label: 'Tipos de reunião', short: 'Tipos', icon: CalendarRange },
   { key: 'horarios', label: 'Horários', short: 'Horários', icon: Clock4 },
   { key: 'pagina', label: 'Página', short: 'Página', icon: Settings2 },
+  { key: 'incorporar', label: 'Incorporar no site', short: 'Site', icon: Code2 },
 ]
 
 const route = useRoute()
@@ -278,9 +282,13 @@ async function onGoogleChanged() {
       </nav>
 
       <div class="bv__panel" role="tabpanel">
-        <BookingsPanel v-if="tab === 'reunioes'" :public-url="page.publicUrl" />
+        <BookingsPanel v-if="tab === 'reunioes'" :public-url="page.publicUrl" :event-types="page.eventTypes" />
         <EventTypesPanel v-else-if="tab === 'tipos'" :page="page" />
-        <AvailabilityPanel v-else-if="tab === 'horarios'" :page="page" />
+        <template v-else-if="tab === 'horarios'">
+          <AvailabilityPanel :page="page" />
+          <ConflictsCard :page="page" :google-ok="googleOk" />
+        </template>
+        <EmbedPanel v-else-if="tab === 'incorporar'" :page="page" :google-ok="googleOk" />
         <PageSettingsPanel v-else :page="page" :overview="data" @google-changed="onGoogleChanged" />
       </div>
     </template>

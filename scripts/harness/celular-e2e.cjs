@@ -88,6 +88,8 @@ async function newContext(browser, token, company, { width = 375, height = 812, 
     ([t, c]) => {
       localStorage.setItem('token', t)
       localStorage.setItem('activeCompany', c)
+      // Aba já no modo Tudo (o menu de antes): sem isto a home vira a escolha de modo (spec central/01).
+      sessionStorage.setItem('ui.mode', 'all')
       localStorage.setItem('ui.theme', 'light')
       localStorage.setItem('onboarding.autoShown', '1')
       localStorage.setItem('onboarding.completed', '1')
@@ -180,9 +182,11 @@ async function statusOf(db, id) {
   const company = (await db.query(`SELECT id FROM "Company" WHERE name='PetJourney'`)).rows[0].id
   const month = (
     await db.query(
+      // O mês que o seed preenche é o CORRENTE (seed.mjs, `now.getMonth()`): o
+      // nome fixo ("Novembro") quebrava o roteiro a cada virada de mês.
       `SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId"
-       WHERE q."companyId"=$1 AND m.name='Novembro'`,
-      [company],
+       WHERE q."companyId"=$1 AND m.number=$2`,
+      [company, new Date().getMonth() + 1],
     )
   ).rows[0].id
   // Estado do mês antes de tudo: é o que volta no fim.
@@ -893,6 +897,14 @@ async function statusOf(db, id) {
       await page.locator('input[type="password"]').first().fill('nevo1234')
       await page.locator('button[type="submit"]').first().click()
       await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 10000 }).catch(() => {})
+      // Com mais de um modo, a entrada pergunta onde trabalhar (spec central/01):
+      // escolhe o Tudo e segue para a área logada de sempre.
+      const card = page.locator('[data-mode-card="all"]')
+      if (await card.waitFor({ timeout: 6000 }).then(() => true, () => false)) {
+        check('login: a escolha de modo aparece e leva à área logada', true)
+        await card.click()
+        await page.waitForURL((u) => u.pathname === '/', { timeout: 10000 }).catch(() => {})
+      }
       await sleep(3500)
       const after = seen.join(' | ')
       check('login pelo formulário entra na área logada', !page.url().includes('/login'), page.url().replace(WEB, ''))

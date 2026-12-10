@@ -1,6 +1,11 @@
 // Financeiro da ala Marketing (M3-A) de ponta a ponta: API e tela.
 // Spec: docs/specs/2026/q4/q4-2/ala-marketing/m3-dinheiro-eventos.md (F1 a F7).
 //
+// Central de ferramentas (spec docs/specs/2026/q4/q4-3/central/02-financeiro-e-notas.md, F13):
+// a TELA saiu da ala e mora em /financeiro/marketing (modo Financeiro), com a mesma API.
+// O roteiro abre a rota nova, confere que a ala não tem mais "Financeiro" e que o link
+// antigo /marketing/financeiro (com mês, marca e filtros) cai na rota nova.
+//
 // Uso: node marketing-finance-e2e.cjs [pasta-das-capturas]
 //   env API (http://127.0.0.1:3631), WEB (http://localhost:5185), HARNESS_DB (wf_m3a),
 //   HARNESS_SEED (seed-marketing-out.<db>.json), ONLY=api|ui
@@ -106,15 +111,26 @@ async function login(key) {
 
 async function call(who, method, route, body, opts = {}) {
   const url = API + (route.startsWith('/') && route.startsWith('/marketing') ? route : `/marketing/g/${G}/finance${route}`)
-  const r = await fetch(url, {
-    method,
-    headers: {
-      authorization: `Bearer ${tok[who]}`,
-      ...xff(who),
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+  const send = () =>
+    fetch(url, {
+      method,
+      headers: {
+        authorization: `Bearer ${tok[who]}`,
+        ...xff(who),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  let r
+  try {
+    r = await send()
+  } catch (e) {
+    // Conexão keep-alive que o servidor fechou enquanto o roteiro esperava (o openpyxl
+    // lendo o Excel do teto leva mais que os 5 s do keepAliveTimeout): o `fetch` pega o
+    // socket morto e falha sem chegar à API. Leitura (GET) tenta de novo uma vez.
+    if (method !== 'GET') throw e
+    r = await send()
+  }
   if (r.status === 401 || r.status >= 500) apiBad.push(`${r.status} ${method} ${url.replace(API, '')}`)
   const ct = r.headers.get('content-type') ?? ''
   let data
@@ -780,7 +796,7 @@ const phone = { width: 375, height: 812, mobile: true }
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`) })
 /** innerText sem o NBSP que o Intl põe em "R$ 1,00" */
 const txt = async (loc) => (await loc.innerText()).replace(/\u00a0/g, ' ')
-const fin = (q) => `/marketing/financeiro?${new URLSearchParams(q).toString()}`
+const fin = (q) => `/financeiro/marketing?${new URLSearchParams(q).toString()}`
 
 async function noSideScroll(page) {
   return page.evaluate(() => {
@@ -799,8 +815,7 @@ async function uiPart() {
     const { ctx, page, bad } = await open(browser, 'leticia', fin({ mes: MONTH }), desk, C.pet)
     await page.waitForSelector('.fe-table')
     await shot(page, 'admin-lancamentos-todas-d1440')
-    const tabs = await page.locator('.mk-tab').allInnerTexts()
-    check(tabs.some((t) => t.includes('Financeiro')), 'Admin vê a aba Financeiro no menu da ala')
+    check(await page.locator('a[href^="/marketing/financeiro"]').count() === 0, 'nenhum link da tela aponta para a rota antiga /marketing/financeiro')
     check(await page.locator('.fe-col-brand').count() > 0, 'com "Todas as marcas" a tabela mostra a coluna Marca')
     check(await page.locator('.fin-strip').count() === 1, 'faixa com pago, previsto, orçado, saldo e sem nota')
     const missingChip = await page.locator('tr.fe-row', { hasText: 'Fotógrafo da sessão' }).locator('.fe-chip-missing').count()
@@ -874,6 +889,27 @@ async function uiPart() {
       check(name === expected && (head.startsWith('PK') || head.startsWith('%PDF')), `tela baixa "${expected}"`, `${name} ${head}`)
     }
     check(bad.length === 0, 'Admin 1440: nenhuma 401/5xx', bad.join(', '))
+    await ctx.close()
+  }
+
+  section('Tela: link antigo /marketing/financeiro e a ala sem Financeiro')
+  {
+    const old = `/marketing/financeiro?${new URLSearchParams({ mes: MONTH, marca: C.pet, semNota: '1' }).toString()}`
+    const { ctx, page, bad } = await open(browser, 'leticia', old, desk, C.pet)
+    await page.waitForSelector('.fe-table')
+    const u = new URL(page.url())
+    check(u.pathname === '/financeiro/marketing', 'link antigo cai em /financeiro/marketing', u.pathname)
+    check(u.searchParams.get('mes') === MONTH && u.searchParams.get('marca') === C.pet && u.searchParams.get('semNota') === '1', 'mês, marca e filtro do link antigo seguem junto', u.search)
+    const rowsOld = await page.locator('tr.fe-row').count()
+    const withChipOld = await page.locator('tr.fe-row .fe-chip-missing').count()
+    check(rowsOld > 0 && rowsOld === withChipOld, 'os mesmos lançamentos da ala (filtro sem nota aplicado)', `${rowsOld}/${withChipOld}`)
+    await page.goto(WEB + '/marketing', { waitUntil: 'networkidle' })
+    await page.waitForSelector('.mk-layout')
+    await page.waitForTimeout(400)
+    const tabsAla = await page.locator('.mk-tab').allInnerTexts()
+    check(!tabsAla.some((t) => t.includes('Financeiro')), 'a fita da ala não tem mais Financeiro', tabsAla.join(' | '))
+    check(await page.locator('a[href^="/marketing/financeiro"]').count() === 0, 'nenhum menu da ala leva a /marketing/financeiro')
+    check(bad.length === 0, 'link antigo: nenhuma 401/5xx', bad.join(', '))
     await ctx.close()
   }
 
@@ -1050,9 +1086,11 @@ async function uiPart() {
   await setViewerSeesFinance(false)
   {
     const { ctx, page, bad } = await open(browser, 'diretoria', '/marketing', desk, null)
-    await page.waitForSelector('.mk-tab')
+    await page.waitForSelector('.mk-layout')
+    await page.waitForTimeout(400)
     const tabs = await page.locator('.mk-tab').allInnerTexts()
     check(!tabs.some((t) => t.includes('Financeiro')), 'aba Financeiro some do menu da ala', tabs.join(' | '))
+    check(await page.locator('a[href^="/financeiro/marketing"], a[href^="/marketing/financeiro"]').count() === 0, 'sem o financeiro liberado, nenhum link para ele')
     await page.goto(WEB + fin({ mes: MONTH }), { waitUntil: 'networkidle' })
     await page.waitForTimeout(400)
     check(await page.getByText('O financeiro não está liberado para o seu papel').count() === 1, 'entrar direto na rota mostra o aviso')

@@ -1,10 +1,11 @@
 import { onBeforeUnmount, type Ref } from 'vue'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import realtimeService from '@/service/realtime/realtime-service'
 import {
   bookingService,
   type BookingOverview,
   type BookingScope,
+  type BookingSearchParams,
   type EventTypeInput,
   type UpsertPageInput,
 } from '@/service/booking/booking-service'
@@ -94,5 +95,30 @@ export function useHostBookings(scope: Ref<BookingScope>, enabled: Ref<boolean> 
     queryFn: () => bookingService.listBookings(scope.value),
     staleTime: 15_000,
     enabled,
+  })
+}
+
+/**
+ * Lista do painel com busca, tipo e páginas (spec central/03, C14). A chave
+ * carrega os parâmetros inteiros; trocar de página mantém a anterior na tela
+ * até a nova chegar (`placeholderData`), sem piscar o esqueleto.
+ */
+export function useBookingSearch(params: Ref<BookingSearchParams>) {
+  return useQuery({
+    queryKey: [...bookingKeys.all, 'search', params] as const,
+    queryFn: () => bookingService.searchBookings(params.value),
+    staleTime: 15_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Agendas do Google do anfitrião (só quando a conexão está de pé). */
+export function useGoogleCalendars(enabled: Ref<boolean>) {
+  return useQuery({
+    queryKey: [...bookingKeys.all, 'calendars'] as const,
+    queryFn: () => bookingService.calendars(),
+    staleTime: 5 * 60_000,
+    enabled,
+    retry: false,
   })
 }

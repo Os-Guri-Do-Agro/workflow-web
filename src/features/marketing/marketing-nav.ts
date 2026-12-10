@@ -15,7 +15,6 @@ import {
   Target,
   Trash2,
   Users,
-  Wallet,
   type LucideIcon,
 } from 'lucide-vue-next'
 import { ref } from 'vue'
@@ -65,16 +64,8 @@ export const MARKETING_SECTIONS: MarketingSection[] = [
   { key: 'app-data', title: 'Dados', icon: BarChart3, route: 'marketing-app-data', path: '/marketing/dados', group: 'Divulgação', phase: 'R2' },
   { key: 'activations', title: 'Ativações', icon: PartyPopper, route: 'marketing-activations', path: '/marketing/ativacoes', group: 'Eventos e dinheiro', phase: 'M3' },
   { key: 'partners', title: 'Parceiros', icon: Users, route: 'marketing-partners', path: '/marketing/parceiros', group: 'Eventos e dinheiro', phase: 'M3' },
-  {
-    key: 'finance',
-    title: 'Financeiro',
-    icon: Wallet,
-    route: 'marketing-finance',
-    path: '/marketing/financeiro',
-    group: 'Eventos e dinheiro',
-    phase: 'M3',
-    visible: (g) => g.permissions.seeFinance,
-  },
+  // O Financeiro saiu da ala (spec central/02): a tela mora em /financeiro/marketing,
+  // no modo Financeiro. `/marketing/financeiro` (link antigo) redireciona para lá.
   { key: 'links', title: 'Links', icon: KeyRound, route: 'marketing-links', path: '/marketing/links', group: 'Base', phase: 'M1' },
   // Cabeçalho, nesta ordem. R2 (C3): "Meus avisos" é da pessoa (qualquer papel), não da equipe.
   {
