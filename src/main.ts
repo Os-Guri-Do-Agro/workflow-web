@@ -7,8 +7,13 @@ import '@/utils/storage-shim'
 
 import '@fontsource-variable/figtree'
 import '@fontsource-variable/figtree/wght-italic.css'
-import '@fontsource-variable/inter'
+// A Inter NÃO é importada (dez/2026, spec central/09, X10): ela só aparecia na
+// pilha do `--font-family` como "reserva", mas fonte da web que ainda não
+// chegou não serve de reserva para outra que também não chegou. O que ela
+// fazia de fato era baixar 47 a 83 KB por símbolo que a Figtree não tem. A
+// Figtree vem com preload (vite.config.ts) e a reserva real é a do sistema.
 import '@/styles/reset.css'
+import '@/styles/motion.css'
 import '@/styles/typography.css'
 import '@/styles/xp.css'
 import '@/styles/overlays.css'
@@ -23,9 +28,13 @@ import { createPinia } from 'pinia'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { applyThemeTokens, type AccentName, type ThemeName } from '@/plugins/tokens'
 import reveal from '@/plugins/reveal'
+import press from '@/plugins/press'
 import { queryClient } from '@/service/query-client'
 import { startRealtimeQuerySync } from '@/composables/useRealtimeQuerySync'
 import { startPushNavigation } from '@/composables/usePushNavigation'
+import { hasSession } from '@/composables/useSession'
+import { installPrefetch, vPrefetch, warmRouteCode } from '@/composables/ux/prefetch'
+import { registerRoutePrefetchers } from '@/composables/ux/route-prefetchers'
 
 // O echarts NÃO é registrado aqui de propósito. Registrar `VChart` global fazia
 // os 536 KB da biblioteca entrarem no chunk de entrada, então quem abria a tela
@@ -65,6 +74,15 @@ app.use(VueQueryPlugin, { queryClient })
 // registra a diretiva — o gsap em si entra por import dinâmico no primeiro uso,
 // então nada disso pesa no chunk de entrada.
 app.use(reveal)
+// Padrão de experiência (spec central/09): `v-press` (X1) e `v-prefetch` (X4).
+app.use(press)
+app.directive('prefetch', vPrefetch)
+
+// Pré-carregamento de rota (X4): todo link interno baixa o código da rota e a
+// consulta principal no hover de 80 ms, no foco e no toque. Instalado ANTES da
+// primeira navegação, que é quando as funções de import das rotas ainda existem.
+registerRoutePrefetchers(router)
+installPrefetch(router, queryClient, { canFetch: () => hasSession.value })
 
 // Liga os eventos de socket no cache (invalidação por empresa, catch-up na
 // reconexão e ao voltar pra aba). Fora de componente porque a view que precisa
@@ -82,3 +100,7 @@ import('@/stores/authStores').then(({ useActiveCompanyId }) => {
 })
 
 app.mount('#app')
+
+// Celular não tem hover: com o navegador ocioso e rede boa, o código das telas
+// de todo dia já desce antes do primeiro toque (só código, nenhum dado).
+if (hasSession.value) warmRouteCode(['home', 'tasks', 'board', 'time'])

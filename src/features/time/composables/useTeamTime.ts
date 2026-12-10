@@ -715,12 +715,12 @@ export function useTeamTime(
     }),
   )
 
+  // A constância (26 semanas, a consulta mais pesada) fica de fora, como a
+  // sequência: se só ela falha, some o mapa de calor e o ranking continua.
   const isError = computed(
     () =>
       !isForbidden.value &&
-      [...liveQueries.value, ...reportQueries.value, ...constancyQueries.value].some(
-        (q) => q.isError,
-      ),
+      [...liveQueries.value, ...reportQueries.value].some((q) => q.isError),
   )
 
   // Falhou é falhou: sem esta guarda, uma query que segue "pending" depois do

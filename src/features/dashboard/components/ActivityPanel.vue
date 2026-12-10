@@ -61,7 +61,6 @@ const recentActivities = computed(() => {
         <li
           v-for="(a, idx) in recentActivities"
           :key="idx"
-          v-reveal="idx"
           class="act-item"
         >
           <span class="act-rail" :style="{ background: statusMeta[a.status]?.color }" />

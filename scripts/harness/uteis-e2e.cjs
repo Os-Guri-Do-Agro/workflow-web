@@ -1,6 +1,7 @@
 // Ponta a ponta das melhorias "úteis" (spec v2-uteis): Ctrl+K por chave e por
-// título, ações do Meu dia (Começar, Adiar, timer), timer no painel da tarefa e
-// "Nova tarefa" no mês atual. Confere no banco do harness e devolve o estado no
+// título, ações na linha da tarefa da casa (Começar, Adiar, timer; o antigo "Meu
+// dia" virou o "Hoje", spec central/05, com as mesmas ações), timer no painel da
+// tarefa e "Nova tarefa" no mês atual. Confere no banco do harness e devolve o estado no
 // fim, passe ou falhe (status, posição e prazo das tarefas do mês, e apaga os
 // registros de tempo que criou): roda antes ou depois do celular-e2e no mesmo banco.
 // Uso: PGPORT=55433 node uteis-e2e.cjs
@@ -19,6 +20,8 @@ let restore = async () => {}
 ;(async () => {
   const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PGPORT}/${process.env.HARNESS_DB ?? 'wf'}` })
   await db.connect()
+  // Sem a faixa de boas-vindas dos modos no topo do conteúdo (spec central/01 v1.1).
+  await require('./modes-seen.cjs').markModesSeen(db)
   const company = (await db.query(`SELECT id FROM "Company" WHERE name='PetJourney'`)).rows[0].id
   const nicolas = (await db.query(`SELECT id FROM "User" WHERE email='nicolas@nevo.test'`)).rows[0].id
   // Tarefa aberta do Nicolas, devolvida para A fazer sem prazo (a rodada anterior
@@ -123,17 +126,34 @@ let restore = async () => {}
   running = (await db.query(`SELECT 1 FROM "TimeEntry" WHERE "userId"=$1 AND "endedAt" IS NULL`, [nicolas])).rows
   check('painel: para o timer', running.length === 0)
 
-  // 4. Meu dia: Começar, Adiar e timer
+  // 4. Casa ("Hoje", spec central/05): Começar, Adiar e timer na própria linha.
+  // A tarefa sem prazo fica na "Sua fila"; com mais de 5 no grupo, ela pode
+  // estar depois do "Mostrar mais" (no banco `wf` com o seed do roadmap há
+  // várias): abre os grupos até achar.
+  const rowOf = async (title) => {
+    await p.waitForSelector('.today-list [data-today-section], .today-list [data-today-state]', { timeout: 20000 })
+    if (await p.locator('.today-list [data-today-state="error"]').count()) {
+      throw new Error('o "Hoje" não carregou: a API precisa do GET /user/today (TodayModule no build)')
+    }
+    const found = p.locator('.row-wrap', { hasText: title }).first()
+    for (let i = 0; i < 4 && !(await found.count()); i++) {
+      const more = p.locator('.today-list button.tl-more', { hasText: 'Mostrar mais' })
+      if (!(await more.count())) break
+      for (const b of await more.all()) await b.click().catch(() => {})
+      await p.waitForTimeout(300)
+    }
+    return found
+  }
   await p.goto(WEB + '/')
   await p.waitForTimeout(3500)
-  const row = p.locator('.row-wrap', { hasText: todo.title }).first()
+  const row = await rowOf(todo.title)
   await row.hover()
   await row.locator('button:has-text("Começar")').click()
   await p.waitForTimeout(1500)
   const st = (await db.query(`SELECT status FROM "Activity" WHERE id=$1`, [todo.id])).rows[0].status
   check('Meu dia: Começar manda para Em andamento', st === 'IN_PROGRESS', st)
 
-  const row2 = p.locator('.row-wrap', { hasText: todo.title }).first()
+  const row2 = await rowOf(todo.title)
   await row2.hover()
   await row2.locator('button[aria-label^="Adiar"]').click()
   await p.waitForTimeout(400)
@@ -145,7 +165,7 @@ let restore = async () => {}
   const want = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`
   check('Meu dia: Adiar para amanhã grava o prazo', dueDay === want, `${dueDay} (esperado ${want})`)
 
-  const row3 = p.locator('.row-wrap', { hasText: todo.title }).first()
+  const row3 = await rowOf(todo.title)
   await row3.hover()
   await row3.locator('button[aria-label^="Ligar o timer"]').click()
   await p.waitForTimeout(1500)

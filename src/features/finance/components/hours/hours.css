@@ -1,0 +1,172 @@
+/*
+ * Horas por empresa (prefixo `fh-`, spec central/11), por cima do `fm-` do
+ * módulo. Cores das empresas: 6 vagas das tags, validadas para daltonismo
+ * nos dois temas (ver `hours-format.ts`). Só tokens.
+ */
+/* `.fh-palette` leva as mesmas cores para o que vai por Teleport (diálogo). */
+.fh-page,
+.fh-palette {
+  --hc-0: var(--tag-blue);
+  --hc-1: var(--tag-orange);
+  --hc-2: var(--tag-purple);
+  --hc-3: var(--tag-green);
+  --hc-4: var(--tag-indigo);
+  --hc-5: var(--tag-pink);
+  --hc-other: var(--text-4);
+  --hc-none: var(--border-strong);
+}
+
+/* No escuro as tags passam da faixa de claridade do gráfico: um pouco da superfície por cima. */
+html[data-theme='dark'] .fh-page,
+html[data-theme='dark'] .fh-palette {
+  --hc-0: color-mix(in srgb, var(--tag-blue) 85%, var(--surface));
+  --hc-1: color-mix(in srgb, var(--tag-orange) 85%, var(--surface));
+  --hc-2: color-mix(in srgb, var(--tag-purple) 85%, var(--surface));
+  --hc-3: color-mix(in srgb, var(--tag-green) 85%, var(--surface));
+  --hc-4: color-mix(in srgb, var(--tag-indigo) 85%, var(--surface));
+  --hc-5: color-mix(in srgb, var(--tag-pink) 85%, var(--surface));
+}
+
+.fh-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--fh-c, var(--hc-other));
+}
+
+/* "Sem empresa": hachura (não é uma empresa, não ganha cor de empresa). */
+.fh-swatch.is-none {
+  background: repeating-linear-gradient(135deg, var(--hc-none) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 1px var(--hc-none);
+}
+
+.fh-company {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fh-company__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fh-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fh-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fh-delta svg {
+  flex-shrink: 0;
+}
+
+.fh-delta.is-up,
+.fh-delta.is-down {
+  color: var(--text-2);
+}
+
+/* Barra de proporção (fina, ancorada à esquerda) */
+.fh-bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.fh-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--fh-c, var(--hc-other));
+}
+
+/* Barra empilhada por empresa (linha da pessoa) com 2px de superfície entre as partes */
+.fh-stack {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.fh-stack > span {
+  display: block;
+  height: 100%;
+  background: var(--fh-c, var(--hc-other));
+}
+
+.fh-stack > span.is-none {
+  background: repeating-linear-gradient(135deg, var(--hc-none) 0 2px, transparent 2px 4px);
+}
+
+.fh-me {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fh-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fh-person__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fh-panel-head-meta {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pressionar dá retorno (spec 09, X1) */
+.fh-page .mk-btn:active:not(:disabled),
+.fh-page .mk-icon-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.fh-page .mk-btn,
+.fh-page .mk-icon-btn {
+  transition-property: background, border-color, color, transform;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--motion-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fh-page .mk-btn:active:not(:disabled),
+  .fh-page .mk-icon-btn:active:not(:disabled) {
+    transform: none;
+  }
+}

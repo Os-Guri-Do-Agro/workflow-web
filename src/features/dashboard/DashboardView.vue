@@ -1,44 +1,37 @@
 <script setup lang="ts">
 /**
- * Home (spec v2-mobile-e-home). Antes eram ~12 módulos empilhados numa tela só:
- * a sequência ocupava a primeira dobra inteira e "o que é meu hoje" não
- * aparecia em lugar nenhum. Agora são três abas, cada uma com um trabalho:
+ * Casa dos modos Board e Tudo (`/` e `/dashboard`). Três abas, cada uma com um
+ * trabalho, e só a aberta monta:
  *
- * - **Meu dia** (padrão): minhas tarefas de todas as empresas, o resumo da
- *   sequência e a agenda. É o que abre de manhã, inclusive no celular.
+ * - **Hoje** (padrão, spec central/05-hoje): o que precisa da pessoa agora, em
+ *   ordem de urgência, com a ação a um clique (tarefas, aprovações da ala,
+ *   financeiro, agenda do dia, cronômetro), de um pedido só (`GET /user/today`).
+ *   Ao lado, o resumo da sequência.
  * - **Jornada**: o palco completo do Nevo (sequência, níveis, marcos, vitrine
- *   3D, time). Nada saiu, só deixou de ser a primeira coisa da tela.
- * - **Painel**: os números da empresa (progresso, movimento, distribuição,
- *   timeline, projetos), para quem acompanha o andamento.
+ *   3D, time). `#sequencia` (link do chip do topo) abre aqui.
+ * - **Painel**: os números da empresa (`PanelTab`), com as consultas dele só
+ *   quando a aba está aberta.
  *
- * Só a aba aberta monta: a vitrine 3D e as consultas do painel não saem para
- * quem só quer ver as tarefas. A aba fica lembrada entre visitas, e `#sequencia`
- * (link do chip do topo) abre direto na Jornada.
+ * A aba fica lembrada entre visitas (`dashboard.tab`; a chave do Hoje
+ * continua `today`, a do antigo "Meu dia").
  */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDashboardOrchestration } from '@/composables/useDashboardOrchestration'
-import { useLazyLoad } from '@/composables/useLazyLoad'
 import { useStreak, useStreakTeam } from '@/composables/useStreak'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useNavQuarters } from '@/composables/useNavQuarters'
+import { currentMonthId } from '@/core/components/shells/shared/current-month'
+import { getUserToken } from '@/utils/authContent'
 import { safeStorage } from '@/utils/safe-storage'
 import DashboardHeader from './components/DashboardHeader.vue'
 import type { HomeTab } from './home-tabs'
-import MyDaySection from './components/MyDaySection.vue'
 import StreakSummaryCard from './components/StreakSummaryCard.vue'
 import StreakHero from './components/StreakHero.vue'
 import ShowcaseSection from './components/ShowcaseSection.vue'
 import TeamStreakPanel from './components/TeamStreakPanel.vue'
-import HeroSection from './components/HeroSection.vue'
-import MovementModule from './components/MovementModule.vue'
-import StatsRow from './components/StatsRow.vue'
-import ActivityPanel from './components/ActivityPanel.vue'
-import OverviewChart from '@/components/dashboard/OverviewChart.vue'
-import AgendaSection from './components/AgendaSection.vue'
-import CopilotSection from './components/CopilotSection.vue'
-import FeedSection from './components/FeedSection.vue'
-import ProjectsSection from './components/ProjectsSection.vue'
+import PanelTab from './components/PanelTab.vue'
+import TodayPanel from './today/TodayPanel.vue'
 
-const dash = useDashboardOrchestration()
 const route = useRoute()
 const router = useRouter()
 
@@ -55,7 +48,7 @@ function setTab(next: HomeTab) {
   tab.value = next
   safeStorage.setItem(TAB_KEY, next)
 }
-// O chip da sequência leva a `/#sequencia` também com a home já aberta.
+// O chip da sequência leva a `/#sequencia` também com a casa já aberta.
 watch(
   () => route.hash,
   (hash) => {
@@ -74,12 +67,36 @@ watch(streakAvailable, (ok) => {
   if (!ok && tab.value === 'journey') setTab('today')
 })
 
-// ─── Lazy do Painel ──────────────────────────────────────────────────────────
-// `target` precisa ser uma variável top-level para o template ref bindar.
-const { target: agendaTarget, isVisible: agendaVisible } = useLazyLoad()
-const { target: copilotTarget, isVisible: copilotVisible } = useLazyLoad()
-const { target: feedTarget, isVisible: feedVisible } = useLazyLoad()
-const { target: projectsTarget, isVisible: projectsVisible } = useLazyLoad()
+// ─── Cabeçalho ───────────────────────────────────────────────────────────────
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  if (h < 5) return 'Boa madrugada'
+  if (h < 12) return 'Bom dia'
+  if (h < 18) return 'Boa tarde'
+  return 'Boa noite'
+})
+
+// Primeiro nome para "Boa tarde, Nicolas": `/user/me` é a fonte de verdade e
+// o token entra de reserva para a saudação já nascer com nome.
+const { me } = useCurrentUser()
+const firstName = computed(() => {
+  const full = me.value?.name || getUserToken()?.name || ''
+  const first = full.trim().split(/\s+/)[0] ?? ''
+  if (!first) return ''
+  return first.charAt(0).toLocaleUpperCase('pt-BR') + first.slice(1)
+})
+
+const todayLabel = computed(() =>
+  new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }),
+)
+
+// "Nova tarefa" abre no mês CORRENTE da empresa ativa (nunca em janeiro).
+const { firstMonth, quarters } = useNavQuarters()
+const canCreateTask = computed(() => !!firstMonth.value)
+function handleNewTask() {
+  const monthId = currentMonthId(quarters.value) ?? firstMonth.value?.id
+  if (monthId) void router.push(`/tasks/${monthId}?new=1`)
+}
 
 // ─── Jornada: vitrine + time ─────────────────────────────────────────────────
 // A grade depende de duas coisas que os módulos decidem sozinhos: o painel do
@@ -100,26 +117,21 @@ const duoSingle = computed(() => showcaseHidden.value || !teamShown.value)
 <template>
   <div class="dash-page">
     <DashboardHeader
-      :greeting="dash.greeting.value"
-      :first-name="dash.firstName.value"
-      :today-label="dash.todayLabel.value"
-      :mode="dash.mode.value"
+      :greeting="greeting"
+      :first-name="firstName"
+      :today-label="todayLabel"
       :tab="tab"
       :journey-available="streakAvailable"
-      :can-create-task="!!dash.firstMonth.value"
-      @set-mode="dash.setMode"
+      :can-create-task="canCreateTask"
       @set-tab="setTab"
-      @new-task="dash.handleNewTask"
+      @new-task="handleNewTask"
     />
 
-    <!-- Meu dia -->
+    <!-- Hoje -->
     <div v-if="tab === 'today'" id="home-panel-today" class="today" role="tabpanel" aria-labelledby="home-tab-today">
-      <MyDaySection class="today-main" />
+      <TodayPanel class="today-main" />
       <div class="today-side">
         <StreakSummaryCard @open-journey="openJourney" />
-        <div ref="agendaTarget" class="lazy-slot lazy-slot--short">
-          <AgendaSection v-if="agendaVisible" @open-calendar="dash.openCalendar" />
-        </div>
       </div>
     </div>
 
@@ -139,62 +151,11 @@ const duoSingle = computed(() => showcaseHidden.value || !teamShown.value)
     </div>
 
     <!-- Painel da empresa -->
-    <div v-else id="home-panel-panel" class="panel" role="tabpanel" aria-labelledby="home-tab-panel">
-      <div class="bento">
-        <HeroSection :hero="dash.hero.value" :weekly-completed="dash.weeklySeries.value.completed" :loading="dash.loading.value" />
-        <MovementModule
-          :created="dash.weeklySeries.value.created"
-          :completed="dash.weeklySeries.value.completed"
-          :loading="dash.loading.value"
-        />
-        <StatsRow :stats="dash.stats.value" :loading="dash.loading.value" />
-        <section class="bento-cell dist" aria-labelledby="dist-title">
-          <h2 id="dist-title" class="cell-title">Distribuição</h2>
-          <OverviewChart :metrics="dash.metrics.value?.metrics ?? undefined" />
-        </section>
-        <ActivityPanel :company-id="dash.companyId" />
-      </div>
-
-      <div class="dash-below">
-        <div class="dash-col">
-          <div ref="copilotTarget" class="lazy-slot">
-            <CopilotSection
-              v-if="copilotVisible"
-              :search-status="dash.searchStatus.value"
-              :workspace-answer="dash.workspaceAnswer.value"
-              :digest-summary="dash.digestSummary.value"
-              :format-feed-date="dash.formatFeedDate"
-              @open-ai="dash.openAiTool"
-              @open-search="dash.openWorkspaceSearch"
-            />
-          </div>
-          <div ref="projectsTarget" class="lazy-slot">
-            <ProjectsSection
-              v-if="projectsVisible"
-              :projects="dash.projects.value"
-              :loading="dash.loadingCompanies.value"
-              @load="dash.findCompanies"
-              @select="dash.handleProjectClick"
-            />
-          </div>
-        </div>
-        <div ref="feedTarget" class="lazy-slot dash-feed-slot">
-          <FeedSection
-            v-if="feedVisible"
-            :digest-summary="dash.digestSummary.value"
-            :digest-loading="dash.digestLoading.value"
-            :format-feed-date="dash.formatFeedDate"
-            @open-ai="dash.openAiTool"
-          />
-        </div>
-      </div>
-    </div>
+    <PanelTab v-else />
   </div>
 </template>
 
 <style scoped>
-@import './components/dashboard-shared.css';
-
 .dash-page {
   /*
    * Ancorado à esquerda e com o MESMO gabarito das outras telas densas (o
@@ -209,7 +170,7 @@ const duoSingle = computed(() => showcaseHidden.value || !teamShown.value)
   gap: 16px;
 }
 
-/* ── Meu dia ── */
+/* ── Hoje ── */
 .today {
   display: grid;
   grid-template-columns: minmax(0, 8fr) minmax(300px, 4fr);
@@ -247,124 +208,17 @@ const duoSingle = computed(() => showcaseHidden.value || !teamShown.value)
   top: 8px;
 }
 
-/* ── Painel ── */
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-/*
- * O mapa do bento. Linhas de ~126px; módulos ocupam múltiplos:
- * progresso 5x2, movimento 4x2, atividade 3x4 (a torre), distribuição 5x2,
- * tiles 2x1. Total 12 colunas.
- */
-.bento {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-auto-rows: minmax(126px, auto);
-  grid-template-areas:
-    'prog prog prog prog prog mov  mov  mov  act  act  act  act'
-    'prog prog prog prog prog mov  mov  mov  act  act  act  act'
-    'dist dist dist dist t1   t1   t2   t2   act  act  act  act'
-    'dist dist dist dist t3   t3   t4   t4   act  act  act  act';
-  gap: 12px;
-}
-
-.dist {
-  grid-area: dist;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px 20px 12px;
-  min-height: 0;
-}
-
-.cell-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-/* Reserva altura mínima para o sentinela do lazy-load não colapsar a 0px. */
-.lazy-slot {
-  min-height: 120px;
-}
-
-.lazy-slot--short {
-  min-height: 1px;
-}
-
-.dash-below {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 12px;
-  align-items: start;
-}
-
-.dash-col {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-/* A timeline acompanha a rolagem e tem teto de altura: nunca passa da tela nem de 620px. */
-.dash-feed-slot {
-  position: sticky;
-  top: 8px;
-  min-width: 0;
-  max-height: min(calc(100vh - 40px), 620px);
-  display: flex;
-}
-
-.dash-feed-slot > * {
-  flex: 1;
-  min-height: 0;
-}
-
 @media (max-width: 1100px) {
   .today {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .bento {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-    grid-template-areas:
-      'prog prog prog prog mov  mov  mov  mov'
-      'prog prog prog prog mov  mov  mov  mov'
-      't1   t1   t2   t2   t3   t3   t4   t4'
-      'dist dist dist dist act  act  act  act'
-      'dist dist dist dist act  act  act  act';
-  }
-
-  .dash-duo,
-  .dash-below {
+  .dash-duo {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .dash-duo:not(.dash-duo--single) > .ss {
     position: static;
-  }
-
-  .dash-feed-slot {
-    position: static;
-    max-height: none;
-  }
-}
-
-@media (max-width: 720px) {
-  .bento {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: auto;
-    grid-template-areas:
-      'prog prog'
-      'mov  mov'
-      't1   t2'
-      't3   t4'
-      'dist dist'
-      'act  act';
   }
 }
 
@@ -384,13 +238,7 @@ const duoSingle = computed(() => showcaseHidden.value || !teamShown.value)
     gap: 12px;
   }
 
-  /* A agenda não tem moldura própria: no celular ela ganha a margem da página. */
-  .today-side > .lazy-slot {
-    padding: 0 16px;
-  }
-
-  .journey,
-  .panel {
+  .journey {
     padding: 0 12px;
   }
 }

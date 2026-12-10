@@ -186,6 +186,25 @@ function stepNext() {
   cursor: not-allowed;
 }
 
+/* Dedo: 44 px de alvo (regra do src/CLAUDE.md). A pílula cresce só no toque;
+   no mouse o desenho continua o de 32 px. */
+@media (pointer: coarse) {
+  .pp-chip,
+  .pp-month {
+    height: 44px;
+  }
+  .pp-arrow {
+    position: relative;
+    width: 40px;
+    height: 40px;
+  }
+  .pp-arrow::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+  }
+}
+
 .pp-month--on .pp-arrow {
   color: color-mix(in srgb, var(--accent-fg) 78%, transparent);
 }

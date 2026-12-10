@@ -10,6 +10,11 @@
 // (a lista `MENU_DE_HOJE` abaixo é a do NavList de 10/12/2026), mais
 // Marketing e Financeiro quando a pessoa tem acesso.
 //
+// v1.1 (acabamento): quem tem os modos (Tudo para todo mundo com empresa),
+// escolha de verdade, último modo da aba nova (`tab-mode.ts`, com um
+// navegador de mentira em memória), atalhos Alt+número e o texto das
+// boas-vindas de cada modo.
+//
 // Uso (de qualquer pasta):
 //   node scripts/harness/nav-catalog.test.mjs
 import test from 'node:test'
@@ -43,9 +48,9 @@ const stubApi = {
   },
 }
 
-async function loadCatalog() {
+async function loadModule(entry) {
   const out = await esbuild.build({
-    entryPoints: [path.join(ROOT, 'src/config/nav-catalog.ts')],
+    entryPoints: [path.join(ROOT, entry)],
     bundle: true,
     write: false,
     format: 'esm',
@@ -67,8 +72,24 @@ async function loadCatalog() {
   return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
 }
 
-const cat = await loadCatalog()
+// O `tab-mode.ts` lê o `sessionStorage` ao carregar e o token do `localStorage`:
+// um navegador de mentira, em memória, antes de importar.
+function memoryStorage() {
+  const map = new Map()
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => void map.set(k, String(v)),
+    removeItem: (k) => void map.delete(k),
+    clear: () => map.clear(),
+  }
+}
+globalThis.window = { localStorage: memoryStorage(), sessionStorage: memoryStorage() }
+
+const cat = await loadModule('src/config/nav-catalog.ts')
 const { buildModeMenu, availableTools, toolForPath, isDefaultInMode, ownerModeOf, NAV_TOOLS, MODES } = cat
+const hotkeys = await loadModule('src/features/modes/mode-hotkeys.ts')
+const welcome = await loadModule('src/features/modes/mode-welcome.ts')
+const tabMode = await loadModule('src/features/modes/tab-mode.ts')
 
 // ── Dados ───────────────────────────────────────────────────────────────────
 const QUARTERS = [
@@ -214,12 +235,13 @@ test('Marketing sem ala: menu vazio (o modo nem fica disponível)', () => {
 })
 
 test('Financeiro: cada item com a regra de quem vê do épico', () => {
+  // "Horas por empresa" (papel no financeiro) entrou em 10/12, depois do Ano.
   assert.deepEqual(shape(buildModeMenu('finance', ADMIN_TUDO, opts)), [
-    ['Financeiro', ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano', 'Notas fiscais', 'Marketing', 'Configurações']],
+    ['Financeiro', ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano', 'Horas por empresa', 'Notas fiscais', 'Marketing', 'Configurações']],
     ['Pessoal', ['Minhas notas fiscais']],
   ])
   const viewer = { ...WORKER, finance: finance({ manager: false, marketing: false }) }
-  assert.deepEqual(shape(buildModeMenu('finance', viewer, opts))[0][1], ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano'])
+  assert.deepEqual(shape(buildModeMenu('finance', viewer, opts))[0][1], ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano', 'Horas por empresa'])
   // Só o financeiro da ala (sem papel em empresa): Visão geral e Marketing.
   const alaOnly = { ...WORKER, finance: finance({ hasRole: false, manager: false, marketing: true }) }
   assert.deepEqual(shape(buildModeMenu('finance', alaOnly, opts))[0][1], ['Visão geral', 'Marketing'])
@@ -277,4 +299,152 @@ test('Rota dona do modo (épico D3)', () => {
   assert.equal(ownerModeOf('/marketingx'), null)
   assert.equal(ownerModeOf('/board'), null)
   assert.deepEqual(Object.keys(MODES), ['board', 'marketing', 'finance', 'all'])
+})
+
+// ── v1.1: Tudo para todo mundo com empresa, escolha de verdade ──────────────
+test('Modos: quem tem empresa tem Board e Tudo; ala e financeiro por acesso; sem empresa, nunca Board nem Tudo', () => {
+  const { modesAvailable } = cat
+  const m = (company, marketing, finance) => modesAvailable({ company, marketing, finance })
+  assert.deepEqual(m(true, false, false), ['board', 'all'])
+  assert.deepEqual(m(true, true, false), ['board', 'marketing', 'all'])
+  assert.deepEqual(m(true, true, true), ['board', 'marketing', 'finance', 'all'])
+  assert.deepEqual(m(false, true, false), ['marketing'])
+  assert.deepEqual(m(false, true, true), ['marketing', 'finance'])
+  assert.deepEqual(m(false, false, false), [])
+})
+
+test('Escolha de verdade: 2 ou mais modos além do Tudo (Board e Tudo sozinhos não são escolha)', () => {
+  const { hasRealChoice } = cat
+  assert.equal(hasRealChoice(['board', 'all']), false)
+  assert.equal(hasRealChoice(['marketing']), false)
+  assert.equal(hasRealChoice(['board', 'marketing', 'all']), true)
+  assert.equal(hasRealChoice(['marketing', 'finance']), true)
+})
+
+test('Aba nova sem escolha: o último modo usado, se ainda existe; senão o Board; sem empresa, o primeiro', () => {
+  const { lastOrDefaultMode } = cat
+  assert.equal(lastOrDefaultMode(['board', 'all'], 'all'), 'all')
+  assert.equal(lastOrDefaultMode(['board', 'all'], 'marketing'), 'board')
+  assert.equal(lastOrDefaultMode(['board', 'all'], null), 'board')
+  assert.equal(lastOrDefaultMode(['marketing'], null), 'marketing')
+})
+
+// ── v1.1: o guard da aba nova (tab-mode.ts) ─────────────────────────────────
+const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url')
+const tokenFor = (companies) =>
+  `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: 'u-luis', name: 'Luis Teste', exp: Math.floor(Date.now() / 1000) + 3600, companies })}.assinatura`
+const LUIS = [{ companyId: 'c1', role: 'WORKER' }]
+
+function freshTab({ companies = LUIS, cache = null } = {}) {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
+  window.localStorage.setItem('token', tokenFor(companies))
+  if (cache) window.localStorage.setItem(tabMode.PREFS_CACHE_KEY, JSON.stringify(cache))
+  // `writeTabMode` só avisa quando muda: zera o estado em memória da aba.
+  tabMode.tabMode.value = null
+}
+const cacheOf = (prefs, avail = { marketing: false, finance: false }, availKnown = true) => ({
+  userId: 'u-luis',
+  prefs: { default: null, remember: false, last: null, pins: {}, seen: [], ...prefs },
+  avail,
+  availKnown,
+  mkt: null,
+  fin: null,
+})
+const home = { path: '/', query: {}, hash: '' }
+
+test('Guard: só Board e Tudo (cópia sabe) entra direto no ÚLTIMO modo, sem a escolha; sem último, no Board', () => {
+  freshTab({ cache: cacheOf({ last: 'all' }) })
+  assert.deepEqual(tabMode.decideHome(home), { kind: 'pass' })
+  assert.equal(tabMode.readTabMode(), 'all')
+  freshTab({ cache: cacheOf({ last: null }) })
+  assert.equal(tabMode.willChooseMode('/', '', ''), false)
+  assert.deepEqual(tabMode.decideHome(home), { kind: 'pass' })
+  assert.equal(tabMode.readTabMode(), 'board')
+})
+
+test('Guard: primeira entrada (sem cópia) vai para a escolha decidir; com escolha de verdade também', () => {
+  freshTab()
+  assert.equal(tabMode.willChooseMode('/', '', ''), true)
+  assert.deepEqual(tabMode.decideHome(home), { kind: 'choose' })
+  freshTab({ cache: cacheOf({ last: 'all' }, { marketing: true, finance: false }) })
+  assert.deepEqual(tabMode.decideHome(home), { kind: 'choose' })
+  // A cópia de antes da resposta (availKnown falso) não pula a escolha.
+  freshTab({ cache: cacheOf({ last: 'all' }, { marketing: false, finance: false }, false) })
+  assert.deepEqual(tabMode.decideHome(home), { kind: 'choose' })
+})
+
+test('Guard: link profundo numa aba sem modo de quem só tem Board e Tudo abre no último modo', () => {
+  freshTab({ cache: cacheOf({ last: 'all' }) })
+  tabMode.ensureTabMode()
+  assert.equal(tabMode.readTabMode(), 'all')
+  // Com escolha de verdade continua o Board (o padrão do épico).
+  freshTab({ cache: cacheOf({ last: 'all' }, { marketing: true, finance: false }) })
+  tabMode.ensureTabMode()
+  assert.equal(tabMode.readTabMode(), 'board')
+})
+
+test('Cópia local: "seen" só com modos conhecidos e sem repetir', () => {
+  freshTab({ cache: cacheOf({ seen: ['board', 'tudo', 'board', 'all'] }) })
+  assert.deepEqual(tabMode.readPrefsCache('u-luis').prefs.seen, ['board', 'all'])
+  assert.deepEqual(tabMode.cleanSeen('board'), [])
+})
+
+// ── v1.1: atalhos Alt+número ────────────────────────────────────────────────
+test('Atalhos: Alt+1 Board, Alt+2 Marketing, Alt+3 Financeiro, Alt+0 Tudo (tecla física, teclado numérico também)', () => {
+  const { modeForHotkeyCode } = cat
+  assert.equal(modeForHotkeyCode('Digit1'), 'board')
+  assert.equal(modeForHotkeyCode('Numpad2'), 'marketing')
+  assert.equal(modeForHotkeyCode('Digit3'), 'finance')
+  assert.equal(modeForHotkeyCode('Digit0'), 'all')
+  assert.equal(modeForHotkeyCode('Digit4'), null)
+  assert.equal(modeForHotkeyCode('KeyA'), null)
+  assert.equal(hotkeys.hotkeyLabel('board', false), 'Alt+1')
+  assert.equal(hotkeys.hotkeyLabel('all', true), '⌥0')
+})
+
+test('Atalhos: só os modos que a pessoa tem, nunca com Ctrl (AltGr), Shift ou Cmd, nem digitando', () => {
+  const ev = (over = {}) => ({ altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, code: 'Digit2', target: { tagName: 'BODY' }, ...over })
+  const { modeFromKeyEvent } = hotkeys
+  const all = ['board', 'marketing', 'all']
+  assert.equal(modeFromKeyEvent(ev(), all), 'marketing')
+  assert.equal(modeFromKeyEvent(ev(), ['board', 'all']), null)
+  assert.equal(modeFromKeyEvent(ev({ code: 'Digit0' }), ['board', 'all']), 'all')
+  assert.equal(modeFromKeyEvent(ev({ ctrlKey: true }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ shiftKey: true }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ metaKey: true }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ altKey: false }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ repeat: true }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ target: { tagName: 'INPUT', type: 'text' } }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ target: { tagName: 'INPUT', type: 'search' } }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ target: { tagName: 'TEXTAREA' } }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ target: { tagName: 'DIV', isContentEditable: true } }), all), null)
+  assert.equal(modeFromKeyEvent(ev({ target: { tagName: 'INPUT', type: 'checkbox' } }), all), 'marketing')
+  assert.equal(modeFromKeyEvent(ev({ target: { tagName: 'BUTTON' } }), all), 'marketing')
+})
+
+// ── v1.1: boas-vindas ───────────────────────────────────────────────────────
+test('Boas-vindas: título e duas linhas por modo, sem travessão, com o atalho do outro modo', () => {
+  const hotkey = (m) => hotkeys.hotkeyLabel(m, false)
+  for (const mode of ['board', 'marketing', 'finance', 'all']) {
+    const copy = welcome.welcomeCopy(mode, { finance: null, hotkey })
+    assert.equal(copy.lines.length, 2, mode)
+    assert.ok(copy.title.length > 0, mode)
+    for (const text of [copy.title, ...copy.lines]) assert.ok(!text.includes('—'), `${mode}: ${text}`)
+  }
+  assert.match(welcome.welcomeCopy('board', { finance: null, hotkey }).lines[1], /modo Tudo \(Alt\+0\)\.$/)
+  assert.match(welcome.welcomeCopy('all', { finance: null, hotkey }).lines[1], /Board no topo \(Alt\+1\)/)
+  // No celular (sem teclado) o texto não cita atalho.
+  for (const mode of ['board', 'all']) {
+    assert.ok(!/Alt|⌥/.test(welcome.welcomeCopy(mode, { finance: null, hotkey: null }).lines[1]), mode)
+  }
+  assert.equal(welcome.welcomeCopy('marketing', { finance: null, hotkey }).title, 'Você está no Nevo Marketing')
+})
+
+test('Boas-vindas do Financeiro conforme o papel: quem confere notas, quem lê, quem só vê o da ala', () => {
+  const hotkey = (m) => hotkeys.hotkeyLabel(m, false)
+  const line = (fin) => welcome.welcomeCopy('finance', { finance: fin, hotkey }).lines[0]
+  assert.match(line(finance()), /notas da equipe para conferir e pagar/)
+  assert.match(line(finance({ manager: false, marketing: false })), /resumo do ano/)
+  assert.match(line(finance({ hasRole: false, manager: false, marketing: true })), /financeiro da ala Marketing/)
 })

@@ -8,7 +8,6 @@
 import { computed } from 'vue'
 import { CheckCircle2, TrendingUp } from 'lucide-vue-next'
 import ProgressRing from '@/components/ui/ProgressRing.vue'
-import CountUp from '@/components/ui/CountUp.vue'
 
 const props = defineProps<{
   hero: { total: number; done: number; progress: number; overdue: number }
@@ -36,11 +35,10 @@ const completedThisWeek = computed(() =>
         :value="hero.progress"
         :size="148"
         :stroke="11"
-        glow
         :aria-label="`Progresso geral: ${hero.progress}%`"
       >
         <span class="prog-ring-number">
-          <CountUp class="prog-big" :value="hero.progress" />
+          <span class="prog-big">{{ hero.progress }}</span>
           <span class="prog-unit">%</span>
         </span>
       </ProgressRing>
@@ -49,7 +47,7 @@ const completedThisWeek = computed(() =>
         <div class="prog-fact">
           <CheckCircle2 :size="14" class="prog-fact-icon prog-fact-icon--done" />
           <span>
-            <strong><CountUp :value="hero.done" /></strong>
+            <strong>{{ hero.done }}</strong>
             de <strong>{{ hero.total }}</strong> tarefas concluídas
           </span>
         </div>

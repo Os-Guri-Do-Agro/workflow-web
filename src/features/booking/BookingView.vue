@@ -11,6 +11,8 @@
  *    reunião e os números. É o que responde "está funcionando?" sem clicar.
  * 2. Abas na ordem do uso real: quem abre esta tela no dia a dia quer ver as
  *    reuniões marcadas; tipos, horários e página se configuram uma vez.
+ *    "Com o time" (spec central/06) marca reunião entre colegas e abre mesmo
+ *    sem página; "Divulgar" é o kit para o link chegar em alguém.
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -23,9 +25,11 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Megaphone,
   PauseCircle,
   Settings2,
   TriangleAlert,
+  Users,
 } from 'lucide-vue-next'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -40,14 +44,20 @@ import AvailabilityPanel from './components/host/AvailabilityPanel.vue'
 import PageSettingsPanel from './components/host/PageSettingsPanel.vue'
 import ConflictsCard from './components/host/ConflictsCard.vue'
 import EmbedPanel from './components/host/EmbedPanel.vue'
+import SharePanel from './components/host/SharePanel.vue'
+import ShareReminder from './components/host/ShareReminder.vue'
+import TeamMeetingPanel from './components/team/TeamMeetingPanel.vue'
 import { useBookingRealtime, useBookingSettings, useHostBookings } from './composables/useBookingSettings'
+import { useShareKit } from './composables/useShareKit'
 import { browserTimeZone, formatTime, relativeDayLabel } from './booking-time'
 import './styles/booking.css'
 
-type Tab = 'reunioes' | 'tipos' | 'horarios' | 'pagina' | 'incorporar'
+type Tab = 'reunioes' | 'time' | 'divulgar' | 'tipos' | 'horarios' | 'pagina' | 'incorporar'
 
 const TABS: Array<{ key: Tab; label: string; short: string; icon: typeof CalendarCheck2 }> = [
   { key: 'reunioes', label: 'Reuniões', short: 'Reuniões', icon: CalendarCheck2 },
+  { key: 'time', label: 'Com o time', short: 'Time', icon: Users },
+  { key: 'divulgar', label: 'Divulgar', short: 'Divulgar', icon: Megaphone },
   { key: 'tipos', label: 'Tipos de reunião', short: 'Tipos', icon: CalendarRange },
   { key: 'horarios', label: 'Horários', short: 'Horários', icon: Clock4 },
   { key: 'pagina', label: 'Página', short: 'Página', icon: Settings2 },
@@ -75,6 +85,19 @@ const tab = computed<Tab>({
 })
 
 const googleOk = computed(() => !!data.value?.google.connected && data.value.google.healthy)
+
+// ─── Divulgar (spec central/06, K2) ─────────────────────────────────────────
+const { markShared } = useShareKit()
+/** No ar, nunca compartilhou e nunca recebeu reserva: o lembrete discreto. */
+const showShareReminder = computed(
+  () =>
+    !!page.value &&
+    page.value.active &&
+    googleOk.value &&
+    page.value.sharedAt === null &&
+    page.value.everBooked === false &&
+    tab.value !== 'divulgar',
+)
 
 // ─── Resumo ─────────────────────────────────────────────────────────────────
 
@@ -111,11 +134,14 @@ const tabCount = (key: Tab) => {
 const copied = ref(false)
 async function copyLink() {
   if (!page.value) return
+  // Retorno na hora (spec central/09, X1): "Copiado" antes do clipboard responder.
+  copied.value = true
+  setTimeout(() => (copied.value = false), 1600)
   try {
     await navigator.clipboard.writeText(page.value.publicUrl)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 1600)
+    void markShared('link')
   } catch {
+    copied.value = false
     showError('Não foi possível copiar. Selecione o link e copie manualmente.')
   }
 }
@@ -153,7 +179,10 @@ async function onGoogleChanged() {
   <div class="bv">
     <header class="bv__head">
       <h1>Agendamentos</h1>
-      <p>Sua página para clientes e parceiros marcarem reuniões com você, direto na sua agenda e com Google Meet.</p>
+      <p>
+        Sua página para clientes e parceiros marcarem reuniões com você, e as reuniões com o time, direto na sua
+        agenda e com Google Meet.
+      </p>
     </header>
 
     <div v-if="overview.isLoading.value" class="bv__loading">
@@ -173,13 +202,27 @@ async function onGoogleChanged() {
       </template>
     </EmptyState>
 
-    <PageSetup
-      v-else-if="!page"
-      :suggested-slug="data.suggestedSlug"
-      :public-base-url="data.publicBaseUrl"
-      :google="data.google"
-      @google-changed="onGoogleChanged"
-    />
+    <!-- Sem página: a reunião com o time não depende dela (spec central/06, T1). -->
+    <template v-else-if="!page">
+      <template v-if="tab === 'time'">
+        <button type="button" class="bk-back bv__back" @click="tab = 'reunioes'">Voltar para a criação da página</button>
+        <GoogleConnectionCard v-if="!googleOk" :google="data.google" @changed="onGoogleChanged" />
+        <TeamMeetingPanel :google="data.google" />
+      </template>
+      <template v-else>
+        <p class="bk-alert bk-alert--info bv__team-entry">
+          <Users :size="15" />
+          <span>Quer só marcar uma reunião com o time? Não precisa de página: o Nevo acha o horário livre de todos.</span>
+          <button type="button" class="bk-btn bk-btn--sm" data-team-entry @click="tab = 'time'">Marcar com o time</button>
+        </p>
+        <PageSetup
+          :suggested-slug="data.suggestedSlug"
+          :public-base-url="data.publicBaseUrl"
+          :google="data.google"
+          @google-changed="onGoogleChanged"
+        />
+      </template>
+    </template>
 
     <template v-else>
       <!-- Na aba Página o mesmo cartão já aparece no lugar dele. -->
@@ -254,6 +297,8 @@ async function onGoogleChanged() {
         </div>
       </section>
 
+      <ShareReminder v-if="showShareReminder" @open="tab = 'divulgar'" />
+
       <p v-if="!page.active" class="bk-alert bk-alert--warn bv__paused">
         <PauseCircle :size="16" />
         <span>Sua página está pausada: o link responde que a agenda não está recebendo agendamentos.</span>
@@ -283,6 +328,8 @@ async function onGoogleChanged() {
 
       <div class="bv__panel" role="tabpanel">
         <BookingsPanel v-if="tab === 'reunioes'" :public-url="page.publicUrl" :event-types="page.eventTypes" />
+        <TeamMeetingPanel v-else-if="tab === 'time'" :google="data.google" />
+        <SharePanel v-else-if="tab === 'divulgar'" :page="page" :google-ok="googleOk" />
         <EventTypesPanel v-else-if="tab === 'tipos'" :page="page" />
         <template v-else-if="tab === 'horarios'">
           <AvailabilityPanel :page="page" />
@@ -544,7 +591,32 @@ button.bv-stat:focus-visible {
   min-width: 0;
 }
 
+/* ─── Entrada "Com o time" sem página ─────────────────────────────────────── */
+
+.bv__team-entry {
+  align-items: center;
+}
+
+.bv__team-entry > span {
+  flex: 1;
+}
+
+.bv__back {
+  align-self: flex-start;
+}
+
 /* ─── Telas menores ───────────────────────────────────────────────────────── */
+
+/* Sete abas: abaixo de 1100 px vão com o rótulo curto (cabem em 768). */
+@media (max-width: 1100px) {
+  .bv__tab-label {
+    display: none;
+  }
+
+  .bv__tab-short {
+    display: inline;
+  }
+}
 
 @media (max-width: 900px) {
   .bv-sum__stats {
@@ -602,13 +674,18 @@ button.bv-stat:focus-visible {
     gap: 0;
   }
 
+  /* Sete abas não cabem em 375: a faixa rola de lado (a página não). */
   .bv__tab {
-    flex: 1 1 0;
+    flex: 1 0 auto;
     flex-direction: column;
     gap: 4px;
-    min-width: 0;
-    padding: 8px 4px 10px;
+    min-width: 58px;
+    padding: 8px 6px 10px;
     font-size: 12px;
+  }
+
+  .bv__team-entry {
+    flex-wrap: wrap;
   }
 
   .bv__tab-label {

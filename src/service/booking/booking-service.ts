@@ -94,6 +94,10 @@ export interface BookingPage {
   dailyLimit?: number | null
   /** Agendas extras que contam como ocupado (a principal conta sempre). */
   busyCalendarIds?: string[]
+  /** Primeira vez que usou o kit de divulgação (null = nunca; spec central/06). */
+  sharedAt?: string | null
+  /** Já recebeu alguma reserva (qualquer status). */
+  everBooked?: boolean
   publicUrl: string
   eventTypes: BookingEventType[]
 }

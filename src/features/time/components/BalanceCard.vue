@@ -34,7 +34,7 @@ const range = computed(() => {
   void hoje.value
   return escopo.value === 'week' ? currentWeek() : currentMonth()
 })
-const { data, isLoading } = useBalance(range)
+const { data, isLoading, isError, refetch } = useBalance(range)
 
 /**
  * O saldo que ATRAVESSA os meses, desde o primeiro apontamento.
@@ -147,6 +147,13 @@ const progresso = computed(() => {
 
     <p v-if="isLoading" class="bal-loading">Calculando…</p>
 
+    <!-- Falha não pode virar card vazio: quem olha o saldo precisa saber que
+         o número não veio, e poder pedir de novo. -->
+    <p v-else-if="isError && !data" class="bal-error" role="alert">
+      Não deu para calcular o saldo agora.
+      <button type="button" class="bal-retry" @click="refetch()">Tentar de novo</button>
+    </p>
+
     <template v-else-if="data">
       <!--
         O número grande é o SALDO ACUMULADO, não o do período.
@@ -211,6 +218,7 @@ const progresso = computed(() => {
       <div
         class="bal-bar"
         role="progressbar"
+        aria-label="Meta de hoje cumprida"
         :aria-valuenow="progresso"
         aria-valuemin="0"
         aria-valuemax="100"
@@ -237,6 +245,25 @@ const progresso = computed(() => {
 </template>
 
 <style scoped>
+.bal-error {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.bal-retry {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .bal {
   display: flex;
   flex-direction: column;

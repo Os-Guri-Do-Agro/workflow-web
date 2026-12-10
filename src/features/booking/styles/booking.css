@@ -64,7 +64,23 @@
     border-color var(--motion-fast) var(--motion-ease),
     background var(--motion-fast) var(--motion-ease),
     color var(--motion-fast) var(--motion-ease),
-    filter var(--motion-fast) var(--motion-ease);
+    filter var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+/* Retorno imediato ao toque (spec central/09, X1). */
+.bk-btn:active:not(:disabled),
+.bk-icon-btn:active:not(:disabled),
+.bk-seg__btn:active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bk-btn:active:not(:disabled),
+  .bk-icon-btn:active:not(:disabled),
+  .bk-seg__btn:active {
+    transform: none;
+  }
 }
 
 .bk-btn:hover:not(:disabled) {

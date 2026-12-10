@@ -245,6 +245,15 @@ const files = computed(() => filesQuery.data.value?.items ?? [])
 const total = computed(() => filesQuery.data.value?.total ?? 0)
 const pageSize = computed(() => filesQuery.data.value?.pageSize ?? 50)
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+
+// Excluir ou mover o último arquivo da última página deixava a pessoa numa
+// página que não existe mais: "pasta vazia" e sem paginador para voltar.
+watch(totalPages, (pages) => {
+  if (page.value > pages) page.value = pages
+})
+
+/** Erro ao listar é erro, não "pasta vazia" (que parecia perda de arquivo). */
+const listError = computed(() => filesQuery.isError.value && files.value.length === 0)
 const counts = computed(
   () =>
     filesQuery.data.value?.counts ?? {
@@ -307,15 +316,15 @@ const fileMut = useDriveFileMutations()
 
 const dropRef = ref<InstanceType<typeof UploadDropzone> | null>(null)
 
-function uploader(file: File, onProgress: (percent: number) => void) {
-  return driveService.upload(
-    file,
-    {
-      companyId: selectedCompanyId.value,
-      folderId: folderId.value,
-    },
-    onProgress,
-  )
+type UploadTarget = { companyId: string | null; folderId: string | null }
+
+/** O destino de agora; a fila guarda uma cópia por arquivo na hora em que ele entra. */
+function uploadTarget(): UploadTarget {
+  return { companyId: selectedCompanyId.value, folderId: folderId.value }
+}
+
+function uploader(file: File, onProgress: (percent: number) => void, target?: unknown) {
+  return driveService.upload(file, (target as UploadTarget | undefined) ?? uploadTarget(), onProgress)
 }
 
 // ─── Abrir / baixar (URL assinada fresca) ────────────────────────────────────
@@ -685,6 +694,7 @@ const loading = computed(() => filesQuery.isLoading.value)
         ref="dropRef"
         class="drive-main"
         :uploader="uploader"
+        :target="uploadTarget"
         :max-bytes="DRIVE_MAX_FILE_BYTES_CLIENT"
         @uploaded="fileMut.invalidate()"
       >
@@ -735,11 +745,19 @@ const loading = computed(() => filesQuery.isLoading.value)
           </template>
         </nav>
         <p v-else class="drive-results" aria-live="polite">
-          {{ total }} resultado(s) para "{{ debouncedSearch }}"
+          {{ total }} {{ total === 1 ? 'resultado' : 'resultados' }} para "{{ debouncedSearch }}"
         </p>
 
         <!-- Conteúdo -->
-        <div v-if="loading" class="drive-loading">
+        <div v-if="listError" class="drive-error" role="alert">
+          <p class="drive-error-title">Não foi possível carregar os arquivos</p>
+          <p class="drive-error-text">
+            {{ getApiErrorMessage(filesQuery.error.value, 'Verifique a conexão e tente de novo.') }}
+          </p>
+          <button type="button" class="drive-btn press" @click="filesQuery.refetch()">Tentar de novo</button>
+        </div>
+
+        <div v-else-if="loading" class="drive-loading">
           <Skeleton v-for="n in 6" :key="n" type="card" />
         </div>
 
@@ -1184,6 +1202,30 @@ const loading = computed(() => filesQuery.isLoading.value)
   font-size: 12px;
 }
 
+.drive-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px 20px;
+  border: 1px solid color-mix(in srgb, var(--err) 35%, var(--border));
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.drive-error-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.drive-error-text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
 .drive-loading {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -1204,8 +1246,14 @@ const loading = computed(() => filesQuery.isLoading.value)
 }
 
 @media (max-width: 900px) {
+  /* Em coluna, o `flex-start` deixava a área principal do tamanho do conteúdo
+     (a faixa de Recentes, 960 px) e o cartão do espaço estourava a tela. */
   .drive-body {
     flex-direction: column;
+    align-items: stretch;
+  }
+  .drive-main {
+    width: 100%;
   }
 }
 </style>

@@ -29,6 +29,7 @@ const INBOX_LABEL: Record<string, string> = {
   ACTIVITY_STATUS: 'Status da tarefa',
   COMMENT: 'Comentário',
   COMMENT_MENTION: 'Menção',
+  COMMENT_REPLY: 'Resposta',
   DEPLOY: 'Deploy',
   DEPLOY_FAILED: 'Deploy falhou',
   MEETING: 'Reunião',
@@ -68,6 +69,16 @@ const INBOX_LABEL: Record<string, string> = {
   FINANCE_DIGEST: 'Resumo do financeiro',
   FINANCE_TEAM_CHANGED: 'Equipe do financeiro',
   FINANCE_MANAGER_NEEDED: 'Financeiro sem responsável',
+  // Notas inteligentes e Pix (spec central/04).
+  FINANCE_PAYMENT_CHANGED: 'Dados de recebimento alterados',
+  FINANCE_PAYMENT_REQUESTED: 'Pedido dos dados de recebimento',
+  FINANCE_PAYMENT_VIEWED: 'Dados de recebimento vistos',
+  FINANCE_INVOICE_REQUESTED: 'Pedido de nota mensal',
+  FINANCE_INVOICE_ANSWERED: 'Resposta ao pedido de nota',
+  FINANCE_SELF_ACTION: 'Responsável na própria nota',
+  // Reunião com o time (spec central/06): atravessa empresas no sino.
+  TEAM_MEETING_INVITE: 'Reunião com o time',
+  TEAM_MEETING_CANCELED: 'Reunião cancelada',
 }
 
 export function inboxTypeLabel(type: string | null | undefined): string {

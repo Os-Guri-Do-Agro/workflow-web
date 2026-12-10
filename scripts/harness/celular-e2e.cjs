@@ -179,6 +179,8 @@ async function statusOf(db, id) {
 ;(async () => {
   const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PGPORT}/${process.env.HARNESS_DB ?? 'wf'}` })
   await db.connect()
+  // Sem a faixa de boas-vindas dos modos no topo do conteúdo (spec central/01 v1.1).
+  await require('./modes-seen.cjs').markModesSeen(db)
   const company = (await db.query(`SELECT id FROM "Company" WHERE name='PetJourney'`)).rows[0].id
   const month = (
     await db.query(
@@ -359,8 +361,21 @@ async function statusOf(db, id) {
       check('fechar a folha não move nada', crashNow.status === 'TODO', crashNow.status)
 
       // Revisados sem as três plataformas: recusado na folha com a mesma frase do menu.
+      // Desde dez/2026 (b910123) o que a tarefa testa vem das TAGS dela, e as tags
+      // do seed não pedem nada no harness: uma tag temporária pede as três.
       const pushId = await byTitle('Push de lembrete de vacina')
       await db.query(`DELETE FROM "ActivityTestCheck" WHERE "activityId"=$1`, [pushId])
+      const testTagId = `e2e-cel-tag-${Date.now().toString(36)}`
+      await db.query(
+        `INSERT INTO "Tag"(id, name, slug, color, "companyId", "updatedAt", "testPlatforms")
+         VALUES ($1, 'e2e teste', $1, 'blue', $2, now(), ARRAY['WEB','IOS','ANDROID']::"TestPlatform"[])`,
+        [testTagId, company],
+      )
+      await db.query(`INSERT INTO "ActivityTag" ("activityId", "tagId") VALUES ($1, $2)`, [pushId, testTagId])
+      cleanups.push(async () => {
+        await db.query(`DELETE FROM "ActivityTag" WHERE "tagId"=$1`, [testTagId])
+        await db.query(`DELETE FROM "Tag" WHERE id=$1`, [testTagId])
+      })
       await page.reload({ waitUntil: 'domcontentloaded' })
       await page.waitForLoadState('networkidle').catch(() => {})
       await page.addStyleTag({ content: '#__vue-devtools-container__{display:none!important}' }).catch(() => {})

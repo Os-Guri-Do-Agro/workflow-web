@@ -8,6 +8,9 @@ import { useAppMode } from '@/composables/useAppMode'
 import { useToast } from '@/composables/useToast'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import driveService, { type DriveFile } from '@/service/drive/drive-service'
+import { hotkeyLabel } from '@/features/modes/mode-hotkeys'
+import { unpinWithUndo } from '@/features/modes/unpin-with-undo'
+import { cancelPrefetchRoute, prefetchRoute } from '@/composables/ux/prefetch'
 import ModePlate from './ModePlate.vue'
 
 /**
@@ -66,14 +69,27 @@ function pickMode(mode: ModeId) {
 
 const modeTitle = computed(() => app.modeDef.value.title)
 
+/**
+ * Fixar e desfixar mudam o menu na hora (otimista; a API recusando, volta e
+ * avisa, spec central/09 X2). Desfixar não pergunta: o aviso traz "Desfazer"
+ * (X3).
+ */
 async function togglePin(tool: NavTool) {
-  const on = !app.isPinned(tool.id)
-  const result = await app.setPinned(tool.id, on)
-  if (result === 'failed') {
-    toastError(on ? 'Não deu para fixar agora. Tente de novo.' : 'Não deu para tirar do menu agora. Tente de novo.')
-  } else if (result === 'local') {
-    toastInfo('Fixado neste navegador. Vale nos outros aparelhos quando o servidor terminar de atualizar.')
+  if (app.isPinned(tool.id)) {
+    unpinWithUndo(app, tool.id, tool.title)
+    return
   }
+  const result = await app.setPinned(tool.id, true)
+  if (result === 'failed') toastError('Não deu para fixar agora. Tente de novo.')
+  else if (result === 'local') toastInfo('Fixado neste navegador. Vale nos outros aparelhos quando o servidor terminar de atualizar.')
+}
+
+/** Passar o mouse ou o foco por 80 ms já baixa a tela (spec central/09, X4). */
+const prefetch = {
+  intent: (to: string | null | undefined) => {
+    if (to) prefetchRoute(to)
+  },
+  cancel: () => cancelPrefetchRoute(),
 }
 
 // ── Arquivos recentes do Drive (D7) ─────────────────────────────────────────
@@ -149,6 +165,8 @@ onMounted(() => {
           class="launcher__mode"
           :class="{ 'is-current': m === app.mode.value }"
           :aria-current="m === app.mode.value ? 'true' : undefined"
+          :aria-keyshortcuts="`Alt+${MODES[m].hotkey}`"
+          :title="`${MODES[m].title} (${hotkeyLabel(m)})`"
           :data-launcher-mode="m"
           @click="pickMode(m)"
         >
@@ -158,27 +176,40 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="launcher__section launcher__tools" aria-labelledby="launcher-tools">
-      <h3 id="launcher-tools" class="launcher__label">
-        Ferramentas
-        <span class="launcher__hint">O alfinete fixa no menu do modo {{ modeTitle }}</span>
-      </h3>
+    <!-- As ferramentas não levam um título "Ferramentas" por cima: os grupos
+         (Trabalho, Pessoal, Empresa, Ferramentas...) já são os títulos, e o
+         rótulo repetido virava "Ferramentas / Ferramentas" na busca. -->
+    <section class="launcher__section launcher__tools" aria-label="Ferramentas">
+      <p class="launcher__tip">
+        <Pin :size="12" aria-hidden="true" />
+        <span>O alfinete fixa a ferramenta no menu do modo {{ modeTitle }}.</span>
+      </p>
       <p v-if="!groups.length" class="launcher__empty">Nenhuma ferramenta com "{{ query }}".</p>
       <div v-for="g in groups" :key="g.group" class="launcher__group" role="group" :aria-label="g.group">
         <p class="launcher__group-name">{{ g.group }}</p>
         <ul class="launcher__list">
           <li v-for="tool in g.tools" :key="tool.id" class="launcher__row" :data-launcher-tool="tool.id">
-            <RouterLink :to="hrefOf(tool)" class="launcher__tool" @click="emit('close')">
+            <RouterLink
+              :to="hrefOf(tool)"
+              class="launcher__tool"
+              @click="emit('close')"
+              @pointerenter="prefetch.intent(hrefOf(tool))"
+              @pointerleave="prefetch.cancel()"
+              @focus="prefetch.intent(hrefOf(tool))"
+            >
               <component :is="tool.icon" :size="15" class="launcher__tool-icon" aria-hidden="true" />
               <span class="launcher__tool-name">{{ tool.title }}</span>
             </RouterLink>
+            <!-- Já é do menu do modo: um visto discreto no lugar do alfinete
+                 (o "No menu" escrito em toda linha do Board era ruído). -->
             <span
               v-if="app.isInModeByDefault(tool.id)"
               class="launcher__inmenu"
+              data-in-menu
               :title="`Já está no menu do modo ${modeTitle}`"
             >
-              <Check :size="13" aria-hidden="true" />
-              No menu
+              <Check :size="14" aria-hidden="true" />
+              <span class="launcher__sr">Já está no menu</span>
             </span>
             <button
               v-else
@@ -207,7 +238,14 @@ onMounted(() => {
       <h3 id="launcher-files" class="launcher__label">Arquivos recentes</h3>
       <ul v-if="recent.length" class="launcher__list">
         <li v-for="r in recent" :key="r.file.id">
-          <a :href="r.href" class="launcher__tool" @click.prevent="openFile(r.href)">
+          <a
+            :href="r.href"
+            class="launcher__tool"
+            @click.prevent="openFile(r.href)"
+            @pointerenter="prefetch.intent(r.href)"
+            @pointerleave="prefetch.cancel()"
+            @focus="prefetch.intent(r.href)"
+          >
             <FileText :size="15" class="launcher__tool-icon" aria-hidden="true" />
             <span class="launcher__tool-name">{{ r.file.name }}</span>
             <span class="launcher__meta">{{ sizeLabel(r.file.size) }}</span>
@@ -278,10 +316,27 @@ onMounted(() => {
   font-weight: 700;
 }
 
-.launcher__hint {
+/* Uma linha que explica o alfinete, antes da lista (não compete com os grupos). */
+.launcher__tip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 2px 8px;
   color: var(--text-3);
   font-size: 12px;
-  font-weight: 500;
+}
+
+.launcher__tip svg {
+  flex: none;
+}
+
+.launcher__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .launcher__modes {
@@ -312,6 +367,37 @@ onMounted(() => {
   color: var(--text);
 }
 
+/* Retorno na hora ao apertar (spec central/09, X1), com a curva padrão (X6). */
+.launcher__mode,
+.launcher__pin {
+  transition: transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.launcher__mode:active {
+  transform: scale(0.98);
+}
+
+/* Alvo pequeno: o mesmo retorno precisa de um pouco mais de escala para ser visto. */
+.launcher__pin:active {
+  transform: scale(0.92);
+}
+
+.launcher__tool:active {
+  background: var(--surface-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher__mode,
+  .launcher__pin {
+    transition: none;
+  }
+
+  .launcher__mode:active,
+  .launcher__pin:active {
+    transform: none;
+  }
+}
+
 .launcher__mode.is-current {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -324,14 +410,14 @@ onMounted(() => {
 }
 
 .launcher__group + .launcher__group {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .launcher__group-name {
   margin: 0 2px 2px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .launcher__list {
@@ -400,12 +486,12 @@ onMounted(() => {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-4);
+  color: var(--text-3);
   cursor: pointer;
 }
 
 .launcher__row:hover .launcher__pin {
-  color: var(--text-2);
+  color: var(--text);
 }
 
 .launcher__pin:hover {
@@ -422,15 +508,15 @@ onMounted(() => {
   outline-offset: -2px;
 }
 
+/* Mesma largura do alfinete: a coluna da direita fica alinhada. */
 .launcher__inmenu {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  position: relative;
+  display: grid;
+  place-items: center;
   flex: none;
-  padding: 0 6px;
-  color: var(--text-3);
-  font-size: 12px;
-  white-space: nowrap;
+  width: 30px;
+  height: 30px;
+  color: var(--text-4);
 }
 
 .launcher__empty {
@@ -445,10 +531,10 @@ onMounted(() => {
     min-height: 44px;
   }
 
-  .launcher__pin {
+  .launcher__pin,
+  .launcher__inmenu {
     width: 44px;
     height: 44px;
-    color: var(--text-3);
   }
 }
 </style>

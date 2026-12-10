@@ -103,7 +103,19 @@ async function confirmSelfChange() {
 }
 
 function toggleInvoice(r: FinanceMemberRow, on: boolean) {
-  void save(r, { sendsInvoice: on }, on ? `${r.name} passa a enviar nota todo mês.` : `${r.name} saiu das notas esperadas.`)
+  void save(
+    r,
+    { sendsInvoice: on },
+    on ? `Pedido enviado a ${r.name}: a nota passa a contar quando a pessoa aceitar.` : `${r.name} saiu das notas esperadas.`,
+  )
+}
+
+/** A pessoa precisa aceitar o pedido (auditoria M2): "Sim" só depois do aceite. */
+function consentLabel(r: FinanceMemberRow): string {
+  if (!r.sendsInvoice) return r.invoiceConsent === 'declined' ? 'Recusou' : 'Não'
+  if (r.invoiceConsent === 'pending') return 'Aguardando aceite'
+  if (r.invoiceConsent === 'declined') return 'Recusou'
+  return 'Sim'
 }
 function saveDueDay(r: FinanceMemberRow, raw: string) {
   const v = raw.trim() === '' ? null : Number(raw)
@@ -175,6 +187,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
           <label class="fm-checkline">
             <input type="checkbox" :checked="r.sendsInvoice" :disabled="busy[r.userId]" @change="toggleInvoice(r, ($event.target as HTMLInputElement).checked)" />
             Envia nota fiscal todo mês
+            <span v-if="r.sendsInvoice && r.invoiceConsent !== 'accepted'" class="fm-sub">({{ consentLabel(r) }})</span>
           </label>
           <div v-if="r.sendsInvoice" class="fm-grid2">
             <label class="mk-field">
@@ -249,7 +262,7 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
                   :disabled="busy[r.userId]"
                   @change="toggleInvoice(r, ($event.target as HTMLInputElement).checked)"
                 />
-                <span class="fm-sub">{{ r.sendsInvoice ? 'Sim' : 'Não' }}</span>
+                <span class="fm-sub" :data-consent="r.invoiceConsent ?? undefined">{{ consentLabel(r) }}</span>
               </label>
             </td>
             <td v-if="!bootstrap" class="fst-num">

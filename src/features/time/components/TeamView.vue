@@ -246,12 +246,12 @@ const myPlace = computed(() => (myRow.value && scores(myRow.value) ? myRow.value
       <Skeleton v-for="i in 5" :key="i" type="row" height="22px" />
     </div>
 
-    <!-- Servidor ainda restringe a visão a ADMIN (deploy da API pendente) -->
+    <!-- O servidor recusou a visão de equipe nesta empresa (403/404) -->
     <EmptyState
       v-else-if="isForbidden"
       :icon="Lock"
       title="Ranking indisponível nesta empresa"
-      description="O servidor ainda está com a visão de equipe restrita a administradores. Assim que a API for atualizada, o placar aparece aqui para todo mundo."
+      description="Você não tem acesso ao placar desta empresa. Peça a um administrador para conferir o seu papel nela."
     >
       <template #action>
         <button class="team-retry" type="button" @click="refetch">Tentar de novo</button>

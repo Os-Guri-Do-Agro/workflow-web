@@ -227,6 +227,25 @@ const deliveryLayout = computed(() => {
     })),
   }
 })
+/**
+ * Resumo do ANO à vista (spec central/08-telas-do-dia, D10). Os totais do
+ * `/company/:id/roadmap` são da história inteira da empresa: a linha não
+ * mudava ao trocar de ano e contradizia as colunas dos meses. Aqui a conta sai
+ * das mesmas entregas que as colunas desenham.
+ */
+const yearTotals = computed(() => {
+  let scheduled = 0
+  let completed = 0
+  let overdue = 0
+  for (let m = 0; m < 12; m++) {
+    const ds = props.rm.monthByKey(monthKeyOf(year.value, m))?.deliveries ?? []
+    scheduled += ds.length
+    completed += ds.filter((d) => d.status === 'DONE').length
+    overdue += ds.filter((d) => d.overdue).length
+  }
+  return { scheduled, completed, overdue }
+})
+
 const undatedLabel = computed(() => {
   const n = props.rm.totals.value.undated
   if (!n) return ''
@@ -340,8 +359,11 @@ watch(
       </button>
     </div>
     <p class="ryv-summary">
-      {{ rm.totals.value.scheduled }} com prazo · {{ rm.totals.value.completed }} concluídas
-      <strong v-if="rm.totals.value.overdue" class="ryv-late">· {{ rm.totals.value.overdue }} atrasadas</strong>
+      {{ yearTotals.scheduled }} com prazo em {{ year }} · {{ yearTotals.completed }}
+      {{ yearTotals.completed === 1 ? 'concluída' : 'concluídas' }}
+      <strong v-if="yearTotals.overdue" class="ryv-late">
+        · {{ yearTotals.overdue }} {{ yearTotals.overdue === 1 ? 'atrasada' : 'atrasadas' }}
+      </strong>
       <span v-if="undatedLabel"> · {{ undatedLabel }}</span>
       <span v-if="rm.milestonesUnavailable.value" class="ryv-late"> · marcos indisponíveis agora</span>
     </p>

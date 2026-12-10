@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { toast as sonner } from 'vue-sonner'
+import { undoToast } from '@/composables/ux/undo-toast'
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info'
 
@@ -40,5 +41,7 @@ export function useToast() {
     error: (msg: string) => showToast(msg, 'error'),
     warning: (msg: string) => showToast(msg, 'warning'),
     info: (msg: string) => showToast(msg, 'info'),
+    /** Toast "Desfazer" de 6 s (spec central/09, X3). Ver `composables/ux/undo-toast.ts`. */
+    undo: undoToast,
   }
 }

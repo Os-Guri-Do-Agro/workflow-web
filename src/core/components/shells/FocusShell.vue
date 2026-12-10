@@ -16,10 +16,12 @@ import ModeSwitcher from './shared/ModeSwitcher.vue'
 import AppLauncher from './shared/AppLauncher.vue'
 import { useNavQuarters } from '@/composables/useNavQuarters'
 import { useAppMode } from '@/composables/useAppMode'
-import { useToast } from '@/composables/useToast'
+import { unpinWithUndo } from '@/features/modes/unpin-with-undo'
+import { cancelPrefetchRoute, prefetchRoute } from '@/composables/ux/prefetch'
 import { offMenuLabel, toolForPath, type MenuItem } from '@/config/nav-catalog'
 import { cardOrigin, marketingSectionTitle } from '@/features/marketing/marketing-nav'
 import { SHELL_DRAWS_MARKETING_MENU } from '@/features/modes/shell-menu'
+import ModeWelcome from '@/features/modes/ModeWelcome.vue'
 
 defineEmits<{
   'open-command-palette': []
@@ -28,7 +30,13 @@ defineEmits<{
 const route = useRoute()
 const router = useRouter()
 const app = useAppMode()
-const { error: toastError } = useToast()
+/** Passar o mouse ou o foco por 80 ms já baixa a tela (spec central/09, X4). */
+const prefetch = {
+  intent: (to: string | null | undefined) => {
+    if (to) prefetchRoute(to)
+  },
+  cancel: () => cancelPrefetchRoute(),
+}
 
 // O rail e a coluna de contexto desenham o menu do modo; no Marketing, o da ala (M9).
 provide(
@@ -87,9 +95,9 @@ const currentLabel = computed(() => {
   return offMenuLabel(path) ?? 'Nevo'
 })
 
-async function unpin(item: MenuItem) {
-  const result = await app.setPinned(item.id, false)
-  if (result === 'failed') toastError('Não deu para tirar do menu agora. Tente de novo.')
+/** Desfixar: sai na hora, com "Desfazer" no aviso (spec central/09, X3). */
+function unpin(item: MenuItem) {
+  unpinWithUndo(app, item.id, item.title)
 }
 
 const openQuarter = ref<string | null>(null)
@@ -142,6 +150,9 @@ const showTasks = computed(() =>
             :aria-label="item.title"
             :aria-current="isActive(item) ? 'page' : undefined"
             @click="router.push(item.to)"
+            @pointerenter="prefetch.intent(item.to)"
+            @pointerleave="prefetch.cancel()"
+            @focus="prefetch.intent(item.to)"
           >
             <component :is="item.icon" :size="16" />
             <span v-if="isActive(item)" class="rail-indicator" />
@@ -228,6 +239,9 @@ const showTasks = computed(() =>
                   :data-tool="item.id"
                   :aria-current="isActive(item) ? 'page' : undefined"
                   @click="router.push(item.to)"
+                  @pointerenter="prefetch.intent(item.to)"
+                  @pointerleave="prefetch.cancel()"
+                  @focus="prefetch.intent(item.to)"
                 >
                   <component :is="item.icon" :size="12" class="quick-icon" />
                   <span class="quick-label">{{ item.title }}</span>
@@ -266,6 +280,7 @@ const showTasks = computed(() =>
         <ThemeToggle />
       </header>
       <div class="main-scroll">
+        <ModeWelcome />
         <slot />
       </div>
     </main>

@@ -1,0 +1,153 @@
+/*
+ * Movimento e retorno de toque (spec central/09, X1 e X6).
+ *
+ * Valores: `--motion-fast` 120 ms, `--motion` 200 ms, `--motion-slow` 320 ms,
+ * `--motion-ease` (padrão) e `--motion-ease-sheet` (folha e painel). Vêm de
+ * `plugins/motion.ts` pelo `applyThemeTokens`. Aqui só se usa a variável:
+ * componente novo NUNCA escreve duração ou curva solta.
+ *
+ * Só `opacity` e `transform` se movem. Com `prefers-reduced-motion` o reset.css
+ * zera as transições; o pressionado troca a escala por escurecimento.
+ */
+
+/* ── X1: estado pressionado ──────────────────────────────────────────────────
+ * Todo botão do app afunda 2% enquanto é pressionado. `:where()` deixa a regra
+ * com especificidade zero: qualquer componente que já desenha o próprio
+ * pressionado (ou a própria transição) ganha dela sem `!important`.
+ * Fora: desabilitado, o que é arrastável e quem pede `data-no-press`. */
+:where(button, [role='button'], .press) {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    filter var(--motion-fast) var(--motion-ease);
+}
+
+:where(button, [role='button'], .press):active:where(
+    :not(:disabled, [aria-disabled='true'], [draggable='true'], [data-no-press])
+  ) {
+  transform: scale(0.98);
+}
+
+/* Quem pede `.press` de propósito (ou `v-press`) ganha com a força de antes:
+ * vence um `transform` de hover do próprio componente. */
+.press:active:not(:disabled, [aria-disabled='true'], [data-no-press]) {
+  transform: scale(0.98);
+}
+
+/* Linha de lista e card grande: escala em linha larga parece tremida; aqui o
+ * retorno é escurecer 5% por cima de qualquer fundo (sombra interna, que não
+ * troca o `background` do componente). `v-press="'row'"` aplica. */
+.press-row {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.press-row:active:not(:disabled, [aria-disabled='true']) {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, [role='button'], .press):active:where(
+      :not(:disabled, [aria-disabled='true'], [draggable='true'], [data-no-press])
+    ),
+  .press:active:not(:disabled, [aria-disabled='true'], [data-no-press]) {
+    transform: none;
+    filter: brightness(0.94);
+  }
+}
+
+/* ── X6: transições prontas para <Transition name="..."> ─────────────────────
+ * ux-fade   aparecer e sumir no lugar (troca de conteúdo, overlay de fundo)
+ * ux-pop    popover e menu: cresce 3% a partir da origem e some mais rápido
+ * ux-sheet  folha de baixo: sobe do pé com a curva de folha
+ * ux-panel  painel lateral: entra 24 px da direita
+ * ux-list   <TransitionGroup>: item entra, sai e os vizinhos deslizam.
+ *           O pai precisa de `position: relative` (o item que sai fica
+ *           absoluto para os outros já ocuparem o lugar). */
+.ux-fade-enter-active {
+  transition: opacity var(--motion) var(--motion-ease);
+}
+.ux-fade-leave-active {
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+.ux-fade-enter-from,
+.ux-fade-leave-to {
+  opacity: 0;
+}
+
+.ux-pop-enter-active {
+  transition:
+    opacity var(--motion) var(--motion-ease),
+    transform var(--motion) var(--motion-ease);
+}
+.ux-pop-leave-active {
+  transition:
+    opacity var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+.ux-pop-enter-from,
+.ux-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.ux-sheet-enter-active {
+  transition: transform var(--motion-slow) var(--motion-ease-sheet);
+}
+.ux-sheet-leave-active {
+  transition: transform var(--motion) var(--motion-ease-sheet);
+}
+.ux-sheet-enter-from,
+.ux-sheet-leave-to {
+  transform: translateY(100%);
+}
+
+.ux-panel-enter-active {
+  transition:
+    opacity var(--motion-slow) var(--motion-ease-sheet),
+    transform var(--motion-slow) var(--motion-ease-sheet);
+}
+.ux-panel-leave-active {
+  transition:
+    opacity var(--motion) var(--motion-ease-sheet),
+    transform var(--motion) var(--motion-ease-sheet);
+}
+.ux-panel-enter-from,
+.ux-panel-leave-to {
+  opacity: 0;
+  transform: translateX(24px);
+}
+
+.ux-list-enter-active,
+.ux-list-move {
+  transition:
+    opacity var(--motion) var(--motion-ease),
+    transform var(--motion) var(--motion-ease);
+}
+.ux-list-leave-active {
+  position: absolute;
+  inset-inline: 0;
+  transition:
+    opacity var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+.ux-list-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.ux-list-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ux-sheet-enter-from,
+  .ux-sheet-leave-to,
+  .ux-panel-enter-from,
+  .ux-panel-leave-to,
+  .ux-pop-enter-from,
+  .ux-pop-leave-to,
+  .ux-list-enter-from {
+    transform: none;
+  }
+}

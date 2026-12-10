@@ -5,9 +5,11 @@ import { createSharedComposable } from '@vueuse/core'
 import axios from 'axios'
 import {
   buildModeMenu,
+  hasRealChoice,
   isDefaultInMode,
   MODE_ORDER,
   MODES,
+  modesAvailable,
   ownerModeOf,
   toolById,
   type ModeId,
@@ -23,6 +25,7 @@ import { useMarketing } from '@/features/marketing/composables/useMarketing'
 import { useFinanceMe } from '@/features/finance/composables/useFinanceMe'
 import { currentMonthId } from '@/core/components/shells/shared/current-month'
 import {
+  cleanSeen,
   defaultCachedPrefs,
   onTabModeChange,
   readPrefsCache,
@@ -36,6 +39,7 @@ import {
 import {
   getUserPreferences,
   patchUserPreferences,
+  type ModesPreferences,
   type ModesPreferencesPatch,
 } from '@/service/user/user-preferences'
 import type { MarketingRole } from '@/service/marketing/marketing-core'
@@ -47,8 +51,8 @@ import type { MarketingRole } from '@/service/marketing/marketing-core'
  * - O modo é da ABA (`sessionStorage` `ui.mode`, em `features/modes/tab-mode.ts`,
  *   que o guard do router também usa). A rota dona e o `?modo=` são aplicados
  *   lá, no `beforeEach`.
- * - Disponível: Board = alguma empresa; Marketing = algum grupo da ala;
- *   Financeiro = `/finance/me.available`; Tudo = 2 ou mais dos anteriores (M5).
+ * - Disponível: Board e Tudo = alguma empresa (v1.1, M15); Marketing = algum
+ *   grupo da ala; Financeiro = `/finance/me.available`.
  * - Preferências da conta (`/user/preferences`) com cópia local em
  *   `ui.modePrefs`: o primeiro desenho do menu não espera a rede, e sem a
  *   tabela no servidor (503) a escolha vale neste navegador.
@@ -109,8 +113,23 @@ function applyLocal(prefs: CachedModePrefs, patch: ModesPreferencesPatch): Cache
     const list = patch.pins?.[mode]
     if (list) next.pins[mode] = [...list]
   }
+  // As boas-vindas vistas só crescem (a API soma igual).
+  if (patch.seen) next.seen = cleanSeen([...prefs.seen, ...patch.seen])
   if (next.remember && !next.default) next.remember = false
   return next
+}
+
+/**
+ * O que veio da conta, com os padrões no que falta. As boas-vindas vistas
+ * SOMAM às deste navegador: o "Entendi" dado com o servidor fora (ou antes da
+ * API com o campo) não volta a mostrar a faixa quando a leitura chega.
+ */
+function fromServer(modes: ModesPreferences): CachedModePrefs {
+  return {
+    ...defaultCachedPrefs(),
+    ...modes,
+    seen: cleanSeen([...cleanSeen(modes.seen), ...prefsState.value.seen]),
+  }
 }
 
 /** Sem a tabela no servidor (deploy antes da migration): fica só no navegador, sem erro na tela. */
@@ -130,9 +149,26 @@ function syncQueryCache() {
   if (userId) queryClient.setQueryData(preferencesKey(userId), { modes: prefsState.value })
 }
 
-/** Grava na conta (otimista na cópia local). */
+/**
+ * A API recusou: volta o que a pessoa escolheu nesta gravação (padrão,
+ * "lembrar" e os fixados dos modos enviados) ao que era antes (spec central/09,
+ * X2). O último modo e as boas-vindas vistas ficam: voltar com eles faria a
+ * faixa de boas-vindas reaparecer por causa da rede.
+ */
+function revertLocal(current: CachedModePrefs, before: CachedModePrefs, patch: ModesPreferencesPatch): CachedModePrefs {
+  const next: CachedModePrefs = { ...current, pins: { ...current.pins } }
+  if (patch.default !== undefined) next.default = before.default
+  if (patch.remember !== undefined) next.remember = before.remember
+  for (const mode of MODE_ORDER) {
+    if (patch.pins?.[mode]) next.pins[mode] = [...(before.pins[mode] ?? [])]
+  }
+  return next
+}
+
+/** Grava na conta (otimista na cópia local; recusa desfaz o que mudou). */
 async function savePrefs(patch: ModesPreferencesPatch): Promise<WriteResult> {
   if (!syncUser()) return 'failed'
+  const before = prefsState.value
   prefsState.value = applyLocal(prefsState.value, patch)
   persistCache()
   syncQueryCache()
@@ -141,14 +177,19 @@ async function savePrefs(patch: ModesPreferencesPatch): Promise<WriteResult> {
     const res = await patchUserPreferences(patch)
     pendingWrites--
     if (pendingWrites === 0 && res?.modes) {
-      prefsState.value = { ...defaultCachedPrefs(), ...res.modes }
+      prefsState.value = fromServer(res.modes)
       persistCache()
       syncQueryCache()
     }
     return 'saved'
   } catch (error) {
     pendingWrites--
-    if (!isPendingTable(error)) return 'failed'
+    if (!isPendingTable(error)) {
+      prefsState.value = revertLocal(prefsState.value, before, patch)
+      persistCache()
+      syncQueryCache()
+      return 'failed'
+    }
     localOnly = true
     return 'local'
   }
@@ -202,7 +243,7 @@ function useAppModeImpl() {
     ([data, failed]) => {
       if (prefsUser.value !== userId.value) return
       if (data?.modes && pendingWrites === 0 && !localOnly) {
-        prefsState.value = { ...defaultCachedPrefs(), ...data.modes }
+        prefsState.value = fromServer(data.modes)
         // `last` local mais novo que o do servidor (gravação na espera de 2 s) fica.
         if (lastTimer && tabMode.value) prefsState.value.last = tabMode.value
         persistCache()
@@ -273,18 +314,17 @@ function useAppModeImpl() {
   }))
 
   /**
-   * Modos que a pessoa tem (M5), na ordem da escolha. Sem empresa (freelancer
-   * da ala): só Marketing e, com o dinheiro da ala, Financeiro.
+   * Modos que a pessoa tem (M5 revisto na v1.1, M15), na ordem da escolha:
+   * quem tem empresa tem Board e Tudo (o menu completo); Marketing e
+   * Financeiro por acesso. Sem empresa (freelancer da ala): só Marketing e,
+   * com o dinheiro da ala, Financeiro.
    */
-  const availableModes = computed<ModeId[]>(() => {
-    const base: ModeId[] = []
-    if (hasCompany.value) base.push('board')
-    if (mktAccess.value) base.push('marketing')
-    if (finAccess.value?.available) base.push('finance')
-    // Tudo é o menu completo de quem tem empresa: sem o Board, não existe.
-    if (base.length >= 2 && hasCompany.value) base.push('all')
-    return base
-  })
+  const availableModes = computed<ModeId[]>(() =>
+    modesAvailable({ company: hasCompany.value, marketing: !!mktAccess.value, finance: !!finAccess.value?.available }),
+  )
+
+  /** Escolha de verdade (2 ou mais modos além do Tudo): a escolha na entrada e o "Escolher modo…" (M15). */
+  const realChoice = computed(() => hasRealChoice(availableModes.value))
 
   /** Tudo o que decide os modos já chegou do servidor (ou falhou e vale o que se sabia). */
   const availabilityKnown = computed(() => marketingKnown.value && financeKnown.value)
@@ -311,7 +351,7 @@ function useAppModeImpl() {
 
   const modeDef = computed(() => MODES[mode.value])
 
-  /** Mais de um modo: o seletor aparece (quem só tem o Board nem vê). */
+  /** Mais de um modo: o seletor aparece (com empresa, sempre: Board e Tudo). */
   const canSwitch = computed(() => availableModes.value.length >= 2)
 
   // ── Menu do modo ────────────────────────────────────────────────────────
@@ -353,6 +393,23 @@ function useAppModeImpl() {
     return savePrefs({ pins: { [m]: next } })
   }
 
+  /** "Desfazer" de um desfixar: a lista do modo volta exatamente como era (mesma ordem). */
+  function restorePins(m: ModeId, list: readonly string[]): Promise<WriteResult> {
+    return savePrefs({ pins: { [m]: [...list] } })
+  }
+
+  // ── Boas-vindas (v1.1, M17) ─────────────────────────────────────────────
+  /** As boas-vindas do modo já foram vistas (nesta conta). */
+  function hasSeen(m: ModeId): boolean {
+    return prefsState.value.seen.includes(m)
+  }
+
+  /** "Entendi": some na hora (otimista) e não volta em nenhum aparelho. */
+  async function markSeen(m: ModeId): Promise<WriteResult> {
+    if (hasSeen(m)) return 'saved'
+    return savePrefs({ seen: [m] })
+  }
+
   // ── Troca de modo ───────────────────────────────────────────────────────
   /**
    * Troca o modo desta aba. Marketing e Financeiro vão para a casa deles
@@ -391,6 +448,9 @@ function useAppModeImpl() {
     availabilityKnown,
     isAvailable,
     canSwitch,
+    realChoice,
+    hasSeen,
+    markSeen,
     access,
     hasCompany,
     prefs: prefsState,
@@ -402,6 +462,7 @@ function useAppModeImpl() {
     isPinned,
     isInModeByDefault,
     setPinned,
+    restorePins,
     switchMode,
     newTabHref,
     brand,

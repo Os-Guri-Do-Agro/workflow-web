@@ -24,7 +24,10 @@ onMounted(async () => {
     if (companyId && companyId !== workspaceStore.activeCompanyId) {
       workspaceStore.setActiveCompany(companyId)
     }
-    router.replace({ path: `/tasks/${monthId}`, query: { task: taskId, company: companyId } })
+    // `comment`: o aviso de menção abre a tarefa JÁ no comentário (o painel
+    // de comentários rola e destaca; spec central/10-comentarios).
+    const comment = typeof route.query.comment === 'string' ? route.query.comment : undefined
+    router.replace({ path: `/tasks/${monthId}`, query: { task: taskId, company: companyId, ...(comment ? { comment } : {}) } })
   } catch {
     failed.value = true
   }

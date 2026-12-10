@@ -557,3 +557,23 @@
     align-items: center;
   }
 }
+
+/* Retorno imediato ao toque (spec central/09, X1): botões do módulo, do
+   formulário da nota e do painel da nota afundam um pouco ao pressionar. */
+:is(.fm-page, .fm-sheet, .ndp) :is(.mk-btn, .mk-icon-btn, .fm-card) {
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    background var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+:is(.fm-page, .fm-sheet, .ndp) :is(.mk-btn, .mk-icon-btn, .fm-card):active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.fm-page, .fm-sheet, .ndp) :is(.mk-btn, .mk-icon-btn, .fm-card) {
+    transition: none;
+  }
+}

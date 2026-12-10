@@ -202,6 +202,8 @@ async function main() {
   }
   const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PGPORT}/${DB}` })
   await db.connect()
+  // Sem a faixa de boas-vindas dos modos no topo do conteúdo (spec central/01 v1.1).
+  await require('./modes-seen.cjs').markModesSeen(db)
   const cleanup = async () => {
     await db.query(`DELETE FROM "MarketingCard" WHERE "groupId" = $1 AND title LIKE 'E2E Rec%'`, [G])
   }

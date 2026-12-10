@@ -284,6 +284,8 @@ const enabledOf = (items) => items.filter((i) => !i.disabled && !i.record).map((
 ;(async () => {
   const db = new pg.Client({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.PGPORT ?? '55432'}/${DB}` })
   await db.connect()
+  // Sem a faixa de boas-vindas dos modos: ela empurra o board para baixo (spec central/01 v1.1).
+  await require('./modes-seen.cjs').markModesSeen(db)
   const q = async (sql, params) => (await db.query(sql, params)).rows
   const statusOf = async (id) => (await q(`SELECT status FROM "MarketingCard" WHERE id=$1`, [id]))[0]?.status
 

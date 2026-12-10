@@ -147,9 +147,14 @@ const bufferAfterItems = computed(() =>
 const noticeItems = computed(() => options(NOTICES, form.minNoticeMin, noticeLabel))
 const horizonItems = computed(() => options(HORIZONS, form.maxDaysAhead, (d) => `Até ${d} dias à frente`))
 const cutoffItems = computed(() => options(CUTOFFS, form.inviteeCutoffMin, cutoffItemLabel))
+/** Acima disso a tela avisa (o máximo continua 10; auditoria de 10/12, M1). */
+const RECOMMENDED_MAX_GUESTS = 3
 const guestItems = computed(() =>
   Array.from({ length: 11 }, (_, n) => ({
-    label: n === 0 ? 'Não permitir' : `Até ${n} ${n === 1 ? 'convidado' : 'convidados'}`,
+    label:
+      n === 0
+        ? 'Não permitir'
+        : `Até ${n} ${n === 1 ? 'convidado' : 'convidados'}${n === RECOMMENDED_MAX_GUESTS ? ' (recomendado)' : ''}`,
     value: n,
   })),
 )
@@ -621,6 +626,10 @@ async function save() {
             <span class="bk-label">Convidados extras</span>
             <AppSelect v-model="form.maxGuests" :items="guestItems" label="Convidados extras" />
             <span class="bk-hint">Quem marca pode trazer outras pessoas; elas entram no convite do Google.</span>
+            <span v-if="form.maxGuests > RECOMMENDED_MAX_GUESTS" class="bk-hint bk-hint--err" data-guests-warning>
+              Cada convidado extra recebe um convite do Google em seu nome. Com mais de {{ RECOMMENDED_MAX_GUESTS }},
+              qualquer pessoa com o link pode mandar convites seus para muitos e-mails de uma vez.
+            </span>
           </div>
         </template>
 

@@ -38,6 +38,7 @@ import { useAssistant } from '@/composables/useAssistant'
 import { useOnboarding } from '@/composables/useOnboarding'
 import { availableTools, MODES, type NavTool } from '@/config/nav-catalog'
 import { useAppMode } from '@/composables/useAppMode'
+import { hotkeyLabel } from '@/features/modes/mode-hotkeys'
 
 const router = useRouter()
 const activeCompanyStore = useActiveCompanyId()
@@ -102,6 +103,8 @@ interface Command {
   keywords?: string
   /** Sem o destaque letra a letra (tarefa achada pela chave ou pelo título). */
   plainLabel?: boolean
+  /** Atalho de teclado que faz o mesmo sem abrir a paleta (troca de modo: Alt+1...). */
+  kbd?: string
 }
 
 // ─── Tarefas pela chave ou pelo título (spec v2-uteis, U1) ───────────────────
@@ -198,7 +201,8 @@ const modeCommands = computed<Command[]>(() =>
         hint: m === app.mode.value ? 'Modo desta aba' : MODES[m].blurb,
         icon: MODES[m].icon,
         section: 'Modos',
-        keywords: `modo trocar ${MODES[m].title.toLowerCase()} ${MODES[m].blurb.toLowerCase()}`,
+        keywords: `modo trocar ${MODES[m].title.toLowerCase()} ${MODES[m].blurb.toLowerCase()} atalho alt`,
+        kbd: hotkeyLabel(m),
         action: () => {
           close()
           app.switchMode(m)
@@ -512,6 +516,7 @@ defineExpose({ open })
                   >{{ seg.text }}</span>
                 </span>
                 <span v-if="cmd.hint" class="cmd-hint">{{ cmd.hint }}</span>
+                <kbd v-if="cmd.kbd" class="cmd-kbd" :data-hotkey="cmd.id">{{ cmd.kbd }}</kbd>
                 <CornerDownLeft
                   v-if="flatList.indexOf(cmd) === selectedIndex"
                   :size="12"
@@ -667,6 +672,18 @@ defineExpose({ open })
   font-size: 11.5px;
   color: var(--text-4);
   flex-shrink: 0;
+}
+
+.cmd-kbd {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 .cmd-enter-icon {

@@ -1,6 +1,16 @@
 import { ref } from 'vue'
 import { jwtDecode } from 'jwt-decode'
-import { isModeId, MODES, ownerModeOf, type ModeId, type NavFinanceAccess } from '@/config/nav-catalog'
+import {
+  hasRealChoice,
+  isModeId,
+  lastOrDefaultMode,
+  MODE_IDS,
+  MODES,
+  modesAvailable,
+  ownerModeOf,
+  type ModeId,
+  type NavFinanceAccess,
+} from '@/config/nav-catalog'
 import type { MarketingRole } from '@/service/marketing/marketing-core'
 import { onSessionReset } from '@/service/session-hooks'
 import { safeSessionStorage, safeStorage } from '@/utils/safe-storage'
@@ -24,6 +34,8 @@ export interface CachedModePrefs {
   remember: boolean
   last: ModeId | null
   pins: Record<ModeId, string[]>
+  /** Modos em que as boas-vindas já foram vistas (v1.1, M17). */
+  seen: ModeId[]
 }
 
 export interface ModePrefsCache {
@@ -48,7 +60,14 @@ export function defaultCachedPrefs(): CachedModePrefs {
     remember: false,
     last: null,
     pins: { board: ['drive'], marketing: [], finance: [], all: [] },
+    seen: [],
   }
+}
+
+/** Modos conhecidos, sem repetir, na ordem dos modos (lista do navegador ou da API). */
+export function cleanSeen(raw: unknown): ModeId[] {
+  if (!Array.isArray(raw)) return []
+  return MODE_IDS.filter((m) => raw.includes(m))
 }
 
 // ─── Sessão (token) ──────────────────────────────────────────────────────────
@@ -156,6 +175,7 @@ export function readPrefsCache(userId = tokenInfo()?.sub): ModePrefsCache | null
         remember: p.remember === true,
         last: isModeId(p.last) ? p.last : null,
         pins: { ...base.pins, ...(typeof p.pins === 'object' && p.pins ? p.pins : {}) },
+        seen: cleanSeen(p.seen),
       },
       avail: {
         marketing: parsed.avail?.marketing === true,
@@ -174,25 +194,39 @@ export function writePrefsCache(cache: ModePrefsCache): void {
   safeStorage.setItem(PREFS_CACHE_KEY, JSON.stringify(cache))
 }
 
-/** O modo está disponível segundo o que se sabia da última vez (Board pelo token). */
+/** Modos que a pessoa tinha da última vez (Board e Tudo pelo token; ala e financeiro pela cópia). */
+function cachedModes(cache: ModePrefsCache | null, hasCompany: boolean): ModeId[] {
+  return modesAvailable({ company: hasCompany, marketing: !!cache?.avail.marketing, finance: !!cache?.avail.finance })
+}
+
+/** O modo está disponível segundo o que se sabia da última vez (Board e Tudo pelo token). */
 export function cachedAvailable(mode: ModeId, cache: ModePrefsCache | null, hasCompany: boolean): boolean {
-  const board = hasCompany
-  const marketing = !!cache?.avail.marketing
-  const finance = !!cache?.avail.finance
-  if (mode === 'board') return board
-  if (mode === 'marketing') return marketing
-  if (mode === 'finance') return finance
-  return board && [board, marketing, finance].filter(Boolean).length >= 2
+  return cachedModes(cache, hasCompany).includes(mode)
+}
+
+/**
+ * A cópia local SABE que a pessoa não tem escolha de verdade (só Board e
+ * Tudo): a ala e o financeiro já responderam alguma vez, e nenhum dos dois.
+ */
+function noRealChoiceCached(cache: ModePrefsCache | null, hasCompany: boolean): cache is ModePrefsCache {
+  return !!cache && hasCompany && cache.availKnown && !hasRealChoice(cachedModes(cache, hasCompany))
+}
+
+/** Aba nova de quem só tem Board e Tudo: o último que usou, Board como padrão (v1.1, M15). */
+function lastModeOf(cache: ModePrefsCache, hasCompany: boolean): ModeId {
+  return lastOrDefaultMode(cachedModes(cache, hasCompany), cache.prefs.last)
 }
 
 /**
  * Modo de uma aba que chega SEM modo numa tela que não é dona de modo (link
- * colado, aviso, favorito): o "Sempre entrar em" da pessoa, senão o Board (o
- * padrão, épico: Board não tem rota dona).
+ * colado, aviso, favorito): o "Sempre entrar em" da pessoa; quem só tem Board
+ * e Tudo, o último que usou (v1.1, M15); senão o Board (o padrão, épico:
+ * Board não tem rota dona).
  */
 export function fallbackTabMode(cache: ModePrefsCache | null, hasCompany: boolean): ModeId {
   const prefs = cache?.prefs
   if (prefs?.remember && prefs.default && cachedAvailable(prefs.default, cache, hasCompany)) return prefs.default
+  if (noRealChoiceCached(cache, hasCompany)) return lastModeOf(cache, hasCompany)
   // Sem empresa não há Board nem Tudo: quem chega aqui é da ala (freelancer).
   return hasCompany ? 'board' : 'marketing'
 }
@@ -238,17 +272,14 @@ export function decideHome(target: GuardTarget): ModeGuardDecision {
     const home = MODES[prefs.default].home
     return home === '/' ? { kind: 'pass' } : { kind: 'home', to: home }
   }
-  // Da última vez a pessoa só tinha o Board: entra direto, sem nem passar pela
-  // tela da escolha (o seletor aparece sozinho se ela ganhou outro modo).
-  if (cache && hasCompany && onlyBoardCached(cache)) {
-    writeTabMode('board')
+  // Da última vez a pessoa só tinha Board e Tudo (sem escolha de verdade):
+  // entra direto no último que usou, sem nem passar pela tela da escolha (o
+  // seletor mostra o Marketing ou o Financeiro sozinho se ela ganhou um deles).
+  if (noRealChoiceCached(cache, hasCompany)) {
+    writeTabMode(lastModeOf(cache, hasCompany))
     return { kind: 'pass' }
   }
   return { kind: 'choose' }
-}
-
-function onlyBoardCached(cache: ModePrefsCache): boolean {
-  return cache.availKnown && !cache.avail.marketing && !cache.avail.finance
 }
 
 /**
@@ -267,7 +298,7 @@ export function willChooseMode(path: string, search: string, hash: string): bool
   if (!hasCompany) return false
   const remembered = !!prefs?.remember && !!prefs.default && cachedAvailable(prefs.default, cache, hasCompany)
   if (remembered) return false
-  return !(cache && hasCompany && onlyBoardCached(cache))
+  return !noRealChoiceCached(cache, hasCompany)
 }
 
 /**

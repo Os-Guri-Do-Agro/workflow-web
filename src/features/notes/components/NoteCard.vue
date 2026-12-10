@@ -60,6 +60,7 @@ function onDragStart(event: DragEvent) {
       <span v-if="note.emoji" class="card__emoji" aria-hidden="true">{{ note.emoji }}</span>
       <h3 class="card__title">{{ note.title || 'Sem título' }}</h3>
       <button
+        v-if="!sharedWithMe"
         type="button"
         class="card__pin"
         :class="{ 'card__pin--on': note.isPinned }"

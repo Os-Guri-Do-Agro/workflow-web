@@ -50,6 +50,8 @@ export interface ActivityItem {
   tags?: Array<{ id: string; name: string; slug: string; color: string | null }>
   docCount?: number
   attachmentCount?: number
+  /** Capa do card: a primeira imagem anexada. API antiga não manda. */
+  coverUrl?: string | null
   /** Sinal do teste (só em "Em teste"; `null` = azul). API antiga não manda. */
   testSignal?: TestSignalView | null
   /** Teste por plataforma (só em "Em teste"; `null` = API sem o recurso). */

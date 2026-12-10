@@ -75,6 +75,8 @@ export interface TaskCardTask {
   responsibles?: Array<{ userId?: string; user: { id?: string; name: string } }>
   subtasks?: Array<{ id: string; title: string; status: string }>
   attachments?: Array<{ filename: string; url: string; mimeType?: string | null }>
+  /** Capa já escolhida pela API (o `/board` não traz a lista de anexos). */
+  coverUrl?: string | null
   /** A API devolve a linha da pivot; o card quer a tag. */
   tags?: Array<{ tag: TaskCardTag }>
   /** Contadores, nunca o conteúdo: markdown de spec não trafega em board. */
@@ -204,6 +206,8 @@ const IMAGE_FILE = /\.(jpe?g|png|gif|webp|avif)$/i
 const coverFailed = ref(false)
 const coverUrl = computed(() => {
   if (coverFailed.value) return null
+  // O /board recebe a capa pronta da API (`coverUrl`), sem a lista de anexos.
+  if (props.task.coverUrl) return props.task.coverUrl
   const image = props.task.attachments?.find(
     (a) => a.mimeType?.startsWith('image/') || IMAGE_FILE.test(a.filename),
   )
@@ -913,6 +917,14 @@ function cancelFromKey() {
   .card__more {
     opacity: 1;
     pointer-events: auto;
+  }
+}
+
+/* Dedo: o "…" desenhado com 20 px ganha área de 44 px (regra de alvo de toque
+   do src/CLAUDE.md). Só a área clicável cresce, o desenho fica igual. */
+@media (pointer: coarse) {
+  .card__more::after {
+    inset: -12px;
   }
 }
 

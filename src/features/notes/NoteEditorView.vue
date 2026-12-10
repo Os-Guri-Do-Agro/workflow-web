@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import { EditorContent } from '@tiptap/vue-3'
 import { DragHandle } from '@tiptap/extension-drag-handle-vue-3'
@@ -70,6 +70,16 @@ const canEdit = computed(() => accessLevel.value !== 'VIEW')
 /** `updatedAt` que o cliente viu, para o optimistic locking do PATCH. */
 const baseUpdatedAt = ref<string | null>(null)
 
+/**
+ * Título e texto que o servidor tem (o último que lemos ou gravamos). É o que
+ * separa "só o metadado mudou" (fixar e compartilhar mudam o `updatedAt`) de
+ * "outra pessoa escreveu": no primeiro caso a gravação é refeita sozinha.
+ */
+const serverText = ref({ title: '', content: '' })
+/** Versão do servidor quando há conflito de verdade; a faixa pergunta o que fazer. */
+const conflict = ref<Note | null>(null)
+const CONFLICT_MESSAGE = 'A nota mudou em outro lugar. Escolha qual versão fica.'
+
 /** Snapshot do servidor: `""` limpa o campo, chave omitida mantém. */
 const original = ref({ emoji: '', noteColor: '', coverImage: '' })
 
@@ -96,15 +106,57 @@ function buildPayload() {
   return payload
 }
 
-/** 409: outra pessoa salvou. Recarrega a versão do servidor sem perder foco. */
-async function onConflict() {
-  showError('A nota foi editada em outro lugar. Recarregando a versão mais recente.')
-  const fresh = await refetch()
-  const data = fresh.data
-  if (data) {
-    hydratedId.value = null // força re-hidratar
-    hydrate(data)
+/**
+ * 409 (spec central/08-telas-do-dia, D8). Antes recarregava a versão do
+ * servidor POR CIMA do que a pessoa digitou, e o estado dizia "Salvo".
+ * - Se o texto do servidor é o mesmo que vimos (fixar ou compartilhar mudaram
+ *   só o `updatedAt`), adota a base nova e grava de novo: devolve `true`.
+ * - Se outra pessoa escreveu, guarda a versão dela em `conflict` e devolve
+ *   `false`: o texto daqui fica na tela e a faixa pergunta qual fica.
+ */
+async function resolveConflict(): Promise<boolean> {
+  const fresh = (await refetch()).data
+  if (!fresh || !noteId.value) return false
+  const sameText =
+    (fresh.title ?? '') === serverText.value.title && (fresh.content ?? '') === serverText.value.content
+  if (!sameText) {
+    conflict.value = fresh
+    return false
   }
+  baseUpdatedAt.value = fresh.updatedAt ?? null
+  const updated = await notesService.updateNote(noteId.value, buildPayload())
+  afterSaved(updated)
+  return true
+}
+
+function afterSaved(saved: Note) {
+  baseUpdatedAt.value = saved.updatedAt ?? null
+  serverText.value = { title: saved.title ?? '', content: saved.content ?? '' }
+  queryClient.setQueryData(noteKeys.detail(saved.id), saved)
+}
+
+/** "Manter a minha": grava o texto daqui por cima da versão que chegou. */
+function keepMine() {
+  const theirs = conflict.value
+  if (!theirs) return
+  conflict.value = null
+  baseUpdatedAt.value = theirs.updatedAt ?? null
+  serverText.value = { title: theirs.title ?? '', content: theirs.content ?? '' }
+  markDirty()
+  void flush()
+}
+
+/** "Usar a do servidor": troca o texto daqui pela versão que chegou. */
+function useTheirs() {
+  const theirs = conflict.value
+  if (!theirs) return
+  conflict.value = null
+  hydratedId.value = null
+  hydrate(theirs)
+  // O autosave ficou em erro esperando a escolha: grava a versão escolhida
+  // (igual à do servidor) só para o estado voltar a "Salvo".
+  markDirty()
+  void flush()
 }
 
 function syncOriginal() {
@@ -124,25 +176,30 @@ const {
   retry: retrySave,
 } = useNoteAutosave({
   save: async () => {
+    // Conflito aberto: nada grava até a pessoa escolher na faixa.
+    if (conflict.value) throw new Error(CONFLICT_MESSAGE)
     const payload = buildPayload()
     try {
       if (!noteId.value) {
         const created = await notesService.createNote(payload)
         savedId.value = created.id
         hydratedId.value = created.id
-        queryClient.setQueryData(noteKeys.detail(created.id), created)
+        afterSaved(created)
         await router.replace(`/notes/${created.id}`)
       } else {
         const updated = await notesService.updateNote(noteId.value, payload)
-        baseUpdatedAt.value = updated.updatedAt
-        queryClient.setQueryData(noteKeys.detail(updated.id), updated)
+        afterSaved(updated)
       }
       syncOriginal()
       void queryClient.invalidateQueries({ queryKey: noteKeys.lists })
     } catch (err) {
       if (isAxiosConflict(err)) {
-        void onConflict()
-        return // não marca erro: o conflito tem tratamento próprio
+        if (await resolveConflict()) {
+          syncOriginal()
+          void queryClient.invalidateQueries({ queryKey: noteKeys.lists })
+          return
+        }
+        throw new Error(CONFLICT_MESSAGE)
       }
       const requestId = getApiRequestId(err)
       console.error('[notas] falha ao salvar', requestId ? `requestId=${requestId}` : '', err)
@@ -294,6 +351,8 @@ function hydrate(data: Note) {
   coverImage.value = data.coverImage ?? ''
   accessLevel.value = data.accessLevel ?? 'OWNER'
   baseUpdatedAt.value = data.updatedAt ?? null
+  serverText.value = { title: data.title ?? '', content: data.content ?? '' }
+  conflict.value = null
   syncOriginal()
   editor.value?.commands.setContent(data.content ?? '', { emitUpdate: false })
   // `false`: no TipTap 3 o setEditable emite `update` por padrão, e o update
@@ -349,7 +408,10 @@ async function handleTogglePin() {
   const previous = isPinned.value
   isPinned.value = !previous
   try {
-    await notesService.togglePin(noteId.value)
+    const pinned = await notesService.togglePin(noteId.value)
+    // Fixar muda o `updatedAt` da nota: a próxima gravação vai com a base
+    // nova, senão o servidor responde 409 ao primeiro caractere digitado.
+    if (pinned?.updatedAt) baseUpdatedAt.value = pinned.updatedAt
     void queryClient.invalidateQueries({ queryKey: noteKeys.lists })
     success(isPinned.value ? 'Nota fixada' : 'Nota desafixada')
   } catch (err) {
@@ -445,6 +507,43 @@ async function claimInviteIfAny() {
   }
 }
 
+/**
+ * A view é reaproveitada entre `/notes/:id` (o RouterView não tem `key`).
+ * "Nova nota" pelo Ctrl K com outra nota aberta mantinha o título e o texto da
+ * anterior, e a primeira gravação criava uma cópia ou gravava por cima. Antes
+ * de trocar, grava o que estava pendente; depois, recomeça do zero.
+ */
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.params.id !== from.params.id) await flush()
+})
+
+watch(routeId, (id, previous) => {
+  if (id === previous) return
+  // A troca `new` -> id é a própria nota nova sendo criada: segue igual.
+  if (savedId.value && id === savedId.value) return
+  savedId.value = null
+  hydratedId.value = null
+  conflict.value = null
+  title.value = ''
+  content.value = ''
+  tags.value = []
+  folderId.value = null
+  emoji.value = ''
+  noteColor.value = ''
+  coverImage.value = ''
+  isPinned.value = false
+  accessLevel.value = 'OWNER'
+  baseUpdatedAt.value = null
+  serverText.value = { title: '', content: '' }
+  syncOriginal()
+  editor.value?.commands.setContent('', { emitUpdate: false })
+  // Nota já em cache: o vigia de `note` pode ter hidratado ANTES deste reset
+  // (os dois rodam na mesma troca de rota). Hidrata de novo para não ficar vazia.
+  const current = note.value
+  if (id !== 'new' && current && current.id === id) hydrate(current)
+  if (id === 'new') void nextTick(() => titleEl.value?.focus())
+})
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   if (routeId.value === 'new') void nextTick(() => titleEl.value?.focus())
@@ -480,6 +579,7 @@ onBeforeUnmount(() => {
         :word-count="wordCount"
         :char-count="charCount"
         :can-share="isOwner && !!noteId"
+        :can-pin="isOwner && !!noteId"
         :read-only="readOnly"
         @back="router.push('/notes')"
         @retry="retrySave()"
@@ -520,6 +620,19 @@ onBeforeUnmount(() => {
     </div>
 
     <div ref="scrollEl" class="note-scroll">
+      <div v-if="conflict" class="note-conflict" role="alert">
+        <p>
+          <strong>Esta nota mudou em outro lugar enquanto você escrevia.</strong>
+          O seu texto continua aqui. Escolha qual versão fica.
+        </p>
+        <div class="note-conflict__actions">
+          <button type="button" class="note-conflict__btn note-conflict__btn--primary" @click="keepMine">
+            Manter a minha
+          </button>
+          <button type="button" class="note-conflict__btn" @click="useTheirs">Usar a do servidor</button>
+        </div>
+      </div>
+
       <div v-if="isLoading" class="note-paper">
         <Skeleton type="text" :lines="2" />
         <Skeleton type="block" height="360px" />
@@ -644,6 +757,59 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Conflito: o texto daqui fica e a pessoa escolhe. Tom âmbar de aviso, sem
+   tinta forte; os botões têm 44 px no toque. */
+.note-conflict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  max-width: 760px;
+  margin: 12px auto 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.note-conflict p {
+  flex: 1 1 280px;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.note-conflict__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.note-conflict__btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.note-conflict__btn--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+@media (pointer: coarse) {
+  .note-conflict__btn {
+    min-height: 44px;
+  }
+}
+
 /*
  * A nota é o container de scroll: `.note-topbar` fica fora do fluxo de rolagem
  * e `.note-scroll` rola por baixo. Assim o header + toolbar ficam SEMPRE fixos,

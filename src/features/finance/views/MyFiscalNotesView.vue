@@ -16,6 +16,8 @@ import LoadError from '../components/LoadError.vue'
 import NoteStatusChip from '../components/NoteStatusChip.vue'
 import NoteTimeline from '../components/NoteTimeline.vue'
 import PeriodNav from '../components/PeriodNav.vue'
+import InvoiceRequests from '../components/pix/InvoiceRequests.vue'
+import PaymentProfileCard from '../components/pix/PaymentProfileCard.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useFinanceInvalidate, useMyNotes } from '../composables/useFinanceQueries'
 import { useYearParam } from '../composables/useFinanceScope'
@@ -130,6 +132,9 @@ watch(
   { immediate: true },
 )
 
+// `?recebimento=1` (aviso "pediram seus dados"): a seção de dados de recebimento em foco.
+const focusPayment = computed(() => route.query.recebimento === '1')
+
 const canChange = (n: FiscalNote) => n.status === 'SENT' || n.status === 'REJECTED'
 const lateOf = (e: MyExpected) => e.status === 'MISSING' && daysFromToday(e.dueDate) < 0
 </script>
@@ -158,6 +163,9 @@ const lateOf = (e: MyExpected) => e.status === 'MISSING' && daysFromToday(e.dueD
     <div class="mfn">
       <!-- Coluna principal: devolvidas e a lista por competência -->
       <div class="mfn-main">
+        <!-- Pedidos "envie nota todo mês" esperando o aceite (sem aceite nada é cobrado) -->
+        <InvoiceRequests :companies="companies" />
+
         <div v-if="notes.isLoading.value" class="mfn-loading" aria-busy="true">
           <Skeleton type="card" />
           <Skeleton type="card" />
@@ -292,6 +300,8 @@ const lateOf = (e: MyExpected) => e.status === 'MISSING' && daysFromToday(e.dueD
             </li>
           </ul>
         </section>
+
+        <PaymentProfileCard :focus="focusPayment" />
 
         <p class="fm-sub mfn-privacy">
           Só você e quem cuida do financeiro da empresa veem as suas notas e os valores.

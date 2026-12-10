@@ -45,6 +45,13 @@ import AbandonedTimerDialog from '@/components/onboarding/AbandonedTimerDialog.v
 import { CANVAS_ENABLED } from '@/config/feature-flags'
 import { hasSession } from '@/composables/useSession'
 import { willChooseMode } from '@/features/modes/tab-mode'
+import ModeHotkeys from '@/features/modes/ModeHotkeys'
+import ModeFrameSkeleton from '@/features/modes/ModeFrameSkeleton.vue'
+import {
+  reconcileActiveCompanyWithList,
+  reconcileActiveCompanyWithToken,
+  withStaleCompanyRetry,
+} from '@/features/auth/active-company'
 
 /**
  * Comemoração da sequência ("Dia garantido!", marcos). Assíncrona para o
@@ -197,12 +204,23 @@ void router.isReady().then(() => {
   routerReady.value = true
 })
 
+/**
+ * Aba nova em `/` que o guard vai mandar para a escolha de modo: a moldura
+ * logada não monta por baixo (nem as chamadas dela saem) por um instante, e
+ * no lugar dela fica o esqueleto da moldura (spec central/01 v1.1, M16), o
+ * mesmo que a escolha mostra enquanto decide: nada de tela em branco.
+ */
+const choosingBeforeReady = computed(
+  () =>
+    !routerReady.value &&
+    hasSession.value &&
+    willChooseMode(window.location.pathname, window.location.search, window.location.hash),
+)
+
 const bare = computed(() => {
   if (routerReady.value) return BARE_ROUTES.has(route.name as string)
   if (!hasSession.value) return true
-  // Aba nova em `/` que o guard vai mandar para a escolha de modo: a moldura
-  // logada não monta por baixo (nem as chamadas dela saem) por um instante.
-  if (willChooseMode(window.location.pathname, window.location.search, window.location.hash)) return true
+  if (choosingBeforeReady.value) return true
   const initial = router.resolve(window.location.pathname + window.location.search)
   return BARE_ROUTES.has(initial.name as string)
 })
@@ -239,8 +257,15 @@ const companiesLoadOk = ref(false)
 
 async function ensureCompaniesLoaded() {
   if (!localStorage.getItem('token')) return
+  // Empresa ativa que não é da pessoa (sobra de outra conta no navegador, ou
+  // de quem saiu da empresa) ia no `x-company-id` e o `GET /company` levava
+  // 403: sem a lista, a moldura completa montava para quem só tem a ala
+  // (spec central/01 v1.1, M19). Token sem empresa já decide aqui; o resto,
+  // o 403 da própria lista e a lista que chega.
+  reconcileActiveCompanyWithToken()
   try {
-    await workspace.fetchCompanies()
+    await withStaleCompanyRetry(() => workspace.fetchCompanies())
+    reconcileActiveCompanyWithList(workspace.companies.map((c) => c.id))
     companiesLoadOk.value = true
   } catch {
     // Falha de rede não deve bloquear com o estado sem-empresa (falso positivo).
@@ -309,9 +334,14 @@ const openPalette = () => paletteRef.value?.open()
 
 <template>
   <div v-if="bare" class="app-shell-bare">
+    <ModeFrameSkeleton v-if="choosingBeforeReady" />
     <slot />
   </div>
-  <div v-else-if="marketingPending" class="app-shell-bare" aria-busy="true" />
+  <!-- Conta sem empresa esperando o /marketing/me: o esqueleto da moldura no
+       lugar da tela em branco (spec central/13, C4; o mesmo do /modos). -->
+  <div v-else-if="marketingPending" class="app-shell-bare" aria-busy="true">
+    <ModeFrameSkeleton />
+  </div>
   <MarketingOnlyShell v-else-if="marketingOnly">
     <slot />
   </MarketingOnlyShell>
@@ -324,6 +354,9 @@ const openPalette = () => paletteRef.value?.open()
       <slot />
     </component>
     <CommandPalette ref="paletteRef" />
+    <!-- Alt+1 Board, Alt+2 Marketing, Alt+3 Financeiro, Alt+0 Tudo (só aqui,
+         na moldura logada; spec central/01 v1.1, M18). -->
+    <ModeHotkeys />
     <CompanyCreateOverlay />
     <!-- No celular o botão flutuante cobria conteúdo da lista; lá o assistente
          abre pela folha "Mais" da tab bar. -->

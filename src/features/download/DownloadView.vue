@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { ArrowLeft, Download, Laptop } from 'lucide-vue-next'
 
 const router = useRouter()
 
@@ -18,7 +19,7 @@ const goBack = () => {
   <div class="download-container bg-black fill-height d-flex flex-column">
     <!-- Header with Back Button -->
     <div class="pa-6 d-flex align-center cursor-pointer" style="position: absolute; top: 0; left: 0; z-index: 10;" @click="goBack">
-      <v-icon color="grey-lighten-1" size="24" class="mr-2">mdi-arrow-left</v-icon>
+      <ArrowLeft :size="24" class="mr-2 text-grey-lighten-1" aria-hidden="true" />
       <span class="text-grey-lighten-1 font-weight-medium">Voltar ao Login</span>
     </div>
 
@@ -28,7 +29,7 @@ const goBack = () => {
         <!-- Icon -->
         <div class="icon-glow-wrapper mb-8 mx-auto">
           <div class="icon-glow"></div>
-          <v-icon size="64" color="white" class="main-icon">mdi-laptop</v-icon>
+          <Laptop :size="64" color="white" :stroke-width="1.5" class="main-icon" aria-hidden="true" />
         </div>
 
         <!-- Typography -->
@@ -47,7 +48,7 @@ const goBack = () => {
           class="download-btn text-black font-weight-bold px-8"
           elevation="0"
           rounded="pill"
-          append-icon="mdi-download"
+          :append-icon="Download"
           @click="downloadApp"
         >
           Download para Windows

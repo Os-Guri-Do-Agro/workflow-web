@@ -95,8 +95,14 @@
       } catch (e) {
         /* navegador sem CustomEvent: segue */
       }
-    } else if (data.type === 'nevo-agenda:redirect' && typeof data.url === 'string') {
-      if (/^https:\/\//i.test(data.url)) window.location.href = data.url
+    } else if (data.type === 'nevo-agenda:redirect') {
+      // Só o aviso: a URL (que pode levar nome e e-mail) não vem mais na
+      // mensagem; quem leva a janela é a própria agenda ou o botão Continuar.
+      try {
+        window.dispatchEvent(new CustomEvent('nevo-agenda:redirect'))
+      } catch (e) {
+        /* navegador sem CustomEvent: segue */
+      }
     } else if (data.type === 'nevo-agenda:close' && !entry.inline) {
       close()
     }

@@ -45,6 +45,8 @@ export function useNoteEditor(options: NoteEditorOptions = {}) {
   const editor = useEditor({
     content: '',
     editable: options.editable ?? true,
+    // Nome acessível do campo editável (o leitor de tela anunciava só "editável").
+    editorProps: { attributes: { 'aria-label': 'Texto da nota' } },
     extensions: [
       StarterKit.configure({
         // Substituído pelo CodeBlockLowlight, que tem destaque de sintaxe.

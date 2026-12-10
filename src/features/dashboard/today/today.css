@@ -1,0 +1,785 @@
+/*
+ * "Hoje" (spec central/05). Folha SEM escopo, presa à raiz `.today-list`: as
+ * linhas vêm de três componentes (tarefa, item, cronômetro) e dividem a mesma
+ * gramática. Lista densa no padrão "Atribuído a mim" do Jira: ícone, título,
+ * meta de 12px e ações que aparecem no hover (sempre à vista no toque e no
+ * celular). Cor só como sinal: atraso, "agora", erro. Zero hex.
+ *
+ * As classes `row-wrap`, `row`, `row-meta`, `row-actions` e `row-wrap--live`
+ * são das linhas de TAREFA (os roteiros do harness as procuram, como no antigo
+ * Meu dia); os outros itens usam `ti`, `ti-main`, `ti-meta` e `ti-actions`.
+ */
+
+.today-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 18px 10px;
+  min-width: 0;
+}
+
+.today-list :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── Cabeçalho ── */
+.today-list .tl-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.today-list .tl-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.today-list .tl-sum {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.today-list .tl-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.today-list .tl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.today-list .tl-link:hover {
+  background: var(--accent-soft);
+}
+
+.today-list .tl-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.today-list .tl-icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.today-list .tl-icon-btn:disabled {
+  cursor: default;
+}
+
+.today-list .tl-spin {
+  animation: tl-spin 0.9s linear infinite;
+}
+
+@keyframes tl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Faixas (parcial, cronômetro) ── */
+.today-list .tl-partial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.today-list .tl-partial p {
+  margin: 0;
+}
+
+.today-list .tl-timer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0 -8px 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.today-list .tl-timer--on {
+  background: var(--accent-soft);
+}
+
+.today-list .tl-timer-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.today-list .tl-timer-label {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.today-list .tl-timer-task {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-list a.tl-timer-task:hover {
+  text-decoration: underline;
+}
+
+.today-list .tl-timer-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+
+.today-list .tl-timer-total {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Seções ── */
+.today-list .tl-sections {
+  display: grid;
+  gap: 6px;
+}
+
+.today-list .tl-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.today-list .tl-sec-head--late {
+  color: var(--due-late);
+}
+
+.today-list .tl-sec-head--now {
+  color: var(--accent-ink);
+}
+
+.today-list .tl-count {
+  font-weight: 600;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.today-list .tl-sec-more {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+
+.today-list .tl-sec-more:hover {
+  text-decoration: underline;
+}
+
+.today-list .tl-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.today-list .rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * Linha = link (ícone + título) esticado sobre a linha inteira (::after), meta
+ * e ações por cima dele. Clicar em qualquer vão abre o item; o fundo do hover
+ * é da linha toda.
+ */
+.today-list :is(.row-wrap, .ti) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  column-gap: 8px;
+  margin: 0 -8px;
+  padding-right: 6px;
+  border-radius: var(--radius-sm);
+}
+
+.today-list :is(.row-wrap, .ti):hover,
+.today-list :is(.row-wrap, .ti):focus-within {
+  background: var(--surface-2);
+}
+
+.today-list .row-wrap--live,
+.today-list .ti--now {
+  background: var(--accent-soft);
+}
+
+.today-list .row-wrap--live:hover,
+.today-list .ti--now:hover {
+  background: var(--accent-soft);
+}
+
+.today-list .row-wrap--busy,
+.today-list .ti--busy {
+  opacity: 0.6;
+}
+
+.today-list .ti--past {
+  opacity: 0.62;
+}
+
+.today-list :is(.row, .ti-main) {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  min-height: 40px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-list :is(.row, .ti-main)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.today-list :is(.row-status, .ti-icon) {
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.today-list .ti-icon--late {
+  color: var(--due-late);
+}
+
+.today-list .ti-icon--now {
+  color: var(--accent-ink);
+}
+
+.today-list :is(.row-title, .ti-title) {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-list .ti-sub {
+  margin-left: 0.4em;
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.today-list :is(.row-meta, .ti-meta, .row-actions, .ti-actions) {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+
+.today-list :is(.row-meta, .ti-meta) {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.today-list .m-company {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.today-list .m-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 160px;
+}
+
+.today-list .m-person > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.today-list .m-strong {
+  color: var(--text-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-list .m-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.today-list .m-late {
+  color: var(--due-late);
+  font-weight: 600;
+}
+
+.today-list .m-soon {
+  color: var(--due-soon);
+  font-weight: 600;
+}
+
+.today-list .m-now {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.today-list .m-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.today-list .row-prio {
+  width: 14px;
+  height: 14px;
+}
+
+/* Ações: somem até o hover/foco no desktop (densidade); em reunião de agora,
+   com timer rodando, no toque e no celular, sempre à vista. */
+.today-list :is(.row-actions, .ti-actions) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+
+.today-list :is(.row-wrap, .ti):hover :is(.row-actions, .ti-actions),
+.today-list :is(.row-wrap, .ti):focus-within :is(.row-actions, .ti-actions),
+.today-list .row-wrap--live .row-actions,
+.today-list .ti--now .ti-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .today-list :is(.row-actions, .ti-actions) {
+    opacity: 1;
+  }
+}
+
+.today-list .act {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.today-list .act:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.today-list .act {
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
+}
+
+/* Retorno imediato do toque (spec central/09, X1). */
+.today-list .act:active:not(:disabled),
+.today-list .tl-btn:active:not(:disabled),
+.today-list .tl-link:active,
+.today-list .tl-icon-btn:active:not(:disabled),
+.today-list .tl-more:active {
+  transform: scale(0.97);
+}
+
+.today-list :is(.row-wrap, .ti):active {
+  background: color-mix(in srgb, var(--surface-2) 94%, var(--text));
+}
+
+.today-list .act:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.today-list .act--icon,
+.today-list .act--timer:not(.act--on) {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+.today-list .act--on,
+.today-list .act--primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-fg);
+}
+
+.today-list .act--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+  border-color: transparent;
+}
+
+.today-list .act-clock {
+  font-variant-numeric: tabular-nums;
+}
+
+.today-list .act-label-short {
+  display: none;
+}
+
+.today-list .tl-agenda-done {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* ── Mais, recolhidos ── */
+.today-list .tl-more {
+  margin: 2px 0 4px 22px;
+  min-height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.today-list .tl-more:hover {
+  background: var(--accent-soft);
+}
+
+/* ── Estados ── */
+.today-list .tl-skel {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0 10px;
+  min-height: 240px;
+}
+
+.today-list .tl-skel-sec {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.today-list .tl-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.today-list .tl-error p {
+  margin: 0;
+}
+
+.today-list .tl-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.today-list .tl-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.today-list .tl-clean {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 0 8px;
+}
+
+.today-list .tl-clean-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.today-list .tl-clean-desc {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-3);
+  max-width: 56ch;
+}
+
+.today-list .tl-tomorrow {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.today-list .tl-steps {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.today-list .tl-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-list .tl-step:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.today-list .tl-step-icon {
+  color: var(--accent-ink);
+}
+
+.today-list .tl-step-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.today-list .tl-step-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.today-list .tl-step-hint {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.today-list .tl-step-done {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success);
+}
+
+/*
+ * Celular: título em cima (até duas linhas), meta e ações embaixo, na MESMA
+ * fileira; quando não cabem juntas o flex-wrap joga as ações para baixo.
+ */
+@media (max-width: 640px) {
+  .today-list {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 12px 16px 10px;
+  }
+
+  .today-list :is(.row-actions, .ti-actions) {
+    opacity: 1;
+  }
+
+  /* O board está na barra de baixo; o título fica numa linha só. */
+  .today-list .tl-head .tl-link {
+    display: none;
+  }
+
+  .today-list :is(.row-wrap, .ti) {
+    flex-wrap: wrap;
+    padding: 0 6px 6px 0;
+  }
+
+  .today-list :is(.row, .ti-main) {
+    flex-basis: 100%;
+    min-height: 0;
+    padding: 8px 8px 2px;
+  }
+
+  .today-list :is(.row-status, .ti-icon) {
+    align-self: start;
+    margin-top: 2px;
+  }
+
+  .today-list :is(.row-title, .ti-title) {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  /* A meta começa sob o ícone (não sob o título) para a fileira caber com alvos de 44 px. */
+  .today-list :is(.row-meta, .ti-meta) {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding-left: 8px;
+    gap: 8px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    white-space: normal;
+  }
+
+  .today-list :is(.row-actions, .ti-actions) {
+    margin-left: auto;
+  }
+
+  /* O Concluir vive no menu de "mais": a fileira de meta e ações cabe em 375 px. */
+  .today-list .row-actions .act--done {
+    display: none;
+  }
+
+  .today-list .act-label {
+    display: none;
+  }
+
+  .today-list .act-label-short {
+    display: inline;
+  }
+
+  /* Alvo do tamanho do dedo (spec central/09, X7). */
+  .today-list .act {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  .today-list .act--icon,
+  .today-list .act--timer:not(.act--on) {
+    width: 44px;
+    padding: 0;
+  }
+
+  .today-list :is(.tl-btn, .tl-more, .tl-link) {
+    min-height: 44px;
+  }
+
+  .today-list .tl-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Cronômetro numa linha: botão, a tarefa cortada com reticências e o total. */
+  .today-list .tl-timer-copy {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .today-list .tl-timer-label {
+    font-size: 12px;
+  }
+
+  .today-list .tl-timer-task {
+    max-width: 100%;
+  }
+
+  .today-list .tl-more {
+    margin-left: 22px;
+  }
+
+  .today-list .tl-clean {
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-list :is(.row-actions, .ti-actions),
+  .today-list .act {
+    transition: none;
+  }
+
+  .today-list :is(.act, .tl-btn, .tl-link, .tl-icon-btn, .tl-more):active {
+    transform: none;
+  }
+
+  .today-list .tl-spin {
+    animation: none;
+  }
+}

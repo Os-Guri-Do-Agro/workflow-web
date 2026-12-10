@@ -100,6 +100,13 @@ function removerAjuste(id: string) {
 
     <p v-if="extrato.isLoading.value" class="stm-loading">Calculando…</p>
 
+    <!-- Erro não é "extrato vazio": antes a falha dizia "Seu extrato começa no
+         primeiro apontamento", e quem tinha meses de registro achava que perdeu. -->
+    <p v-else-if="extrato.isError.value && !extrato.data.value" class="stm-empty" role="alert">
+      Não deu para carregar o extrato agora.
+      <button type="button" class="stm-retry" @click="extrato.refetch()">Tentar de novo</button>
+    </p>
+
     <p v-else-if="!extrato.data.value?.months.length" class="stm-empty">
       Seu extrato começa no primeiro apontamento. Ligue o cronômetro uma vez e
       ele aparece aqui.
@@ -266,6 +273,18 @@ function removerAjuste(id: string) {
 
 .stm-loading,
 .stm-empty,
+.stm-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .stm-note {
   margin: 0;
   font-size: 0.8rem;
@@ -286,7 +305,7 @@ function removerAjuste(id: string) {
 }
 
 .stm-saldo--down {
-  border-color: color-mix(in srgb, var(--danger, #dc2626) 40%, var(--border));
+  border-color: color-mix(in srgb, var(--err) 40%, var(--border));
 }
 
 .stm-saldo-label {
@@ -365,7 +384,7 @@ function removerAjuste(id: string) {
 }
 
 .stm-down {
-  color: var(--danger, #dc2626);
+  color: var(--err);
 }
 
 .stm-detail {
@@ -426,7 +445,7 @@ function removerAjuste(id: string) {
 
 .stm-adj-remove:hover:not(:disabled) {
   opacity: 1;
-  color: var(--danger, #dc2626);
+  color: var(--err);
 }
 
 .stm-day {

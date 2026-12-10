@@ -88,6 +88,8 @@ async function tokenFor(email) {
   const errs = []
   p.on('pageerror', (e) => errs.push(e.message))
   p.on('console', (m) => { if (m.type() === 'error' && !/401|favicon/.test(m.text())) errs.push('console: ' + m.text().slice(0, 160)) })
+  // O console só diz "404"; a URL vem daqui, para a falha dizer O QUE faltou.
+  p.on('response', (r) => { if (r.status() === 404) errs.push('404: ' + r.request().method() + ' ' + r.url().slice(0, 160)) })
   await p.goto(WEB + '/roadmap')
   await p.addStyleTag({ content: '#__vue-devtools-container__{display:none!important}' })
   await p.waitForSelector('.rmv-cal', { timeout: 15000 })
@@ -146,14 +148,39 @@ async function tokenFor(email) {
   check('faixa de teste no calendário', (await band.count()) >= 1)
   await p.screenshot({ path: path.join(__dirname, 'prints', 'roadmap-mes-teste.png') }).catch(() => {})
 
-  // 6. Em teste agora com as plataformas
+  // 6. Em teste agora com as plataformas. Desde dez/2026 (b910123) o que a
+  // tarefa testa vem das TAGS dela (união de Tag.testPlatforms): uma tag
+  // temporária pede as três, e sem ela a tarefa (tags do seed, que não pedem
+  // nada no harness) fica sem a faixa de plataformas.
   if (testing) {
-    await db.query(`INSERT INTO "ActivityTestCheck" ("activityId", platform) VALUES ($1, 'WEB') ON CONFLICT DO NOTHING`, [testing.id])
-    await p.reload()
-    await p.waitForSelector('.rmv-cal')
-    const item = p.locator(`.rmv-testing li:has-text(${JSON.stringify(testing.title)})`)
-    check('"Em teste agora" lista a tarefa', (await item.count()) === 1)
-    check('Web marcado, iOS e Android não', (await item.locator('.rmv-platform--on').count()) === 1)
+    const tagId = `e2e-rm-tag-${Date.now().toString(36)}`
+    await db.query(
+      `INSERT INTO "Tag"(id, name, slug, color, "companyId", "updatedAt", "testPlatforms")
+       VALUES ($1, 'e2e teste', $1, 'blue', $2, now(), ARRAY['WEB','IOS','ANDROID']::"TestPlatform"[])`,
+      [tagId, company],
+    )
+    await db.query(`INSERT INTO "ActivityTag" ("activityId", "tagId") VALUES ($1, $2)`, [testing.id, tagId])
+    try {
+      await db.query(`INSERT INTO "ActivityTestCheck" ("activityId", platform) VALUES ($1, 'WEB') ON CONFLICT DO NOTHING`, [testing.id])
+      await p.reload()
+      await p.waitForSelector('.rmv-cal')
+      const item = p.locator(`.rmv-testing li:has-text(${JSON.stringify(testing.title)})`)
+      check('"Em teste agora" lista a tarefa', (await item.count()) === 1)
+      check('tag pede Web, iOS e Android: as três na faixa', (await item.locator('.rmv-platform').count()) === 3)
+      check('Web marcado, iOS e Android não', (await item.locator('.rmv-platform--on').count()) === 1)
+    } finally {
+      await db.query(`DELETE FROM "ActivityTag" WHERE "tagId"=$1`, [tagId])
+      await db.query(`DELETE FROM "Tag" WHERE id=$1`, [tagId])
+    }
+    const asksSomething = (await db.query(
+      `SELECT 1 FROM "Tag" t JOIN "ActivityTag" at ON at."tagId"=t.id
+        WHERE at."activityId"=$1 AND cardinality(t."testPlatforms") > 0`, [testing.id])).rowCount > 0
+    if (!asksSomething) {
+      await p.reload()
+      await p.waitForSelector('.rmv-cal')
+      const item = p.locator(`.rmv-testing li:has-text(${JSON.stringify(testing.title)})`)
+      check('tags que não pedem teste: sem faixa de plataformas', (await item.locator('.rmv-platforms').count()) === 0)
+    }
     await db.query(`DELETE FROM "ActivityTestCheck" WHERE "activityId"=$1`, [testing.id])
   } else check('"Em teste agora" (sem tarefa em teste no seed)', false)
 

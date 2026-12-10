@@ -209,6 +209,10 @@ function exportarCsv() {
     <!-- ─── Fechamento individual ─────────────────────────────────────────── -->
     <template v-if="scope === 'me'">
       <p v-if="meuSaldo.isLoading.value" class="rep-loading">Calculando…</p>
+      <p v-else-if="meuSaldo.isError.value && !meuSaldo.data.value" class="rep-loading" role="alert">
+        Não deu para carregar o fechamento agora.
+        <button type="button" class="rep-retry" @click="meuSaldo.refetch()">Tentar de novo</button>
+      </p>
       <template v-else-if="meuSaldo.data.value">
         <div class="rep-totals">
           <div class="rep-total">
@@ -254,12 +258,15 @@ function exportarCsv() {
             <!-- Dia futuro não fecha saldo: a meta dele aparece, mas cobrar
                  agora faria a soma das linhas divergir do total do topo. -->
             <span v-if="d.futuro" class="rep-day-diff rep-day-empty">a cumprir</span>
+            <!-- Diferença pelo COBRADO, como o total do topo, o CSV e o extrato:
+                 hoje ainda não fechou e só cobra o trabalhado, então às 10h a
+                 linha mostrava "-6h" em vermelho e a soma não batia com o total. -->
             <span
               v-else
               class="rep-day-diff"
-              :class="d.workedSec - d.targetSec >= 0 ? 'rep-up' : 'rep-down'"
+              :class="d.workedSec - d.chargedSec >= 0 ? 'rep-up' : 'rep-down'"
             >
-              {{ sinal(d.workedSec - d.targetSec) }}{{ abs(d.workedSec - d.targetSec) }}
+              {{ sinal(d.workedSec - d.chargedSec) }}{{ abs(d.workedSec - d.chargedSec) }}
             </span>
           </li>
         </ul>
@@ -566,6 +573,18 @@ function exportarCsv() {
 
 .rep-loading,
 .rep-note,
+.rep-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .rep-denied {
   margin: 0;
   font-size: 11.5px;

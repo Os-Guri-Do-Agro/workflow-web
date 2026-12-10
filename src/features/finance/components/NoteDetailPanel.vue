@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
 import {
   Banknote,
   Check,
@@ -27,14 +28,16 @@ import {
   unpayNote,
   updateNoteInternal,
 } from '@/service/finance/finance-service'
-import type { FinanceFileRef, FiscalNote } from '@/service/finance/finance-types'
+import type { FinanceFileRef, FiscalNote, FiscalNoteDetail, NoteStatus, TeamNotes } from '@/service/finance/finance-types'
 import { formatBytes } from '../../marketing/marketing-labels'
-import { useFinanceInvalidate, useNoteDetail } from '../composables/useFinanceQueries'
+import { financeKeys, useFinanceInvalidate, useNoteDetail } from '../composables/useFinanceQueries'
 import { dateTimeBr, dayBr, formatCents, isoToYmd, monthTitle, personName } from '../finance-labels'
 import FinanceFileViewer from './FinanceFileViewer.vue'
 import LoadError from './LoadError.vue'
 import NoteStatusChip from './NoteStatusChip.vue'
 import PayDialog from './PayDialog.vue'
+import NoteConference from './pix/NoteConference.vue'
+import PixPayBlock from './pix/PixPayBlock.vue'
 import RejectDialog from './RejectDialog.vue'
 
 /**
@@ -44,6 +47,10 @@ import RejectDialog from './RejectDialog.vue'
  *
  * `overlay`: tela estreita, o painel cobre a tela (diálogo modal); larga, ele
  * é uma coluna ao lado da tabela (sem cobrir nada).
+ *
+ * Spec central/04: as conferências automáticas em destaque logo abaixo do
+ * valor e, para a nota Conferida, o bloco "Pagar com Pix" (QR, copia e cola
+ * e "Marcar como paga" ali mesmo).
  */
 const props = defineProps<{ noteId: string; preview?: FiscalNote | null; overlay?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -54,38 +61,68 @@ const detail = useNoteDetail(() => props.noteId)
 const note = computed<FiscalNote | null>(() => detail.data.value ?? props.preview ?? null)
 const log = computed(() => detail.data.value?.log ?? [])
 const entry = computed(() => detail.data.value?.entry ?? null)
+/** Dados de recebimento em claro (vêm só no detalhe, só para o Responsável). */
+const paymentProfile = computed(() => detail.data.value?.paymentProfile)
 
-// ── Ações ──
+// ── Ações (otimistas, spec central/09 X2: a tela muda na hora; se a API recusar, volta e explica) ──
 const busy = ref<string | null>(null)
-async function act(kind: string, fn: () => Promise<void>, ok: string) {
+const client = useQueryClient()
+
+/** Aplica o novo status no detalhe e nas listas em cache; devolve o "desfazer". */
+function patchNote(id: string, patch: Partial<FiscalNote>): () => void {
+  const snapshots: [readonly unknown[], unknown][] = []
+  const detailKey = financeKeys.note(id)
+  const d = client.getQueryData<FiscalNoteDetail>(detailKey)
+  if (d) {
+    snapshots.push([detailKey, d])
+    client.setQueryData(detailKey, { ...d, ...patch })
+  }
+  for (const [key, data] of client.getQueriesData<TeamNotes>({ queryKey: ['finance', 'notes'] })) {
+    if (!data?.items?.some((n) => n.id === id)) continue
+    snapshots.push([key, data])
+    client.setQueryData(key, { ...data, items: data.items.map((n) => (n.id === id ? { ...n, ...patch } : n)) })
+  }
+  return () => snapshots.forEach(([key, value]) => client.setQueryData(key, value))
+}
+
+async function act(kind: string, fn: () => Promise<void>, ok: string, status: NoteStatus, extra: Partial<FiscalNote> = {}) {
   if (busy.value) return
   busy.value = kind
+  const rollback = patchNote(props.noteId, { status, ...extra })
   try {
     await fn()
     toast.success(ok)
     await invalidate()
   } catch (e) {
+    rollback()
     toast.error(getApiErrorMessage(e, 'Não foi possível concluir. Tente de novo.'))
   } finally {
     busy.value = null
   }
 }
-const approve = () => act('approve', () => approveNote(props.noteId), 'Nota conferida.')
-const reopen = () => act('reopen', () => reopenNote(props.noteId), 'Conferência reaberta: a nota voltou para Enviada.')
-const unpay = () => act('unpay', () => unpayNote(props.noteId), 'Pagamento desfeito: o lançamento saiu do caixa.')
+const approve = () =>
+  act('approve', () => approveNote(props.noteId), 'Nota conferida.', 'APPROVED', { reviewedAt: new Date().toISOString() })
+const reopen = () =>
+  act('reopen', () => reopenNote(props.noteId), 'Conferência reaberta: a nota voltou para Enviada.', 'SENT', { reviewedAt: null })
+const unpay = () =>
+  act('unpay', () => unpayNote(props.noteId), 'Pagamento desfeito: o lançamento saiu do caixa.', 'APPROVED', { paidAt: null })
 
 const rejectOpen = ref(false)
 const rejectError = ref('')
 async function doReject(reason: string) {
   rejectError.value = ''
   busy.value = 'reject'
+  // Motivo confirmado: a tela já mostra Devolvida; se a API recusar, volta e o diálogo reabre com a frase.
+  rejectOpen.value = false
+  const rollback = patchNote(props.noteId, { status: 'REJECTED', rejectReason: reason })
   try {
     await rejectNote(props.noteId, reason)
     toast.success('Nota devolvida. A pessoa recebe o motivo.')
-    rejectOpen.value = false
     await invalidate()
   } catch (e) {
+    rollback()
     rejectError.value = getApiErrorMessage(e, 'Não foi possível devolver a nota.')
+    rejectOpen.value = true
   } finally {
     busy.value = null
   }
@@ -96,13 +133,17 @@ const payError = ref('')
 async function doPay(paidAt: string) {
   payError.value = ''
   busy.value = 'pay'
+  // Pagar pede a data (não volta sem "Desfazer pagamento"); depois de confirmado, a tela já mostra Paga.
+  payOpen.value = false
+  const rollback = patchNote(props.noteId, { status: 'PAID', paidAt })
   try {
     await payNote(props.noteId, paidAt)
     toast.success(`Nota paga em ${dayBr(paidAt, true)}. O lançamento de saída já está no caixa.`)
-    payOpen.value = false
     await invalidate()
   } catch (e) {
+    rollback()
     payError.value = getApiErrorMessage(e, 'Não foi possível marcar a nota como paga.')
+    payOpen.value = true
   } finally {
     busy.value = null
   }
@@ -191,18 +232,57 @@ const actorOf = (l: { actor?: { name: string } | null; actorName?: string | null
 // ── Foco e Esc no modo sobreposto ──
 const root = ref<HTMLElement | null>(null)
 let lastFocus: HTMLElement | null = null
+/** Um diálogo ou o visualizador por cima do painel cuidam do próprio foco e do Esc. */
+const layerAbove = () => !!document.querySelector('.dlg-overlay, .viewer-root')
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), object, [tabindex]:not([tabindex="-1"])'
+function focusables(): HTMLElement[] {
+  const el = root.value
+  if (!el) return []
+  return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null || x === document.activeElement)
+}
 function onKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !props.overlay) return
-  if (document.querySelector('.dlg-overlay')) return // um diálogo por cima fecha primeiro
-  emit('close')
+  if (!props.overlay || layerAbove()) return
+  if (event.key === 'Escape') return emit('close')
+  if (event.key !== 'Tab') return
+  // Folha sobreposta: o Tab circula dentro dela (do último volta ao primeiro).
+  const list = focusables()
+  const el = root.value
+  if (!el) return
+  if (!list.length) {
+    event.preventDefault()
+    el.focus()
+    return
+  }
+  const first = list[0]!
+  const last = list[list.length - 1]!
+  const active = document.activeElement as HTMLElement | null
+  if (!active || !el.contains(active)) {
+    event.preventDefault()
+    ;(event.shiftKey ? last : first).focus()
+  } else if (event.shiftKey && (active === first || active === el)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+/** Foco que escapou da folha (clique fora, leitor de tela) volta para ela. */
+function onFocusIn(event: FocusEvent) {
+  if (!props.overlay || layerAbove()) return
+  const target = event.target as Node | null
+  if (root.value && target && !root.value.contains(target)) root.value.focus()
 }
 onMounted(() => {
   lastFocus = document.activeElement as HTMLElement | null
   document.addEventListener('keydown', onKey)
+  document.addEventListener('focusin', onFocusIn)
   void nextTick(() => root.value?.focus())
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey)
+  document.removeEventListener('focusin', onFocusIn)
   if (props.overlay) lastFocus?.focus?.()
 })
 </script>
@@ -243,12 +323,20 @@ onBeforeUnmount(() => {
           <span class="mk-num">{{ formatCents(note.amountCents) }}</span>
           <NoteStatusChip :status="note.status" />
         </div>
-        <p v-if="deal !== null" class="ndp-deal" :class="{ 'is-off': deal !== note.amountCents }" data-testid="note-deal">
-          Combinado: <span class="mk-num">{{ formatCents(deal) }}</span>
-          <template v-if="deal !== note.amountCents">
-            (diferença de <span class="mk-num">{{ formatCents(Math.abs(note.amountCents - deal)) }}</span>)
-          </template>
+        <!-- Valor diferente do combinado aparece nas conferências logo abaixo (com a diferença); aqui só o "bateu". -->
+        <p v-if="deal !== null && deal === note.amountCents" class="ndp-deal" data-testid="note-deal">
+          Combinado: <span class="mk-num">{{ formatCents(deal) }}</span>, igual ao valor da nota
         </p>
+
+        <!-- Conferências automáticas e o que foi lido do arquivo (spec central/04) -->
+        <NoteConference
+          :checks="note.checks"
+          :issuer-doc="note.issuerDoc"
+          :taker-doc="note.takerDoc"
+          :verification-code="note.verificationCode"
+          :reading="note.reading ?? null"
+          :company-name="note.companyName"
+        />
 
         <div v-if="note.status === 'REJECTED'" class="fm-note fm-note--err" role="note">
           <CircleAlert :size="16" aria-hidden="true" />
@@ -266,7 +354,7 @@ onBeforeUnmount(() => {
             </button>
           </template>
           <template v-else-if="note.status === 'APPROVED'">
-            <button type="button" class="mk-btn mk-btn--primary" :disabled="!!busy" @click="payOpen = true">
+            <button type="button" class="mk-btn" :disabled="!!busy" @click="payOpen = true">
               <Banknote :size="15" aria-hidden="true" /> Marcar paga
             </button>
             <button type="button" class="mk-btn" :disabled="!!busy" @click="reopen">
@@ -283,6 +371,18 @@ onBeforeUnmount(() => {
           </template>
           <p v-else class="fm-sub ndp-wait">Esperando {{ note.user.name.split(' ')[0] }} corrigir e reenviar.</p>
         </div>
+
+        <!-- Pagar com Pix: só a nota Conferida (o Pix leva o valor da nota) -->
+        <PixPayBlock
+          v-if="note.status === 'APPROVED' && detail.data.value"
+          :note-id="note.id"
+          :person-name="note.user.name"
+          :amount-cents="note.amountCents"
+          :payment="paymentProfile"
+          :busy="!!busy"
+          :hold="busy === 'approve'"
+          @pay="payOpen = true"
+        />
 
         <dl class="ndp-facts">
           <div><dt>Número</dt><dd>{{ note.number || '-' }}</dd></div>
@@ -480,10 +580,6 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
 }
 
-.ndp-deal.is-off {
-  color: var(--warn);
-  font-weight: 600;
-}
 
 .ndp-actions {
   display: flex;

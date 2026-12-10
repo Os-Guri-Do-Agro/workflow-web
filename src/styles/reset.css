@@ -73,16 +73,8 @@ button {
   }
 }
 
-.press {
-  transition:
-    transform var(--motion-fast) var(--motion-ease),
-    filter var(--motion-fast) var(--motion-ease);
-}
-
-.press:active:not(:disabled) {
-  transform: scale(0.97);
-  filter: brightness(0.95);
-}
+/* `.press` (estado pressionado) mora em styles/motion.css desde dez/2026, junto
+   com o pressionado de todo botão (spec central/09, X1). */
 
 .hover-lift {
   transition:

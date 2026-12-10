@@ -19,21 +19,24 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute } from 'vue-router'
-import { House, Menu, NotebookPen, SquareKanban, Timer } from 'lucide-vue-next'
+import { ChevronDown, House, Menu, NotebookPen, SquareKanban, Timer } from 'lucide-vue-next'
 import BrandMark from './shared/BrandMark.vue'
-import CompanySwitcher from './shared/CompanySwitcher.vue'
+import ModePlate from './shared/ModePlate.vue'
+import MobileContextSheet from './shared/MobileContextSheet.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
 import InboxBell from './shared/InboxBell.vue'
 import StreakChip from './shared/StreakChip.vue'
 import MobileMoreSheet from './shared/MobileMoreSheet.vue'
-import ModeSwitcher from './shared/ModeSwitcher.vue'
 import { useTimeTracking } from '@/composables/useTimeTracking'
 import { formatTimer } from '@/utils/duration'
 import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useShellChrome } from '@/composables/useShellChrome'
 import { useAppMode } from '@/composables/useAppMode'
+import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { canUseTool, MODES, toolById } from '@/config/nav-catalog'
+import ModeWelcome from '@/features/modes/ModeWelcome.vue'
+import { launcherOpen } from '@/features/modes/launcher-state'
 
 defineEmits<{
   'open-command-palette': []
@@ -46,11 +49,83 @@ const { isRunning, elapsedSec } = useTimeTracking()
 const tasksTo = computed(() => app.tasksTo.value ?? '/board')
 
 const moreOpen = ref(false)
+const contextOpen = ref(false)
+const sheetView = ref<'menu' | 'tools'>('menu')
 watch(
   () => route.fullPath,
   () => {
     moreOpen.value = false
+    contextOpen.value = false
+    tabsAway.value = false
+    lastScrollY = 0
   },
+)
+
+/**
+ * Topo do celular (spec central/13, C1): UM botão de contexto (placa do modo,
+ * empresa e modo escritos) no lugar do seletor de modo e do de empresa lado a
+ * lado, que espremiam o nome da empresa em "PetJ…". Ele abre a folha "Onde
+ * você está" com os modos e as empresas.
+ */
+const workspace = useWorkspaceStore()
+const contextTitle = computed(() =>
+  app.mode.value === 'marketing' ? 'Nevo Marketing' : (workspace.activeCompany?.name ?? 'Empresa'),
+)
+const contextMode = computed(() => `Modo ${app.modeDef.value.title}`)
+
+/**
+ * Barra de baixo que sai ao rolar para baixo e volta ao rolar para cima (C2),
+ * como a do Safari: só `transform` (o conteúdo não pula; o `main` já reserva o
+ * espaço dela embaixo). Perto do topo ou do fim ela fica.
+ */
+const mainRef = ref<HTMLElement | null>(null)
+const tabsAway = ref(false)
+let lastScrollY = 0
+function onMainScroll() {
+  const el = mainRef.value
+  if (!el) return
+  const y = el.scrollTop
+  const dy = y - lastScrollY
+  const nearEnd = y >= el.scrollHeight - el.clientHeight - 4
+  if (y < 56 || nearEnd) tabsAway.value = false
+  else if (dy > 6) tabsAway.value = true
+  else if (dy < -6) tabsAway.value = false
+  if (Math.abs(dy) > 6 || y < 56) lastScrollY = y
+}
+
+/**
+ * Toque na aba que já está aberta: volta ao topo (C2), como no iOS. Vale para
+ * o `main` e para quem rola por dentro dele (lista, coluna do board).
+ */
+function onTabClick(tab: Tab) {
+  if (activeTab.value !== tab.key) return
+  const main = mainRef.value
+  if (!main) return
+  const behavior: ScrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+  const scrollers = [main, ...main.querySelectorAll<HTMLElement>('*')].filter((el) => el.scrollTop > 0)
+  for (const el of scrollers) el.scrollTo({ top: 0, behavior })
+  tabsAway.value = false
+}
+
+function toggleMore() {
+  sheetView.value = 'menu'
+  moreOpen.value = !moreOpen.value
+}
+
+/**
+ * No celular o lançador mora na folha "Mais" (vista "Todas as ferramentas"):
+ * o pedido de abrir o lançador (boas-vindas do modo, v1.1 M17) abre a folha
+ * já nela.
+ */
+watch(
+  launcherOpen,
+  (wanted) => {
+    if (!wanted) return
+    launcherOpen.value = false
+    sheetView.value = 'tools'
+    moreOpen.value = true
+  },
+  { immediate: true },
 )
 
 /**
@@ -172,10 +247,23 @@ onBeforeUnmount(() => {
   <div class="mobile-shell">
     <header ref="topRef" class="m-top">
       <BrandMark :size="28" :to="app.brand.value.to" :label="app.brand.value.label" />
-      <ModeSwitcher variant="compact" />
-      <div class="m-company">
-        <CompanySwitcher variant="compact" />
-      </div>
+      <button
+        type="button"
+        class="m-context"
+        data-testid="mobile-context"
+        :data-mode="app.mode.value"
+        aria-haspopup="dialog"
+        :aria-expanded="contextOpen"
+        :aria-label="`${contextTitle}, ${contextMode}. Trocar modo ou empresa`"
+        @click="contextOpen = true"
+      >
+        <ModePlate :mode="app.mode.value" :size="28" radius="var(--radius-sm)" />
+        <span class="m-context__text">
+          <span class="m-context__title">{{ contextTitle }}</span>
+          <span class="m-context__mode">{{ contextMode }}</span>
+        </span>
+        <ChevronDown :size="15" class="m-context__chev" aria-hidden="true" />
+      </button>
       <div class="m-actions">
         <CmdKButton variant="icon" @open="$emit('open-command-palette')" />
         <StreakChip compact />
@@ -184,13 +272,15 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <main class="m-main">
+    <main ref="mainRef" class="m-main" :class="{ 'm-main--tabs': !tabbarHidden }" @scroll.passive="onMainScroll">
+      <ModeWelcome />
       <slot />
     </main>
 
     <nav
       v-show="!tabbarHidden"
       class="m-tabs"
+      :class="{ 'm-tabs--away': tabsAway && !moreOpen }"
       aria-label="Navegação principal"
       :data-mode="app.mode.value"
       :style="{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }"
@@ -204,9 +294,10 @@ onBeforeUnmount(() => {
           :class="{ 'is-active': activeTab === tab.key, 'is-recording': isRunning }"
           :aria-current="activeTab === tab.key ? 'page' : undefined"
           :aria-label="isRunning ? `Meu tempo, cronômetro rodando: ${timerLabel}` : 'Meu tempo'"
+          @click="onTabClick(tab)"
         >
           <span class="m-tab-icon">
-            <component :is="tab.icon" :size="20" aria-hidden="true" />
+            <component :is="tab.icon" :size="20" :stroke-width="activeTab === tab.key ? 2.4 : 2" aria-hidden="true" />
             <span v-if="isRunning" class="m-rec-dot" aria-hidden="true" />
           </span>
           <span class="m-tab-label m-tab-label--clock">{{ timerLabel }}</span>
@@ -218,8 +309,11 @@ onBeforeUnmount(() => {
           :data-tab="tab.key"
           :class="{ 'is-active': activeTab === tab.key }"
           :aria-current="activeTab === tab.key ? 'page' : undefined"
+          @click="onTabClick(tab)"
         >
-          <span class="m-tab-icon"><component :is="tab.icon" :size="20" aria-hidden="true" /></span>
+          <span class="m-tab-icon">
+            <component :is="tab.icon" :size="20" :stroke-width="activeTab === tab.key ? 2.4 : 2" aria-hidden="true" />
+          </span>
           <span class="m-tab-label">{{ tab.label }}</span>
         </RouterLink>
       </template>
@@ -229,14 +323,15 @@ onBeforeUnmount(() => {
         :class="{ 'is-active': activeTab === 'more' }"
         :aria-expanded="moreOpen"
         aria-haspopup="dialog"
-        @click="moreOpen = !moreOpen"
+        @click="toggleMore"
       >
         <span class="m-tab-icon"><Menu :size="20" aria-hidden="true" /></span>
         <span class="m-tab-label">Mais</span>
       </button>
     </nav>
 
-    <MobileMoreSheet v-model:open="moreOpen" />
+    <MobileMoreSheet v-model:open="moreOpen" :start-view="sheetView" />
+    <MobileContextSheet v-model:open="contextOpen" />
   </div>
 </template>
 
@@ -248,7 +343,7 @@ onBeforeUnmount(() => {
      reticências) e TODO o conteúdo ficava ~8px mais largo que a tela, cortado
      na direita pelo overflow abaixo. */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   color: var(--text);
@@ -273,22 +368,61 @@ onBeforeUnmount(() => {
   z-index: 3;
 }
 
-.m-company {
-  min-width: 0;
-  flex: 1;
+/* Botão de contexto: placa do modo, empresa e modo. Ocupa o que sobra da
+   linha; o nome só encurta em tela muito estreita (320 px). */
+.m-context {
   display: flex;
-}
-
-/* O nome da empresa encolhe antes de qualquer botão sumir. */
-.m-company :deep(.switch-btn) {
+  align-items: center;
+  gap: 9px;
+  flex: 1;
   min-width: 0;
-  max-width: 100%;
+  min-height: 44px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.m-company :deep(.switch-btn span) {
+.m-context:active {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.m-context:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.m-context__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.m-context__title {
   overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.m-context__mode {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-context__chev {
+  flex: none;
+  color: var(--text-3);
 }
 
 .m-actions {
@@ -298,10 +432,9 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-/* Tela estreita (iPhone SE e mini, Android de 360px): a marca sai antes do nome
-   da empresa virar "PetJou...". O avatar da empresa fica ao lado e a aba
-   Início leva para a home; os alvos de toque de 44px não encolhem. */
-@media (max-width: 389px) {
+/* Celular: a placa do modo é a identidade do topo e a aba Início leva para a
+   home; a marca só aparece no tablet, onde sobra espaço. */
+@media (max-width: 599px) {
   .m-top > .brand-mark {
     display: none;
   }
@@ -317,15 +450,28 @@ onBeforeUnmount(() => {
   z-index: 1;
 }
 
+/* O espaço da barra de baixo fica reservado no fim do conteúdo: ela sair ao
+   rolar não muda a altura de nada (sem pulo). */
+.m-main--tabs {
+  padding-bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+}
+
 .m-tabs {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 4px max(4px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px))
     max(4px, env(safe-area-inset-left, 0px));
   background: var(--surface);
   border-top: 1px solid var(--border);
-  position: relative;
   z-index: 3;
+  transition: transform var(--motion, 200ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.m-tabs--away {
+  transform: translateY(100%);
 }
 
 .m-tab {
@@ -373,6 +519,10 @@ onBeforeUnmount(() => {
   color: var(--accent-ink);
 }
 
+.m-tab.is-active .m-tab-label {
+  font-weight: 700;
+}
+
 .m-tab.is-active .m-tab-icon {
   background: var(--accent-soft);
 }
@@ -402,6 +552,7 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .m-tabs,
   .m-tab,
   .m-tab-icon {
     transition: none;

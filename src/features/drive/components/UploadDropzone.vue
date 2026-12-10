@@ -17,8 +17,10 @@ import type { UploadQueueItem } from '@/features/drive/types'
 
 const props = withDefaults(
   defineProps<{
-    /** Executa o upload de UM arquivo, reportando progresso 0..100. */
-    uploader: (file: File, onProgress: (percent: number) => void) => Promise<unknown>
+    /** Executa o upload de UM arquivo, reportando progresso 0..100, no destino guardado. */
+    uploader: (file: File, onProgress: (percent: number) => void, target?: unknown) => Promise<unknown>
+    /** Destino atual (empresa e pasta), lido UMA vez quando o arquivo entra na fila. */
+    target?: () => unknown
     disabled?: boolean
     /** Limite exibido/checado no cliente (o servidor é a regra). */
     maxBytes?: number
@@ -81,8 +83,18 @@ async function addFiles(list: FileList | File[]) {
   )
   await Promise.all(workers)
 
-  // Um emit por LOTE, não por arquivo: soltar 20 arquivos gera uma onda de
-  // invalidação/refetch no pai, não vinte.
+  // Fim do lote: o último aviso sai na hora.
+  flushUploaded()
+}
+
+let uploadedTimer: number | null = null
+function scheduleUploaded() {
+  if (uploadedTimer !== null) return
+  uploadedTimer = window.setTimeout(flushUploaded, 700)
+}
+function flushUploaded() {
+  if (uploadedTimer !== null) window.clearTimeout(uploadedTimer)
+  uploadedTimer = null
   emit('uploaded')
 }
 
@@ -96,6 +108,7 @@ function enqueue(file: File): UploadQueueItem {
     error: null,
     file,
     waiting: true,
+    target: props.target?.(),
   }
   queue.value = [...queue.value, item]
   return item
@@ -117,12 +130,20 @@ async function uploadOne(file: File, existing?: UploadQueueItem) {
   }
 
   try {
-    await props.uploader(file, (percent) => {
-      item.percent = percent
-      queue.value = [...queue.value]
-    })
+    await props.uploader(
+      file,
+      (percent) => {
+        item.percent = percent
+        queue.value = [...queue.value]
+      },
+      item.target,
+    )
     item.percent = 100
     queue.value = [...queue.value]
+    // Cada arquivo aparece na grade quando termina (antes só no fim do lote:
+    // ele sumia da fila e não estava em lugar nenhum). Um aviso por janela de
+    // 700 ms, para um lote grande não virar uma onda de recargas.
+    scheduleUploaded()
     // Sucesso sai da fila sozinho; erro fica até o usuário decidir.
     window.setTimeout(() => {
       queue.value = queue.value.filter((q) => q.key !== item.key)

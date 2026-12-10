@@ -655,10 +655,14 @@ const pressed = (page, order) => page.locator(`.group-by [data-order="${order}"]
       check('Manual: e grava (PATCH /move posição 1, banco igual à tela)', sent?.body?.position === 1 && same(await manualIds(M.nevo, 'TODO'), after), JSON.stringify(sent?.body))
       await reload(page)
       check('Manual: recarregar mantém a escolha (URL) e a ordem', page.url().includes('ordem=manual') && (await pressed(page, 'manual')) === 'true' && same(await colIds(page, 'TODO'), after))
-      await page.locator('.month-nav button[aria-label^="Próximo mês"]').click()
+      // Em dezembro não há "Próximo mês" (o botão vira "Não há próximo mês"):
+      // vai e volta pelo lado que existe.
+      const hasNext = (await page.locator('.month-nav button[aria-label^="Próximo mês"]').count()) > 0
+      const [goLabel, backLabel] = hasNext ? ['Próximo mês', 'Mês anterior'] : ['Mês anterior', 'Próximo mês']
+      await page.locator(`.month-nav button[aria-label^="${goLabel}"]`).click()
       await waitFor(async () => !page.url().includes(M.nevo))
       check('Manual: o ‹ › leva a escolha para o outro mês', page.url().includes('ordem=manual'), page.url().replace(WEB, ''))
-      await page.locator('.month-nav button[aria-label^="Mês anterior"]').click()
+      await page.locator(`.month-nav button[aria-label^="${backLabel}"]`).click()
       await waitFor(async () => page.url().includes(M.nevo))
       await page.waitForSelector('.board .card[data-id]', { timeout: 10000 })
       // "Lembrar filtro": uma visita nova, sem nada na URL, volta em Manual.

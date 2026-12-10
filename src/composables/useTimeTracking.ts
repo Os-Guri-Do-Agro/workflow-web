@@ -105,6 +105,10 @@ export function useTimeTracking() {
       // só atualiza no refresh não é acompanhamento, é relatório.
       queryClient.invalidateQueries({ queryKey: timeKeys.balance }),
       queryClient.invalidateQueries({ queryKey: timeKeys.companyBalance }),
+      // O número grande do Banco de horas é o saldo ACUMULADO, que vem do
+      // extrato: sem esta chave ele ficava velho até a janela perder e voltar o
+      // foco, enquanto o "Neste mês" logo abaixo já tinha mudado.
+      queryClient.invalidateQueries({ queryKey: ['time', 'statement'] }),
     ])
 
   const start = useMutation({

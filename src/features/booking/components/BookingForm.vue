@@ -53,7 +53,19 @@ function answerEmpty(q: BookingQuestion) {
 
 const errors = computed(() => {
   const out: Record<string, string> = {}
-  if (form.name.trim().length < 2) out.name = 'Informe seu nome.'
+  const name = form.name.trim().replace(/\s+/g, ' ')
+  if (name.length < 2) out.name = 'Informe seu nome.'
+  // A mesma regra do servidor: o nome vai no título do convite do Google.
+  else if (name.length > 80) out.name = 'Nome muito longo: use até 80 caracteres.'
+  else if (
+    !/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} '’.,()&/-]*$/u.test(name) ||
+    /[\p{L}\p{N}]\.\p{L}{2,}/u.test(name) ||
+    /https?:|www|@/iu.test(name) ||
+    /\p{N}{4,}/u.test(name)
+  ) {
+    // Mesma regra do servidor (`isPlainInviteeName`): sem link, domínio, "@" nem telefone.
+    out.name = 'Use só o seu nome, sem link, e-mail ou telefone.'
+  }
   if (!EMAIL.test(form.email.trim())) out.email = 'Confira o e-mail: é para ele que o convite vai.'
   if (props.needsPhone && !phoneOk(form.phone)) out.phone = 'Informe um telefone com DDD.'
   for (const q of props.questions) {
@@ -138,7 +150,7 @@ defineExpose({ focus: () => nameInput.value?.focus({ preventScroll: true }) })
         class="bk-input bk-input--lg"
         type="text"
         autocomplete="name"
-        maxlength="120"
+        maxlength="80"
         :aria-invalid="show('name')"
         :disabled="submitting"
       />

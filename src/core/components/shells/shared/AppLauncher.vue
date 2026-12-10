@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed } from 'vue'
 import { Grip } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
+import { launcherOpen } from '@/features/modes/launcher-state'
 import LauncherPanel from './LauncherPanel.vue'
 
 /**
  * Lançador do topo (spec central/01, M7; épico D6): botão de grade perto do
  * Ctrl K que abre todas as ferramentas, os modos e os arquivos recentes do
  * Drive. Popover do reka com portal: foco preso enquanto aberto, Esc fecha e
- * devolve o foco ao botão.
+ * devolve o foco ao botão. O aberto é compartilhado (`launcher-state.ts`): as
+ * boas-vindas do modo abrem este mesmo lançador (v1.1, M17).
  */
-const open = ref(false)
+const open = computed({
+  get: () => launcherOpen.value,
+  set: (value: boolean) => {
+    launcherOpen.value = value
+  },
+})
 </script>
 
 <template>
@@ -70,6 +77,25 @@ const open = ref(false)
   outline-offset: 1px;
 }
 
+/* Retorno na hora ao apertar (spec central/09, X1). */
+.launcher-btn {
+  transition: transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.launcher-btn:active {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher-btn {
+    transition: none;
+  }
+
+  .launcher-btn:active {
+    transform: none;
+  }
+}
+
 @media (hover: none) {
   .launcher-btn {
     width: 44px;
@@ -98,5 +124,40 @@ const open = ref(false)
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* Abre com a curva de folha do iOS e fecha rápido (spec central/09, X6): só
+   opacidade e escala, a partir do botão. Movimento reduzido: aparece direto. */
+.launcher-pop {
+  transform-origin: var(--reka-popover-content-transform-origin, top right);
+}
+
+.launcher-pop[data-state='open'] {
+  animation: launcher-pop-in var(--motion, 200ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.launcher-pop[data-state='closed'] {
+  animation: launcher-pop-out var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+@keyframes launcher-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+}
+
+@keyframes launcher-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher-pop[data-state='open'],
+  .launcher-pop[data-state='closed'] {
+    animation: none;
+  }
 }
 </style>

@@ -13,15 +13,18 @@ import {
 } from 'reka-ui'
 import { MODES, type ModeId } from '@/config/nav-catalog'
 import { useAppMode } from '@/composables/useAppMode'
+import { hotkeyLabel } from '@/features/modes/mode-hotkeys'
 import ModePlate from './ModePlate.vue'
 
 /**
  * Seletor de modo do topo (spec central/01, M7 e M9). Mostra o modo da aba na
  * cor dele; abre a lista dos modos que a pessoa tem (o atual marcado), cada um
- * com "Abrir em nova aba" (`casa?modo=<id>`), e "Escolher modo…" no fim, que
- * mostra a escolha mesmo com "Sempre entrar em" marcado.
+ * com o atalho (Alt+1...; v1.1, M18) e "Abrir em nova aba" (`casa?modo=<id>`),
+ * e "Escolher modo…" no fim, que mostra a escolha mesmo com "Sempre entrar em"
+ * marcado (só para quem tem escolha de verdade, v1.1 M15).
  *
- * Quem só tem o Board nunca vê o seletor (não há para onde trocar).
+ * Quem tem empresa sempre vê o seletor (Board e Tudo); o freelancer da ala só
+ * com o Marketing, não (não há para onde trocar).
  *
  * Teclado (reka-ui): Enter, Espaço ou seta abrem com o foco no primeiro item;
  * setas andam; Esc fecha e devolve o foco ao botão.
@@ -77,6 +80,7 @@ function chooseAgain() {
             :class="{ 'is-current': m === app.mode.value }"
             :data-mode-item="m"
             :aria-current="m === app.mode.value ? 'true' : undefined"
+            :aria-keyshortcuts="`Alt+${MODES[m].hotkey}`"
             @select="pick(m)"
           >
             <ModePlate :mode="m" :size="22" radius="var(--radius-xs)" />
@@ -85,6 +89,7 @@ function chooseAgain() {
               <span class="mode-menu__blurb">{{ MODES[m].blurb }}</span>
             </span>
             <Check v-if="m === app.mode.value" :size="14" class="mode-menu__check" aria-hidden="true" />
+            <kbd v-if="props.variant === 'full'" class="mode-menu__kbd" :data-hotkey="m">{{ hotkeyLabel(m) }}</kbd>
           </DropdownMenuItem>
           <DropdownMenuItem as-child class="dd-item mode-menu__newtab">
             <a
@@ -99,11 +104,13 @@ function chooseAgain() {
             </a>
           </DropdownMenuItem>
         </div>
-        <DropdownMenuSeparator class="dd-sep" />
-        <DropdownMenuItem class="dd-item mode-menu__choose" data-action="choose-mode" @select="chooseAgain">
-          <Shuffle :size="14" aria-hidden="true" />
-          <span>Escolher modo…</span>
-        </DropdownMenuItem>
+        <template v-if="app.realChoice.value">
+          <DropdownMenuSeparator class="dd-sep" />
+          <DropdownMenuItem class="dd-item mode-menu__choose" data-action="choose-mode" @select="chooseAgain">
+            <Shuffle :size="14" aria-hidden="true" />
+            <span>Escolher modo…</span>
+          </DropdownMenuItem>
+        </template>
       </DropdownMenuContent>
     </DropdownMenuPortal>
   </DropdownMenuRoot>
@@ -141,7 +148,16 @@ function chooseAgain() {
 
 .mode-switch__chev {
   color: var(--text-3);
-  transition: transform var(--motion-fast) var(--motion-ease);
+  transition: transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+/* Retorno na hora ao apertar (spec central/09, X1). */
+.mode-switch {
+  transition: transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.mode-switch:active {
+  transform: scale(0.97);
 }
 
 .mode-switch[data-state='open'] .mode-switch__chev {
@@ -158,8 +174,13 @@ function chooseAgain() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mode-switch__chev {
+  .mode-switch__chev,
+  .mode-switch {
     transition: none;
+  }
+
+  .mode-switch:active {
+    transform: none;
   }
 }
 </style>
@@ -167,8 +188,55 @@ function chooseAgain() {
 <style>
 /* Portal: o conteúdo vai para o <body>, fora do escopo do <style scoped>. */
 .mode-menu {
-  min-width: 280px;
+  min-width: 300px;
   max-width: calc(100vw - 16px);
+  transform-origin: var(--reka-dropdown-menu-content-transform-origin, top left);
+}
+
+/* Abre com a curva de folha do iOS e fecha rápido (spec central/09, X6): só
+   opacidade e escala, a partir do botão. Movimento reduzido: aparece direto. */
+.mode-menu[data-state='open'] {
+  animation: mode-menu-in var(--motion, 200ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.mode-menu[data-state='closed'] {
+  animation: mode-menu-out var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+@keyframes mode-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+}
+
+@keyframes mode-menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-menu[data-state='open'],
+  .mode-menu[data-state='closed'] {
+    animation: none;
+  }
+}
+
+/* Atalho do modo: discreto, na fonte mono, como no Ctrl K. */
+.mode-menu__kbd {
+  flex: none;
+  min-width: 40px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
 }
 
 .mode-menu__label {

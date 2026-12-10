@@ -9,8 +9,15 @@
  * overlays já migrados: ícone à esquerda, X à direita, footer com ghost +
  * primary). Para confirmação simples use o `ConfirmDialog`, que já embrulha
  * esta casca com o layout pronto.
+ *
+ * `sheet-on-phone` (spec central/09, X7): no celular em retrato (até 640 px) o
+ * diálogo vira folha de baixo, com puxador e arrastar para fechar (pelo puxador
+ * ou pelo conteúdo rolado até o topo). `persistent`/`loading` seguem valendo:
+ * a folha só estica e volta.
  */
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { usePhoneViewport } from '@/composables/usePhoneViewport'
+import { useSheetDrag } from '@/composables/ux/useSheetDrag'
 
 const props = withDefaults(
   defineProps<{
@@ -22,11 +29,14 @@ const props = withDefaults(
     loading?: boolean
     /** Não fecha no clique do scrim (forms com muito estado digitado). */
     persistent?: boolean
+    /** No celular, vira folha de baixo com arrastar para fechar. */
+    sheetOnPhone?: boolean
   }>(),
   {
     size: 'md',
     loading: false,
     persistent: false,
+    sheetOnPhone: false,
   },
 )
 
@@ -36,6 +46,18 @@ const emit = defineEmits<{
 
 const panel = ref<HTMLElement | null>(null)
 let lastFocus: HTMLElement | null = null
+
+const isPhone = usePhoneViewport()
+const asSheet = computed(() => props.sheetOnPhone && isPhone.value)
+
+const drag = useSheetDrag({
+  panel,
+  enabled: () => asSheet.value,
+  canDismiss: () => !props.loading && !props.persistent,
+  onDismiss: () => emit('update:modelValue', false),
+})
+
+watch([panel, asSheet], ([el, sheet]) => drag.bindScroller(sheet ? el : null))
 
 function close() {
   if (props.loading) return
@@ -71,22 +93,26 @@ watch(
 
 <template>
   <Teleport to="body">
-    <Transition name="dlg">
+    <Transition :name="asSheet ? 'dlg-sheet' : 'dlg'">
       <div
         v-if="modelValue"
         class="dlg-overlay"
+        :class="{ 'dlg-overlay--sheet': asSheet }"
         @mousedown.self="onScrim"
         @keydown.esc.stop="close"
       >
         <section
           ref="panel"
           class="dlg"
-          :class="`dlg--${size}`"
+          :class="[`dlg--${size}`, { 'dlg--sheet': asSheet }]"
           role="dialog"
           aria-modal="true"
           :aria-label="label"
           tabindex="-1"
         >
+          <div v-if="asSheet" class="dlg-grabber-zone" @pointerdown="drag.onHandlePointerDown">
+            <span class="dlg-grabber" aria-hidden="true" />
+          </div>
           <slot />
         </section>
       </div>
@@ -155,10 +181,72 @@ watch(
   opacity: 0;
 }
 
+/* ── Folha de baixo no celular (sheet-on-phone) ── */
+.dlg-overlay--sheet {
+  place-items: end stretch;
+  padding: 0;
+}
+
+.dlg--sheet {
+  width: 100%;
+  max-height: 92dvh;
+  border-bottom: 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  /* Conteúdo que não rola sozinho rola aqui; o puxador fica preso no topo. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dlg-grabber-zone {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 22px;
+  background: var(--surface);
+  touch-action: none;
+  cursor: grab;
+}
+
+.dlg-grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+
+.dlg-sheet-enter-active {
+  transition: opacity var(--motion) var(--motion-ease);
+}
+.dlg-sheet-enter-active .dlg {
+  transition: transform var(--motion-slow) var(--motion-ease-sheet);
+}
+.dlg-sheet-leave-active {
+  transition: opacity var(--motion) var(--motion-ease);
+}
+.dlg-sheet-leave-active .dlg {
+  transition: transform var(--motion) var(--motion-ease-sheet);
+}
+.dlg-sheet-enter-from,
+.dlg-sheet-leave-to {
+  opacity: 0;
+}
+.dlg-sheet-enter-from .dlg,
+.dlg-sheet-leave-to .dlg {
+  transform: translateY(100%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dlg-enter-active,
   .dlg-leave-active,
-  .dlg-enter-active .dlg {
+  .dlg-enter-active .dlg,
+  .dlg-sheet-enter-active,
+  .dlg-sheet-leave-active,
+  .dlg-sheet-enter-active .dlg,
+  .dlg-sheet-leave-active .dlg {
     transition-duration: 1ms;
   }
 }

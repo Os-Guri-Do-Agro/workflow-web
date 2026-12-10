@@ -164,6 +164,8 @@ async function setup() {
   await put(C.pet, U.leticia, { financeRole: 'VIEWER' })
   await put(C.pet, U.ana, { sendsInvoice: true, invoiceDueDay: 28, expectedAmountCents: 380000 })
   await put(C.pet, U.marcel, { sendsInvoice: true, invoiceDueDay: 1, expectedAmountCents: 450000 })
+  // Auditoria M2 (10/12): o combinado só vale depois do aceite da própria pessoa.
+  for (const who of ['ana', 'marcel']) await api(who, 'POST', `/finance/my-invoice-requests/${C.pet}/accept`)
   // A Nevo Studio fica SEM responsável: a Ana vê o aviso "sua nota fica guardada".
 }
 
@@ -310,7 +312,8 @@ async function partEquipe() {
   // A terceira esperada, que falta e está atrasada: a Letícia "passou a enviar nota" há 40 dias
   // (o início do combinado é o histórico invoice_on), com o dia limite 1 já vencido.
   await api('nicolas', 'PUT', `/finance/c/${C.pet}/members/${U.leticia}`, { sendsInvoice: true, invoiceDueDay: 1 })
-  await db.query(`UPDATE "FinanceLog" SET "createdAt" = now() - interval '40 days' WHERE "entityType"='member' AND "entityId"=$1 AND verb='invoice_on'`, [U.leticia])
+  await api('leticia', 'POST', `/finance/my-invoice-requests/${C.pet}/accept`)
+  await db.query(`UPDATE "FinanceLog" SET "createdAt" = now() - interval '40 days' WHERE "entityType"='member' AND "entityId"=$1 AND verb IN ('invoice_on','invoice_accepted')`, [U.leticia])
   await db.query(`UPDATE "FinanceMember" SET "createdAt" = now() - interval '40 days' WHERE "userId"=$1 AND "companyId"=$2`, [U.leticia, C.pet])
   // Sino na tela, com OUTRA empresa ativa (Sentia): rótulo do financeiro e o clique leva à nota.
   {
@@ -350,7 +353,12 @@ async function partEquipe() {
   await rd.locator('textarea').fill('O CNPJ do tomador está errado.')
   await rd.getByRole('button', { name: 'Devolver' }).click()
   await panel.locator('.fm-note--err').waitFor({ timeout: 8000 })
-  const after = (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
+  // Devolver é otimista depois do motivo (spec central/09): espera o servidor.
+  const after =
+    (await waitFor(async () => {
+      const d = (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
+      return d.status === 'REJECTED' ? d : null
+    }, 10000)) ?? (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
   check('equipe', after.status === 'REJECTED' && after.rejectReason === 'O CNPJ do tomador está errado.', 'API: nota Devolvida com o motivo')
   check('equipe', (after.log ?? []).length >= 2, 'histórico com envio e devolução', (after.log ?? []).length)
   const bell = await waitFor(async () => (await inbox('ana', C.nevo)).find((n) => n.type === 'FINANCE_NOTE_REJECTED'), 8000)
@@ -390,7 +398,8 @@ async function partPagar() {
   const panel = page.locator('[data-testid="note-panel"]')
   await panel.getByRole('button', { name: 'Conferir' }).click()
   await panel.getByRole('button', { name: 'Marcar paga' }).waitFor({ timeout: 8000 })
-  check('pagar', (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data.status === 'APPROVED', 'Conferir: nota Conferida')
+  const approvedNow = await waitFor(async () => (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data.status === 'APPROVED', 10000)
+  check('pagar', !!approvedNow, 'Conferir: nota Conferida')
   await panel.getByRole('button', { name: 'Marcar paga' }).click()
   const pd = page.locator('[data-testid="pay-dialog"]')
   await pd.waitFor()
@@ -398,7 +407,12 @@ async function partPagar() {
   await pd.locator('input[type=date]').fill(paidAt)
   await pd.getByRole('button', { name: 'Marcar paga' }).click()
   await panel.locator('[data-testid="note-entry"]').waitFor({ timeout: 8000 })
-  const paid = (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
+  // A tela é otimista (spec central/09, X2): mostra Paga antes da API responder; espera o servidor.
+  const paid =
+    (await waitFor(async () => {
+      const d = (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
+      return d.status === 'PAID' && d.entry ? d : null
+    }, 10000)) ?? (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
   check('pagar', paid.status === 'PAID' && paid.paidAt === paidAt && !!paid.entry, 'nota Paga com a data e o lançamento ligado')
   const entries = (await api('nicolas', 'GET', `/finance/entries?companyIds=${C.pet}&from=${paidAt.slice(0, 7)}-01&to=${paidAt.slice(0, 7)}-31`)).data.items
   const e = entries.find((x) => x.fiscalNoteId === S.ana.id)
@@ -418,7 +432,12 @@ async function partPagar() {
   await page.goto(`${WEB}/financeiro/notas?empresas=${C.pet}&nota=${S.ana.id}`, { waitUntil: 'networkidle' })
   await panel.getByRole('button', { name: 'Desfazer pagamento' }).click()
   await panel.getByRole('button', { name: 'Marcar paga' }).waitFor({ timeout: 8000 })
-  const undone = (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
+  // Otimista também: espera o servidor desfazer.
+  const undone =
+    (await waitFor(async () => {
+      const d = (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
+      return d.status === 'APPROVED' ? d : null
+    }, 10000)) ?? (await api('nicolas', 'GET', `/finance/notes/${S.ana.id}`)).data
   const left = (await api('nicolas', 'GET', `/finance/entries?companyIds=${C.pet}&from=${paidAt.slice(0, 7)}-01&to=${paidAt.slice(0, 7)}-31`)).data.items.filter((x) => x.fiscalNoteId === S.ana.id)
   check('pagar', undone.status === 'APPROVED' && left.length === 0, 'Desfazer: o lançamento some e a nota volta a Conferida')
   check('pagar', bad.length === 0 && errors.length === 0, 'sem 401/5xx nem erro de página', [...bad, ...errors].join(', '))

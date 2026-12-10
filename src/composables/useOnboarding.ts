@@ -12,7 +12,10 @@ const DONE_KEY = 'onboarding.completed'
 
 function loadCompleted(): string[] {
   try {
-    return JSON.parse(localStorage.getItem(DONE_KEY) || '[]')
+    // Valor que não é lista (ex.: '1', gravado pelos roteiros do harness ou por
+    // uma versão antiga) quebrava o `includes` do guia; vira "nada concluído".
+    const parsed: unknown = JSON.parse(localStorage.getItem(DONE_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
   } catch {
     return []
   }

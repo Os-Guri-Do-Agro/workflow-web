@@ -277,6 +277,7 @@ onBeforeUnmount(() =>
         v-model="term"
         type="text"
         class="taginput__field"
+        aria-label="Tags"
         role="combobox"
         :aria-expanded="open"
         :aria-controls="listboxId"

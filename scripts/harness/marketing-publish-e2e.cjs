@@ -71,7 +71,9 @@ async function waitFor(fn, timeout = 15000, step = 300) {
 }
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 function decrypt(enc) {
-  const [iv, tag, data] = enc.split(':')
+  // Formato v2 do CryptoService (`v2:<kid>:iv:tag:cifrado`, spec central/12) ou o antigo de 3 partes.
+  const parts = enc.split(':')
+  const [iv, tag, data] = parts.length === 5 ? parts.slice(2) : parts
   const d = crypto.createDecipheriv('aes-256-gcm', Buffer.from(ENCRYPTION_KEY), Buffer.from(iv, 'hex'))
   d.setAuthTag(Buffer.from(tag, 'hex'))
   return d.update(data, 'hex', 'utf8') + d.final('utf8')

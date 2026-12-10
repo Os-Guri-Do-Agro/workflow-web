@@ -110,11 +110,24 @@ async function onUpload(event: Event): Promise<void> {
   input.value = ''
   if (!files.length) return
 
+  // O seletor filtra .md, mas "Todos os arquivos" deixa escolher qualquer um:
+  // uma imagem lida como texto ia para a API como documento e voltava 500.
+  // Aqui a recusa vem antes, dizendo onde o arquivo deveria ir.
+  const notMarkdown = files.filter((file) => !MARKDOWN_FILE.test(file.name))
+  if (notMarkdown.length) {
+    showError(
+      `${notMarkdown.map((f) => `"${f.name}"`).join(', ')} não é markdown. Para guardar como arquivo, use a área de Arquivos.`,
+    )
+  }
+  const markdown = files.filter((file) => MARKDOWN_FILE.test(file.name))
+  if (!markdown.length) return
+
   creating.value = true
   try {
-    for (const file of files) {
+    for (const file of markdown) {
       // Sequencial: cada criação renumera `position` no servidor, e em paralelo
-      // dois documentos disputariam a mesma posição.
+      // dois documentos disputariam a mesma posição. O `createDoc` já mostra o
+      // erro da API; aqui só sobra o de leitura do arquivo.
       const content = await file.text()
       await createDoc({
         title: titleFromFilename(file.name),
@@ -128,6 +141,9 @@ async function onUpload(event: Event): Promise<void> {
     creating.value = false
   }
 }
+
+/** O que "Subir .md" aceita: markdown e texto puro. */
+const MARKDOWN_FILE = /\.(md|markdown|txt)$/i
 
 /** `leia-primeiro.md` vira "Leia primeiro": o título é para ler, não para o disco. */
 function titleFromFilename(filename: string): string {

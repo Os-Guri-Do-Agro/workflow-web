@@ -6,7 +6,8 @@ import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useAppMode } from '@/composables/useAppMode'
 import type { MenuItem, MenuSection } from '@/config/nav-catalog'
 import { cardOrigin } from '@/features/marketing/marketing-nav'
-import { useToast } from '@/composables/useToast'
+import { unpinWithUndo } from '@/features/modes/unpin-with-undo'
+import { cancelPrefetchRoute, prefetchRoute } from '@/composables/ux/prefetch'
 
 /**
  * Menu lateral do MODO da aba (spec central/01, M2 e M8). As seções e os itens
@@ -92,11 +93,17 @@ function slug(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
 }
 
-const { error: toastError } = useToast()
+/** Desfixar: sai na hora, com "Desfazer" no aviso (spec central/09, X3). */
+function unpin(item: MenuItem) {
+  unpinWithUndo(app, item.id, item.title)
+}
 
-async function unpin(item: MenuItem) {
-  const result = await app.setPinned(item.id, false)
-  if (result === 'failed') toastError('Não deu para tirar do menu agora. Tente de novo.')
+/** Passar o mouse ou o foco por 80 ms já baixa a tela (spec central/09, X4). */
+const prefetch = {
+  intent: (to: string | null | undefined) => {
+    if (to) prefetchRoute(to)
+  },
+  cancel: () => cancelPrefetchRoute(),
 }
 </script>
 
@@ -153,6 +160,9 @@ async function unpin(item: MenuItem) {
             :class="{ 'nav-item--pinned': item.pinned }"
             :data-tool="item.id"
             color="secondary"
+            @pointerenter="prefetch.intent(item.to)"
+            @pointerleave="prefetch.cancel()"
+            @focusin="prefetch.intent(item.to)"
           >
             <template #prepend>
               <component :is="item.icon" :size="15" class="nav-icon" />
@@ -189,6 +199,9 @@ async function unpin(item: MenuItem) {
                 class="nav-item nav-item--sub"
                 rounded="lg"
                 color="secondary"
+                @pointerenter="prefetch.intent(subItem.to)"
+                @pointerleave="prefetch.cancel()"
+                @focusin="prefetch.intent(subItem.to)"
               >
                 <template #prepend>
                   <component :is="subItem.icon" :size="14" class="nav-icon" />
@@ -214,6 +227,9 @@ async function unpin(item: MenuItem) {
                   class="nav-item nav-item--deep"
                   rounded="lg"
                   color="secondary"
+                  @pointerenter="prefetch.intent(child.to)"
+                  @pointerleave="prefetch.cancel()"
+                  @focusin="prefetch.intent(child.to)"
                 >
                   <template #prepend>
                     <component :is="child.icon" :size="13" class="nav-icon" />

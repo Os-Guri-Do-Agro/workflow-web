@@ -92,6 +92,10 @@ O critério da segunda leva é tirar atrito real do dia de quem usa (memória `f
 | 6. Reunião com o time e divulgação do agendamento | `06-reuniao-com-o-time.md` | Escolher colegas e duração e o Nevo acha os horários livres em comum (agenda do Google de cada um e jornada), marca com Meet e convida todos. E o link de agendamento ganha o kit de divulgação: copiar, QR, assinatura de e-mail e WhatsApp (zero reservas hoje porque ninguém divulga). |
 | 7. Acabamento dos modos | spec 01, v1.1 | "Tudo" para todo mundo com empresa (lembra o último modo), sem tela em branco no `/modos`, boas-vindas curtas na primeira vez em cada modo, conta sem empresa com `activeCompany` velho não monta a moldura errada, cópia morta do menu (`NavigationDrawer.vue`) removida. |
 
+Terceira leva (10/12, "padrão experiência da Apple", até 9 agentes): `08-telas-do-dia.md` (auditoria de uso e correções de Board, Tarefas, Relatório, Meu tempo, Notas, Drive e Roadmap), `09-experiencia.md` (regras X1 a X10 e a infraestrutura comum: movimento, Desfazer, otimista, pré-carregamento, esqueleto, folha de baixo, PWA, pacote de entrada 30% menor), `10-comentarios.md` (respostas, menções, não lidos, editar e apagar com Desfazer, envio otimista), `11-horas-por-empresa.md` (horas e custo estimado por empresa no Financeiro), `12-rodizio-de-chave.md` (a chave de cifra de produção era a pública do código: rodízio sem perda), `13-celular.md` (topo e barra de baixo do celular). A auditoria de segurança da parte 1 está registrada nas specs 02, 03 e 04 (Change Log).
+
+**Estado em 10/12, 16h:** partes 1 a 3 em produção (API 803dd4e, front 3da38fc; migration `20261210120000` aplicada e resolvida). Partes 4 a 13 prontas no código, na onda de testes única antes da publicação 2 (migration `20261210200000_central_parte_2`, só acréscimos).
+
 Decisões novas:
 
 | # | Decisão | Motivo |

@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue'
+import { useToday } from './useBalance'
 
 /**
  * Período das telas de tempo: Hoje · Mês navegável · Tudo.
@@ -209,9 +210,14 @@ export function useTimePeriod(scope: PeriodScopeKey = 'me') {
     if (k !== 'month') anchor.value = new Date()
   })
 
+  // Relógio da virada do dia (um timer de 60 s compartilhado): com a aba aberta
+  // de um dia para o outro, "Hoje" e "mês corrente" mudam sozinhos.
+  const today = useToday()
+
   const range = computed<PeriodRange>(() => {
     if (kind.value === 'all') return {}
     if (kind.value === 'today') {
+      void today.value
       const now = new Date()
       return { from: startOfDay(now).toISOString(), to: endOfDay(now).toISOString() }
     }
@@ -246,7 +252,10 @@ export function useTimePeriod(scope: PeriodScopeKey = 'me') {
   /** Rótulo do mês exibido, independente do modo (o picker sempre mostra um mês). */
   const anchorLabel = computed(() => monthLabel(anchor.value))
 
-  const isCurrentMonth = computed(() => sameMonth(anchor.value, new Date()))
+  const isCurrentMonth = computed(() => {
+    void today.value
+    return sameMonth(anchor.value, new Date())
+  })
 
   /** Não há tempo registrado no futuro: o mês corrente é o teto. */
   const canGoNext = computed(() => kind.value === 'month' && !isCurrentMonth.value)

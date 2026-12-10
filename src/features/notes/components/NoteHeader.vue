@@ -28,6 +28,8 @@ defineProps<{
   charCount: number
   /** Dono da nota vê o botão Compartilhar. */
   canShare: boolean
+  /** Só o dono fixa (a API recusa os outros; o botão sempre falhava para eles). */
+  canPin?: boolean
   /** Convidado só-leitura vê o selo em vez do status de save. */
   readOnly: boolean
 }>()
@@ -86,7 +88,7 @@ const phone = usePhoneViewport()
       </span>
 
       <button
-        v-if="!isNew"
+        v-if="!isNew && canPin"
         type="button"
         class="note-header__icon"
         :class="{ 'note-header__icon--on': isPinned }"

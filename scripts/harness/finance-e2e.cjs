@@ -153,6 +153,8 @@ async function setup() {
   await put(C.pet, U.leticia, { financeRole: 'VIEWER' })
   await put(C.pet, U.marcel, { sendsInvoice: true, expectedAmountCents: 450000 })
   await put(C.pet, U.ana, { sendsInvoice: true, invoiceDueDay: 10, expectedAmountCents: 380000 })
+  // Auditoria M2 (10/12): o combinado só vale depois do aceite da própria pessoa.
+  for (const who of ['marcel', 'ana']) await api(who, 'POST', `/finance/my-invoice-requests/${C.pet}/accept`)
   const entry = async (body) => {
     const res = await api('nicolas', 'POST', '/finance/entries', body)
     if (res.status >= 300) throw new Error(`entry ${body.description}: ${res.status} ${JSON.stringify(res.data)}`)

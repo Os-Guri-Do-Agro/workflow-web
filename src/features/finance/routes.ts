@@ -17,6 +17,7 @@ export const financeRoutes: RouteRecordRaw[] = [
   { path: '/financeiro/recorrentes', name: 'finance-recurring', component: () => import('./views/FinanceRecurringView.vue') },
   { path: '/financeiro/orcamento', name: 'finance-budget', component: () => import('./views/FinanceBudgetView.vue') },
   { path: '/financeiro/ano', name: 'finance-year', component: () => import('./views/FinanceYearView.vue') },
+  { path: '/financeiro/horas', name: 'finance-hours', component: () => import('./views/FinanceHoursView.vue') },
   { path: '/financeiro/notas', name: 'finance-notes', component: () => import('./views/FinanceNotesView.vue') },
   { path: '/financeiro/marketing', name: 'finance-marketing', component: () => import('./views/FinanceMarketingView.vue') },
   { path: '/financeiro/configuracoes', name: 'finance-settings', component: () => import('./views/FinanceSettingsView.vue') },

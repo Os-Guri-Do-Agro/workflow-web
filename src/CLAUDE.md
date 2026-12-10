@@ -108,12 +108,11 @@ Trocar a variante é feito em `/settings` e é aplicada em runtime (sem reload).
 - `UserMenu.vue`: avatar (`PersonAvatar` de quem está logado) + dropdown com Trocar foto (`/settings#perfil`) / Configurações / Sair
 - `CmdKButton.vue` — disparador da Command Palette (full / compact / icon)
 - `ThemeToggle.vue` — botão sol/lua que usa `useUiPreferences`
-- `NavList.vue` — lista de navegação reutilizável (usada em CommandShell; quarters carregadas da API). Quatro seções, nesta ordem: **Trabalho** (execução do dia: Dashboard, Board, Tarefas, Roadmap), **Pessoal** (Meu tempo, Notas, Calendário), **Empresa** (recursos e administração: Drive, Bug reports, Variáveis, Usuários só ADMIN; vem depois de Pessoal desde out/2026) e **Ferramentas** (QR Codes, Encurtador, OCR Digital, Acessos Públicos). Seção sem item para o papel da pessoa não aparece. **Desde out/2026, Roadmap, Calendário e Bug reports estão FORA do menu** (`config/nav-visibility.ts`, `isNavHidden`; Notas também saiu e voltou um dia depois, porque tinha gente usando): some só a entrada (menu dos três shells, Modo XP e Ctrl K); a rota continua; voltar = tirar da lista ou `VITE_SHOW_ALL_NAV=true`. As seções são **recolhíveis** pelo nome (preferência em `localStorage` `nav.collapsed`; na primeira vez Empresa e Ferramentas nascem recolhidas), e recolhida a seção ainda mostra o item da tela aberta
+- `NavList.vue`: desenha o menu do MODO da aba (`useAppMode().menu`, montado por `buildModeMenu` do catálogo `config/nav-catalog.ts`); usado pelo CommandShell e pela folha "Mais". Não tem lista própria: seções, ordem, regra de acesso (`can`) e itens escondidos (`isNavHidden`) vêm do catálogo. "Fixados" fecha a lista (alfinete para tirar, com Desfazer). Seções recolhíveis pelo nome (`nav.collapsed`; na primeira vez Empresa e Ferramentas nascem recolhidas). Os links pré-carregam a tela com 80 ms de mouse ou foco.
 - `StreakChip.vue`: chama + número da sequência antes do `TimerWidget` nos 3 shells (`compact` no Canvas). Popover reka-ui com portal (estilo global `streak-pop`, z 3000) com semana, missões, próximo marco e atalhos (`/#sequencia`, `/time?tab=team`). Corpo do popover em chunks sob demanda; some quando a API não tem a rota (404/403)
 
-Os rótulos do breadcrumb (CommandShell) e do título da barra (FocusShell) são os mesmos do `NavList`; rota sem rótulo cai em "Nevo".
+Os rótulos do breadcrumb (CommandShell) e do título da barra (FocusShell) saem do catálogo (`toolForPath`, `offMenuLabel`); rota sem rótulo cai em "Nevo". O menu do modo vale em todas as molduras: o Focus desenha `app.menu` no rail e na coluna; o Canvas e o Modo XP leem `app.allMenu`; a barra de baixo do celular segue o modo. A regra de acesso é o `can(access)` de cada item do catálogo; não existe mais `userMeetsRole` por moldura.
 
-As quatro seções do `NavList` valem nos três shells, cada um no seu modelo: o **Focus** agrupa o rail com um traço entre seções e repete as seções com rótulo na coluna de contexto; o **Canvas** (atrás da flag) ordena a faixa de abas pelos mesmos grupos, com traço entre eles, e mantém Tarefas fixa ao lado da faixa (o menu dela seria recortado pela rolagem); o dock segue a mesma ordem. A regra de papel (`userMeetsRole`) é a mesma nos três.
 
 ## UI Primitives
 
@@ -181,9 +180,27 @@ Na home: `features/dashboard/components/StreakHero.vue` (primeiro módulo, ânco
 
 ## Colaboração
 
-- `components/collaboration/CommentsPanel.vue` — painel reutilizável para `/comments`, menções por IDs e reações.
-- `composables/useCompanyFeed.ts` — timeline da empresa com `/feed` e `feed:new`.
-- `composables/useComments.ts` — comentários por entidade com `comment:new`.
+- **Comentários** (spec [10-comentarios.md](../docs/specs/2026/q4/q4-3/central/10-comentarios.md)): `components/collaboration/CommentsPanel.vue` (conversa, "Novos", link `?comment=`, Desfazer), `CommentItem.vue` (uma linha densa; ações Reagir, Responder e "…" na linha do nome, nada só no hover), `CommentComposer.vue` (@ com teclado, markdown leve com Prévia, anexo por colar, arrastar ou clipe, rascunho, Ctrl/⌘+Enter), `CommentBody.ts` + `comment-markdown.ts` (markdown leve desenhado com `h()`, NUNCA `v-html`; link só http(s) ou mailto). Regras puras em `comment-thread.ts`, `comment-drafts.ts`, `comment-mentions.ts` (testes: `scripts/harness/comment-v2.test.mjs`, `comment-mentions.test.mjs`; ponta a ponta: `comentarios-e2e.cjs`).
+- `composables/useComments.ts`: Vue Query `['comments', empresa, tipo, id]`, otimista (o `clientId` casa o provisório com o `comment:new`), socket `comment:new|updated|deleted`. `composables/useCommentUnread.ts`: não lidos por entidade da empresa (`GET /comments/unread`), para o card do board.
+- Respostas têm UM nível (`parentId`; a API leva resposta de resposta ao mesmo pai). Apagar é soft (`deletedAt`) com "Desfazer" (`POST /comments/:id/restore`, 10 min); toda leitura de comentário fora do módulo (Hoje, assistente) filtra `deletedAt: null`. Abrir o painel marca como lido (`POST /comments/read`).
+- Anexo de comentário é anexo DA TAREFA (`POST /activity/:id/attachment`) referenciado em `Comment.attachmentIds`; o Ctrl+V no campo do comentário fica no campo.
+- Aviso de comentário leva `&comment=<id>`; o `ActivityResolverView` repassa e o painel rola e destaca. Menção e resposta também vão por push (`kind: 'comment'`).
+- `composables/useCompanyFeed.ts`: timeline da empresa com `/feed` e `feed:new`.
+
+## Padrão de experiência (dez/2026)
+
+Spec: [09-experiencia.md](../docs/specs/2026/q4/q4-3/central/09-experiencia.md) (regras X1 a X10 e "Como ficou"). Tudo sai de `@/composables/ux`.
+
+- **Movimento:** só `--motion-fast` (120), `--motion` (200), `--motion-slow` (320), `--motion-ease` e `--motion-ease-sheet` (fonte: `plugins/motion.ts`); transições `ux-fade`, `ux-pop`, `ux-sheet`, `ux-panel`, `ux-list` em `styles/motion.css`. Nunca duração ou curva solta; só `opacity` e `transform`.
+- **Pressionado:** todo botão já afunda 2% (`:where()`, especificidade zero); card e linha usam `v-press` / `v-press="'row'"`.
+- **Ação reversível:** `undoToast({ message, undo })` (6 s, Ctrl+Z), nunca `ConfirmDialog`. Confirmação só para o que não tem volta.
+- **Ação do dia:** `useOptimisticMutation` (tela muda na hora, volta e explica no erro).
+- **Navegação:** todo `<a href>` interno pré-carrega código e consulta (`installPrefetch` no `main.ts`). Consulta principal da rota em `meta.prefetch` ou `export const prefetch` na view, com a MESMA chave do composable. Botão que navega: `v-prefetch="'/rota'"`.
+- **Listas com filtro:** `...FILTERED_LIST` (`keepPreviousData`); esqueleto pela `isLoading`, nunca pela `isFetching`. `<Skeleton>` só aparece depois de 200 ms e ocupa o espaço.
+- **Celular:** folha de baixo é `components/ui/BottomSheet.vue` (puxador, arrastar para fechar); diálogo que vira folha usa `AppDialog sheet-on-phone` (desligado por padrão até a decisão de ligar em todos).
+- **Vuetify:** sem registro global (`plugins/vuetify.ts`); o `autoImport` traz cada componente. Em render function, importe de `vuetify/components`. Ícone `mdi-*` em texto não renderiza mais (a fonte saiu; os ícones internos do Vuetify seguem pelo `mdi-svg`): use lucide.
+- **Abertura:** `public/theme-boot.js` pinta o tema antes do JS (as cores do `index.html` são o `--bg` de `tokens.ts`). PWA em `public/icons/` + manifest, sem service worker de cache.
+- **Roteiros:** `scripts/harness/experiencia-e2e.cjs` (medição e peças) e `experiencia-ux.test.mjs` (unidade).
 
 ## Utilities CSS (em [`styles/reset.css`](./styles/reset.css))
 
@@ -205,7 +222,7 @@ View Transitions API registrado via `::view-transition-*` no reset — ativo se 
 
 | Feature         | View principal                                                                                 | Rota               | Observações                                                           |
 | --------------- | ---------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------- |
-| Dashboard       | [`features/dashboard/DashboardView.vue`](./features/dashboard/DashboardView.vue)               | `/` e `/dashboard` | **Três abas (nov/2026), só a aberta monta:** *Meu dia* (padrão: `MyDaySection` com as tarefas da pessoa de todas as empresas agrupadas por `my-day.ts`, derivadas do `/dashboard/workspace`; `StreakSummaryCard`; agenda), *Jornada* (palco completo do Nevo; `/#sequencia` abre aqui) e *Painel* (o bento abaixo). Aba lembrada em `dashboard.tab`. Painel: Vue Query. **Layout bento assimétrico** (grid por `grid-template-areas`, direção aprovada pelo dono): módulos em `features/dashboard/components/` (DashboardHeader, HeroSection=Progresso, MovementModule, StatsRow=tiles com `display: contents`, ActivityPanel=feed) — cada módulo declara a própria `grid-area`; célula base `.bento-cell` em `dashboard-shared.css` |
+| Dashboard | [`features/dashboard/DashboardView.vue`](./features/dashboard/DashboardView.vue) | `/` e `/dashboard` | Três abas, só a aberta monta: **Hoje** (padrão; `today/TodayPanel.vue` com um pedido só, `GET /user/today`), *Jornada* e *Painel*. Ver a seção **Hoje**. |
 | Board           | [`features/board/BoardView.vue`](./features/board/BoardView.vue)                               | `/board`           | Kanban                                                                |
 | Canvas          | [`features/boards/BoardsListView.vue`](./features/boards/BoardsListView.vue)                   | `/boards`          | **Desabilitado (feature flag)** — `CANVAS_ENABLED` (`config/feature-flags.ts`); reativar com `VITE_CANVAS_ENABLED=true`. Ver [docs/CANVAS_DEACTIVATION.md](../docs/CANVAS_DEACTIVATION.md). Arquivos preservados, nada deletado |
 | Público         | [`features/public/PublicBoardView.vue`](./features/public/PublicBoardView.vue)                 | `/public/board/:token` | Board read-only por token                                         |
@@ -239,11 +256,18 @@ View Transitions API registrado via `::view-transition-*` no reset — ativo se 
 1. **O modo é da ABA** (`sessionStorage` `ui.mode`, lido por `useAppMode`), não da conta: Marketing numa aba e Board na outra é uso pensado. A conta (`UserPreference`, `GET/PATCH /user/preferences`) guarda só o padrão ("Sempre entrar em"), o último modo e os fixados por modo, com cópia em `localStorage` (`ui.modePrefs`) para o primeiro desenho não esperar a rede.
 2. **O modo só filtra o MENU.** Nenhuma rota é bloqueada por modo: link colado, aviso do sino e Ctrl K abrem qualquer tela que a pessoa já podia abrir.
 3. **Rota dona acende o modo dela:** `/marketing/**` acende Marketing e `/financeiro/**` acende Financeiro (link do sino para um card da ala abre "no site de marketing"). `?modo=<id>` abre uma aba já num modo ("Abrir em nova aba" do seletor).
-4. **A escolha (`/modos`) só aparece** quando a aba nova cai em `/`, a pessoa tem escolha de verdade e não marcou "Sempre entrar em". Link profundo nunca passa por ela.
+4. **A escolha (`/modos`) só aparece** com escolha de verdade (`hasRealChoice`: 2 modos ou mais além do Tudo) e sem "Sempre entrar em"; quem só tem Board e Tudo entra no último modo usado. Link profundo nunca passa por ela. Enquanto decide, mostra o esqueleto da moldura.
 5. **Catálogo único** (`config/nav-catalog.ts`): menu de cada moldura, barra do celular, lançador, Ctrl K, Modo XP e breadcrumb leem dele, com `buildModeMenu(modo, acesso)` (função pura, testada em `scripts/harness/nav-catalog.test.mjs`). Ferramenta nova = uma linha no catálogo.
 6. **Fixar no menu** é pelo lançador (grade no topo); fixados são por modo e aparecem na seção "Fixados".
 7. **Modo Marketing no desktop:** o menu lateral vira o menu da ala e o `MarketingLayout` esconde a fita de abas e os atalhos do cabeçalho. No celular e no `MarketingOnlyShell` a fita continua.
 8. Roteiro: `scripts/harness/modos-e2e.cjs`. Os roteiros antigos que abrem o app pela home precisam abrir a aba num modo (`?modo=all` ou `sessionStorage['ui.mode']`), senão caem na escolha.
+9. Quem tem empresa tem Board e Tudo (`modesAvailable`); Marketing e Financeiro por acesso.
+10. Primeira vez em cada modo: `ModeWelcome` no topo do conteúdo; "visto" em `modes.seen` (soma, nunca tira). Roteiro que mede a tela chama `scripts/harness/modes-seen.cjs` antes.
+11. Atalhos Alt+1/2/3/0 (`features/modes/ModeHotkeys.ts`, só na moldura logada).
+12. `activeCompany` que não é da pessoa é esquecido na origem (`features/auth/active-company.ts`).
+13. **Topo do celular** (spec [13-celular.md](../docs/specs/2026/q4/q4-3/central/13-celular.md), C1): um botão de contexto só (`data-testid="mobile-context"`: placa do modo, nome da empresa e "Modo X") abre a folha "Onde você está" (`shared/MobileContextSheet.vue`, sobre o `BottomSheet`) com modos e empresas. Não pôr de volta o seletor de modo e o de empresa lado a lado no topo do celular. A marca só aparece a partir de 600 px.
+14. **Barra de baixo do celular** (C2): fica por cima do conteúdo e o `main` reserva a altura dela (`.m-main--tabs`). Ao rolar ela sai só por `transform` (`.m-tabs--away`), sem mudar `--shell-bottom-inset`. Tocar na aba aberta volta ao topo.
+15. Pré-carregamento e Desfazer das molduras usam `composables/ux` (`prefetchRoute`, `undoToast`); o `unpinWithUndo` mora em `features/modes/unpin-with-undo.ts`.
 
 ### Financeiro e notas fiscais (dez/2026)
 
@@ -256,6 +280,50 @@ Spec: [02-financeiro-e-notas.md](../docs/specs/2026/q4/q4-3/central/02-financeir
 5. **Custos da ala Marketing moram em `/financeiro/marketing`** com a API da ala, que não mudou (`/marketing/financeiro` redireciona). As colunas de gasto de Campanhas e Ativações continuam na ala.
 6. **Avisos `FINANCE_*` atravessam empresas** no sino, como os `MARKETING_*` (API: `companyScope`; front: o `InboxBell` não troca a empresa ativa ao abrir).
 7. Chave do Vue Query começa com `'finance'` (`['finance','me']` é o acesso, usado também pelo menu). Roteiros: `finance-api-e2e.cjs`, `finance-e2e.cjs`, `fiscal-notes-e2e.cjs` e `marketing-finance-e2e.cjs` (rota nova).
+
+### Hoje, a casa do Board e do Tudo (dez/2026)
+
+Spec: [05-hoje.md](../docs/specs/2026/q4/q4-3/central/05-hoje.md). `/` e `/dashboard` têm três abas e só a aberta monta: **Hoje** (padrão), *Jornada* e *Painel* (`components/PanelTab.vue`). A aba fica em `dashboard.tab`.
+
+1. **Um pedido só:** `GET /user/today` (`service/today/today-service.ts`, API `workflow-api/src/today/`). Seções em ordem de urgência: Agora, Atrasadas, Vence hoje, Conversa, Para aprovar, Financeiro, Agenda de hoje, Em andamento, Sua fila. Quando o dia está limpo, "Tudo em dia" com o resumo de amanhã.
+2. **Fonte nova** entra em `today.service.ts` com a regra de acesso da tela dona e o nome em `errors` quando falha (vira a faixa "Não deu para carregar X"). Fonte que não se aplica à pessoa volta `null` sem erro. "Tudo em dia" só com o estado `clean`: nada pendente e nenhuma fonte falhando.
+3. **Linhas:** tarefa é `TodayTaskRow` (classes `row-wrap`, `row`, `row-meta`, `row-actions`, que os roteiros procuram); o resto é `TodayItemRow` (`ti-*`). Estilo em `today/today.css`, preso a `.today-list`. O modelo é puro em `today-model.ts` (prova: `scripts/harness/hoje-model.test.mjs`).
+4. **Ações otimistas** no `['today']` pelo `useTodayActions`, voltando ao estado anterior se a API recusar; as reversíveis mostram "Desfazer" por 6 s. Atualiza a cada 60 s com a aba visível e quando a pessoa age.
+
+### Horas por empresa (dez/2026)
+
+Spec: [11-horas-por-empresa.md](../docs/specs/2026/q4/q4-3/central/11-horas-por-empresa.md). Tela `/financeiro/horas`; API `workflow-api/src/finance-hours/`.
+
+1. Horas de uma empresa só para quem tem papel no financeiro DELA; as próprias horas sempre (marcadas "Só as suas horas"). Empresa sem papel entra somada em "Outras empresas", sem o nome.
+2. Mês de São Paulo: entrada que atravessa a virada é dividida entre os meses (o Meu tempo conta a entrada inteira no dia em que começou). Cronômetro aberto conta até agora, no máximo 12 h.
+3. **Custo estimado é só do Responsável:** o valor combinado de quem tem "envia nota" é dividido pelas horas de cada pessoa por maior resto e fecha ao centavo. A Leitura recebe `cost: null`, nem total por empresa (com 1 a 3 pessoas por empresa, o total revelaria salário).
+4. "Lançar no financeiro" cria uma saída a pagar por empresa e mês (marca `HORAS-AAAA-MM`, sob trava); lançar de novo atualiza sem duplicar, e Desfazer devolve o estado anterior. Chave do Vue Query: `['finance','hours',mês]`. Roteiro: `horas-e2e.cjs`.
+
+### Notas inteligentes e Pix (dez/2026)
+
+Spec: [04-notas-inteligentes-e-pix.md](../docs/specs/2026/q4/q4-3/central/04-notas-inteligentes-e-pix.md). Componentes em `features/finance/components/pix/`, serviço em `service/finance/finance-pix.ts`.
+
+1. **Leitura da nota é determinística** (XML da NFS-e nacional, ABRASF, NF-e 55 e Prefeitura de São Paulo; PDF pelo `PdfTextService` do OCR). `useNoteAutofill` preenche só campo vazio ou que ele mesmo preencheu, com `ReadSourceTag` mostrando de onde veio. O formulário nunca manda CNPJ nem chave: o servidor lê o arquivo de novo ao enviar.
+2. **Conferências:** mesma chave de acesso, mesmo número e prestador, ou nota cancelada bloqueiam (409); o resto é aviso. "Valor diferente do combinado" só para o Responsável.
+3. **"Envia nota" só vale depois do aceite da pessoa** (`InvoiceRequests`, rota `my-invoice-requests`): sem aceite, sem lembrete, sem atraso e sem "Esperado de você".
+4. **Dados de recebimento cifrados.** Em claro só no formulário da própria pessoa (`?reveal=1`) e, para o Responsável, na nota Conferida de empresa em que a pessoa já teve nota conferida; cada leitura vai para o histórico e avisa a pessoa no sino. Se o `CryptoService` recusar, a rota responde 503.
+5. **Pix estático (BR Code) no servidor** (`GET /finance/notes/:id/pix`); `PixPayBlock` usa o `QrPreview` dos QR Codes, carregado sob demanda. A própria nota do Responsável precisa de outro Responsável para conferir e pagar; sendo o único, os ADMINs são avisados.
+
+### Telas do dia (dez/2026)
+
+Spec: [08-telas-do-dia.md](../docs/specs/2026/q4/q4-3/central/08-telas-do-dia.md). Regras que nasceram da auditoria de uso:
+
+1. **Relatório do trimestre tem lista própria no servidor** (`workflow-api/src/quarter/report-sanitize.ts`, `REPORT_SANITIZE_OPTIONS`): títulos, tabela, imagem `http(s)`, alinhamento, cor, destaque, sub/sobrescrito e bloco de código. Extensão nova no `components/reports/TiptapEditor.vue` entra lá também, senão a formatação some ao salvar. O Jest da API não carrega o `sanitize-html` (os specs o simulam): a prova é o `scripts/harness/report-sanitize.test.mjs`, que roda o pacote de verdade contra o build. A tela grava só no Salvar ou Ctrl+S, diz "Alterações não salvas" e pergunta antes de sair (sair sem salvar perde dado: aqui a confirmação vale mesmo com a regra X3).
+2. **Agenda do mês mostra os prazos** (`RecurringAgenda`, prop `deadlines`, evento `open-task`): toda tarefa de verdade com prazo no mês entra no dia do prazo, pela MESMA leitura do card (dia UTC do ISO), e abre o painel. No celular (640 px) a grade vira lista por dia.
+3. **Painel da tarefa no celular (até 760 px):** título, status, propriedades, descrição, subtarefas, specs, arquivos, comentários e histórico, nessa ordem, por `display: contents` + `order` (classes `block--*`). Bloco novo no painel ganha a classe e a ordem dele no `@media`, senão cai no começo.
+4. **Capa no `/board`:** o `/dashboard/workspace` manda `coverUrl` (primeira imagem anexada, no mesmo `findMany`) e o `TaskCard` aceita `coverUrl` pronto. A busca do `/board` acha pela chave (`PJ-XXXXXX`).
+5. **Nota: o 409 nunca apaga o que se digitou.** Fixar e compartilhar mudam o `updatedAt`; o fixar já devolve a base nova. Se só o metadado mudou (o texto do servidor é o último que vimos), a gravação é refeita sozinha; se outra pessoa escreveu, o texto daqui fica, o estado vai para erro e a faixa pergunta "Manter a minha" ou "Usar a do servidor". Trocar de nota pela rota (inclusive "Nova nota") grava antes e começa limpo. "Fixar" é só do dono.
+6. **Drive: o destino do upload é o de quando a pessoa soltou**, gravado no item da fila (`target` do `UploadDropzone`), não o da tela quando o arquivo começa a subir. Erro ao listar é erro com "Tentar de novo", nunca "pasta vazia". Abaixo de 900 px o corpo é coluna com `align-items: stretch` (com `flex-start` a área principal crescia até a faixa de Recentes).
+7. **Banco de horas:** todo `invalidateAll` do time tracking derruba também `['time','statement']` (o saldo acumulado do card). A linha de hoje do Fechamento usa `chargedSec`, como o total, o CSV e o extrato. "Hoje" e "mês corrente" dependem do `useToday()` (virada do dia com a aba aberta).
+8. **Alvo de 44 px no toque sem mudar o desenho:** `@media (pointer: coarse)` com `::after`. O `inset` conta a partir da CAIXA DE PADDING: botão de 34 px com borda de 1 px precisa de `-6px`, não `-5px` (com `-5px` fecha 42). Onde a conta não é simples, `min-width`/`min-height: 44px` só no toque.
+9. **Resumo do Roadmap Ano** sai das entregas do ano à vista (as mesmas das colunas), não dos `totals` do `/company/:id/roadmap`, que são da história inteira.
+
+Prova: `scripts/harness/telas-do-dia-e2e.cjs` (`ONLY=relatorio,agenda,painel,board,tempo,notas,drive,roadmap,texto`).
 
 ### Ala Marketing (nov/2026)
 
@@ -829,6 +897,8 @@ no banco; apaga a página no fim). Banco: `wf_bk`. A rodada Calendly tem o
 `fake-google.mjs`, e prints em `prints/booking/`) e o
 `booking-og-vercel.test.mjs` (regras da Vercel).
 
+10. **Com o time e Divulgar (dez/2026, spec [06-reuniao-com-o-time.md](../docs/specs/2026/q4/q4-3/central/06-reuniao-com-o-time.md)).** Abas `?tab=time` (abre mesmo sem página) e `?tab=divulgar`. Apoio puro em `team-meeting.ts` (janelas, durações, `rovingIndex` das setas) e `share-kit.ts` (assinatura em tabela com estilo em linha e cores literais, porque vive no e-mail; link `wa.me`). Componentes em `components/team/`, `components/host/SharePanel` e `ShareReminder`, `components/BkSheet` (folha de baixo do celular). Consultas em `composables/useTeamMeetings.ts`, debaixo de `['booking','team']`: o `booking:changed` que a API emite para todos os envolvidos invalida. A busca roda sozinha 250 ms depois do último clique; enquanto a seleção mudou e a busca nova não chegou, a lista fica `inert` (clicar abriria o diálogo com as pessoas da busca anterior). A API só devolve livre ou ocupado, nunca título de compromisso alheio. O lembrete de divulgar some quando `page.sharedAt` existe (todo copiar, QR, assinatura ou WhatsApp chama `useShareKit().markShared`). A mensagem `nevo-agenda:redirect` do embed não leva URL nem dado pessoal (auditoria de 10/12). Avisos `TEAM_MEETING_*` atravessam empresas no sino. Harness: `reuniao-time-e2e.cjs` (Google falso de várias pessoas, `POST /__control/users`) e `share-kit.test.mjs`.
+
 ### Memória do filtro do board
 
 [`features/tasks/composables/useTaskFilterMemory.ts`](./features/tasks/composables/useTaskFilterMemory.ts) —
@@ -1092,7 +1162,8 @@ Atalhos globais na página Variables: `/` (foca busca), `N` (abre criação), `E
 
 ## Como adicionar uma variante de shell nova
 
-1. Crie `core/components/shells/XShell.vue` consumindo `shared/*`.
-2. Adicione o valor no tipo `ShellVariant` em `plugins/tokens.ts`.
-3. Adicione opção no `SettingsView.vue` (com wireframe preview).
-4. Atualize o `computed ActiveShell` em `AppShell.vue`.
+1. Crie `core/components/shells/XShell.vue` com `shared/*` e `useAppMode()`: menu = `app.menu`, menu completo = `app.allMenu`, marca = `app.brand`. Nunca copie lista de ferramentas.
+2. No topo, `ModeSwitcher` (`variant="compact"` em tela pequena) e `AppLauncher`; no conteúdo, `<ModeWelcome />` antes do `<slot />`.
+3. Se desenhar o menu da ala na lateral, forneça `SHELL_DRAWS_MARKETING_MENU` (`features/modes/shell-menu.ts`).
+4. Adicione o valor em `ShellVariant` (`plugins/tokens.ts`), a opção no `SettingsView.vue` e o caso no `ActiveShell` do `AppShell.vue`.
+5. Rode `nav-catalog.test.mjs` e `modos-e2e.cjs` (a parte `focus` mostra como conferir uma moldura).

@@ -8,7 +8,6 @@
  * compactas, e a de Atrasadas muda de temperamento quando o número é > 0.
  */
 import Skeleton from '@/components/ui/Skeleton.vue'
-import CountUp from '@/components/ui/CountUp.vue'
 import type { StatCard } from '@/composables/useDashboardOrchestration'
 
 defineProps<{
@@ -22,7 +21,6 @@ defineProps<{
     <div
       v-for="(s, i) in stats"
       :key="s.title"
-      v-reveal="i + 2"
       class="bento-cell tile"
       :class="[`tile--t${i + 1}`, { 'tile--alert': s.title === 'Atrasadas' && s.value > 0 }]"
       :style="{ '--stat-c': s.color }"
@@ -32,7 +30,7 @@ defineProps<{
         <div class="tile-chip">
           <component :is="s.icon" :size="14" />
         </div>
-        <CountUp class="tile-value" :value="s.value" />
+        <span class="tile-value">{{ s.value }}</span>
         <div class="tile-label">{{ s.title }}</div>
         <div class="tile-trend">{{ s.trend }}</div>
       </template>
@@ -92,16 +90,16 @@ defineProps<{
     var(--surface);
 }
 
+/* Ícone na cor do texto, sem placa colorida (spec central/05, H11): cor só como sinal. */
 .tile-chip {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--stat-c) 14%, transparent);
-  color: var(--stat-c);
+  color: var(--text-3);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   margin-bottom: 3px;
+}
+
+.tile--alert .tile-chip {
+  color: var(--err);
 }
 
 .tile-value {

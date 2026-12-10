@@ -228,16 +228,17 @@ async function submit(input: Omit<CreateBookingInput, 'startAt' | 'timezone' | '
 }
 
 /**
- * Destino do anfitrião depois de marcar. Incorporada, quem navega é a página
- * de fora (o script do Nevo escuta `nevo-agenda:redirect`); sem o script, a
- * própria página tenta levar a janela de cima e, se o navegador barrar, fica
- * o botão "Continuar".
+ * Destino do anfitrião depois de marcar. Incorporada, a própria página leva a
+ * janela de cima e, se o navegador barrar, fica o botão "Continuar" (que abre
+ * no topo). A mensagem para a página de fora só AVISA que houve
+ * redirecionamento: a URL pode levar nome e e-mail do convidado (repassar
+ * dados) e o `postMessage` vai para qualquer origem (auditoria de 10/12, B7).
  */
 function startRedirect(url: string) {
   redirecting.value = url
   redirectTimer = setTimeout(() => {
     if (embed) {
-      postToHost({ type: 'nevo-agenda:redirect', url })
+      postToHost({ type: 'nevo-agenda:redirect' })
       try {
         if (window.top && window.top !== window) window.top.location.href = url
       } catch {

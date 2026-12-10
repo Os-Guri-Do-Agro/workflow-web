@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { CircleAlert, Info, Send, X } from 'lucide-vue-next'
+import { CircleAlert, Info, ScanText, Send, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import { useToast } from '@/composables/useToast'
@@ -14,11 +14,19 @@ import { useFinanceInvalidate, useMyNotes } from '../composables/useFinanceQueri
 import { formatCents, isYm, monthLabel, previousYm } from '../finance-labels'
 import FileDrop from './FileDrop.vue'
 import FinanceFileViewer from './FinanceFileViewer.vue'
+import NoteChecks from './pix/NoteChecks.vue'
+import ReadSourceTag from './pix/ReadSourceTag.vue'
+import { useNoteAutofill, type AutofillField } from './pix/useNoteAutofill'
+import { formatDoc } from '@/service/finance/finance-pix'
 
 /**
  * Enviar, editar ou corrigir e reenviar a própria nota fiscal (spec central/02,
  * tela 9). Os arquivos sobem assim que entram (upload direto assinado) e o
  * formulário nunca se perde num erro de arquivo ou da API.
+ *
+ * Spec central/04: o XML ou PDF que fica pronto é lido no servidor e preenche
+ * os campos vazios com a origem à vista; a prévia das conferências (tomador,
+ * nota repetida, datas) aparece antes de enviar, e o que é certo bloqueia.
  */
 const props = defineProps<{
   modelValue: boolean
@@ -70,6 +78,18 @@ watch(
   { immediate: true },
 )
 
+// Leitura do arquivo e prévia das conferências (depois do watch acima, que põe os valores iniciais).
+const autofill = useNoteAutofill({
+  form,
+  items: uploads.items,
+  noteId: () => props.note?.id ?? null,
+  enabled: () => props.modelValue,
+})
+const FIELDS: AutofillField[] = ['amountCents', 'number', 'issueDate', 'competence', 'description']
+const tags = computed(() => Object.fromEntries(FIELDS.map((f) => [f, autofill.tagFor(f)])) as Record<AutofillField, ReturnType<typeof autofill.tagFor>>)
+/** Avisos da leitura (a frase genérica "confira" já está na etiqueta de cada campo). */
+const readWarnings = computed(() => (autofill.reading.value?.warnings ?? []).filter((w) => !w.startsWith('Lido do texto do PDF')))
+
 // Outra empresa: os arquivos já enviados eram dela; sobem de novo para a nova.
 watch(
   () => form.companyId,
@@ -108,6 +128,7 @@ function validate(): string | null {
   if (uploads.busy.value) return 'Espere os arquivos terminarem de subir.'
   if (uploads.failed.value.length) return 'Um arquivo não subiu: tente de novo ou remova antes de enviar.'
   if (uploads.keptCount.value < 1) return 'Anexe o arquivo da nota (PDF, XML ou foto).'
+  if (autofill.blocking.value) return autofill.blocking.value.message
   return null
 }
 
@@ -189,6 +210,14 @@ function openFile(key: string) {
             <span v-else class="fnd-fixed">{{ company?.name ?? note?.companyName }}</span>
           </div>
 
+          <!-- Para onde vai e quem vê (auditoria M2: a pessoa reconhece uma empresa estranha antes de enviar) -->
+          <p v-if="company" class="fm-sub fm-span fnd-dest" data-testid="note-destination">
+            Vai para a {{ company.name }}<template v-if="company.cnpj"> (CNPJ {{ formatDoc(company.cnpj) }})</template>.
+            <template v-if="company.managers?.length">
+              Quem recebe e vê a nota: {{ company.managers.map((m) => m.name).join(', ') }}.
+            </template>
+          </p>
+
           <div v-if="company && !company.hasManager" class="fm-note fm-note--warn fm-span" role="note" data-testid="no-manager">
             <Info :size="16" aria-hidden="true" />
             <p>
@@ -197,12 +226,39 @@ function openFile(key: string) {
             </p>
           </div>
 
-          <label class="mk-field">
-            <span class="mk-label">Mês do serviço (competência)</span>
+          <div class="mk-field fm-span">
+            <span class="mk-label">Arquivos da nota</span>
+            <FileDrop
+              :items="uploads.items.value"
+              :max="uploads.max"
+              :notice="uploads.notice.value"
+              :disabled="saving || !form.companyId"
+              :hint="form.companyId ? 'Comece pelo XML ou PDF da nota: o Nevo lê e preenche o resto. PDF, XML, JPG ou PNG, até 10 MB cada (até 5).' : 'Escolha a empresa antes de anexar.'"
+              label="Arquivos da nota"
+              @add="uploads.add"
+              @remove="uploads.remove"
+              @retry="uploads.retry"
+              @open="openFile"
+            />
+          </div>
+
+          <div v-if="autofill.busy.value || readWarnings.length || autofill.readError.value" class="fm-span fnd-read" data-testid="read-warnings">
+            <p v-if="autofill.busy.value" class="fm-sub fnd-reading" role="status">
+              <ScanText :size="14" aria-hidden="true" /> Lendo o arquivo da nota...
+            </p>
+            <div v-for="w in readWarnings" :key="w" class="fm-note fm-note--warn" role="note">
+              <Info :size="16" aria-hidden="true" />
+              <p>{{ w }}</p>
+            </div>
+            <p v-if="autofill.readError.value" class="mk-error" role="alert">{{ autofill.readError.value }}</p>
+          </div>
+
+          <label class="mk-field fnd-field" :class="{ 'is-fresh': autofill.isFresh('competence') }">
+            <span class="mk-label">Mês do serviço (competência)<Transition name="fnd-tag"><ReadSourceTag v-if="tags.competence" v-bind="tags.competence" /></Transition></span>
             <input v-model="form.competence" type="month" class="mk-input" required />
           </label>
-          <div class="mk-field">
-            <label class="mk-label" for="fnd-amount">Valor da nota</label>
+          <div class="mk-field fnd-field" :class="{ 'is-fresh': autofill.isFresh('amountCents') }">
+            <label class="mk-label" for="fnd-amount">Valor da nota<Transition name="fnd-tag"><ReadSourceTag v-if="tags.amountCents" v-bind="tags.amountCents" /></Transition></label>
             <MoneyInput id="fnd-amount" v-model="form.amountCents" label="Valor da nota" />
           </div>
 
@@ -215,34 +271,19 @@ function openFile(key: string) {
             </p>
           </div>
 
-          <label class="mk-field">
-            <span class="mk-label">Número da nota (opcional)</span>
-            <input v-model="form.number" class="mk-input" maxlength="60" inputmode="numeric" autocomplete="off" />
+          <label class="mk-field fnd-field" :class="{ 'is-fresh': autofill.isFresh('number') }">
+            <span class="mk-label">Número da nota (opcional)<Transition name="fnd-tag"><ReadSourceTag v-if="tags.number" v-bind="tags.number" /></Transition></span>
+            <input v-model="form.number" class="mk-input" maxlength="60" inputmode="numeric" autocomplete="off" data-testid="note-number" />
           </label>
-          <label class="mk-field">
-            <span class="mk-label">Data de emissão (opcional)</span>
-            <input v-model="form.issueDate" type="date" class="mk-input" />
+          <label class="mk-field fnd-field" :class="{ 'is-fresh': autofill.isFresh('issueDate') }">
+            <span class="mk-label">Data de emissão (opcional)<Transition name="fnd-tag"><ReadSourceTag v-if="tags.issueDate" v-bind="tags.issueDate" /></Transition></span>
+            <input v-model="form.issueDate" type="date" class="mk-input" data-testid="note-issue-date" />
           </label>
-          <label class="mk-field fm-span">
-            <span class="mk-label">Descrição (opcional)</span>
+          <label class="mk-field fm-span fnd-field" :class="{ 'is-fresh': autofill.isFresh('description') }">
+            <span class="mk-label">Descrição (opcional)<Transition name="fnd-tag"><ReadSourceTag v-if="tags.description" v-bind="tags.description" /></Transition></span>
             <input v-model="form.description" class="mk-input" maxlength="200" placeholder="Ex.: Desenvolvimento do app, novembro" />
           </label>
 
-          <div class="mk-field fm-span">
-            <span class="mk-label">Arquivos da nota</span>
-            <FileDrop
-              :items="uploads.items.value"
-              :max="uploads.max"
-              :notice="uploads.notice.value"
-              :disabled="saving || !form.companyId"
-              :hint="form.companyId ? 'PDF, XML, JPG ou PNG, até 10 MB cada (até 5).' : 'Escolha a empresa antes de anexar.'"
-              label="Arquivos da nota"
-              @add="uploads.add"
-              @remove="uploads.remove"
-              @retry="uploads.retry"
-              @open="openFile"
-            />
-          </div>
 
           <label class="mk-field fm-span">
             <span class="mk-label">Observação para o financeiro (opcional)</span>
@@ -250,12 +291,21 @@ function openFile(key: string) {
           </label>
         </div>
 
+        <NoteChecks :checks="autofill.checks.value" title="Conferência antes de enviar" live />
+
         <p v-if="error" class="mk-error" role="alert" data-testid="note-error">{{ error }}</p>
       </div>
 
       <footer class="fm-dlg-foot">
         <button type="button" class="mk-btn mk-btn--ghost" :disabled="saving" @click="close">Cancelar</button>
-        <button type="submit" class="mk-btn mk-btn--primary" :disabled="saving">{{ submitLabel }}</button>
+        <button
+          type="submit"
+          class="mk-btn mk-btn--primary"
+          :disabled="saving || !!autofill.blocking.value"
+          :title="autofill.blocking.value?.message"
+        >
+          {{ submitLabel }}
+        </button>
       </footer>
     </form>
   </AppDialog>
@@ -269,6 +319,79 @@ function openFile(key: string) {
   flex-direction: column;
   min-height: 0;
   max-height: calc(100vh - 40px);
+}
+
+/* Campo que a leitura acabou de preencher: um halo que aparece e some (só
+   opacidade, X6). O valor muda na hora; o halo só mostra onde. */
+.fnd-field {
+  position: relative;
+  isolation: isolate;
+}
+
+.fnd-field::after {
+  content: '';
+  position: absolute;
+  inset: -4px -6px;
+  z-index: -1;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fnd-field.is-fresh::after {
+  animation: fnd-arrive calc(var(--motion-slow) * 4) var(--motion-ease);
+}
+
+@keyframes fnd-arrive {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.fnd-tag-enter-active {
+  transition:
+    opacity var(--motion) var(--motion-ease),
+    transform var(--motion) var(--motion-ease);
+}
+
+.fnd-tag-enter-from {
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fnd-field.is-fresh::after {
+    animation: none;
+  }
+
+  .fnd-tag-enter-active {
+    transition: none;
+  }
+}
+
+.fnd-dest {
+  margin: -4px 0 0;
+  line-height: 1.45;
+}
+
+.fnd-read {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fnd-reading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
 }
 
 .fnd-fixed {

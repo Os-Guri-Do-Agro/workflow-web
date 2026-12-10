@@ -13,8 +13,10 @@ import {
   ArrowRight,
 } from 'lucide-vue-next'
 import authService from '@/service/auth/auth-service'
+import { getApiErrorMessage } from '@/service/api'
 import { useToast } from '@/composables/useToast'
 import ForgotPasswordDialog from './ForgotPasswordDialog.vue'
+import { reconcileActiveCompanyAfterLogin } from './active-company'
 
 const router = useRouter()
 const route = useRoute()
@@ -58,10 +60,13 @@ const login = async () => {
 
     if (response.accessToken) {
       localStorage.setItem('token', response.accessToken)
+      // A empresa ativa que sobrou de outra conta neste navegador não vai no
+      // `x-company-id` da primeira tela (spec central/01 v1.1, M19).
+      reconcileActiveCompanyAfterLogin(response.accessToken)
     }
     router.push(safeRedirect())
-  } catch (error: any) {
-    showError(error?.response?.data?.message || 'Erro ao fazer login. Verifique suas credenciais.')
+  } catch (error: unknown) {
+    showError(getApiErrorMessage(error, 'Erro ao fazer login. Verifique suas credenciais.'))
   } finally {
     loading.value = false
   }

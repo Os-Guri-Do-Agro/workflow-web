@@ -23,6 +23,7 @@ import AppLauncher from './shared/AppLauncher.vue'
 import { offMenuLabel, toolForPath } from '@/config/nav-catalog'
 import { marketingSectionTitle } from '@/features/marketing/marketing-nav'
 import { SHELL_DRAWS_MARKETING_MENU } from '@/features/modes/shell-menu'
+import ModeWelcome from '@/features/modes/ModeWelcome.vue'
 
 defineEmits<{
   'open-command-palette': []
@@ -192,6 +193,7 @@ function crumbTooltip(crumb: string): string | undefined {
       </aside>
 
       <main class="main">
+        <ModeWelcome />
         <slot />
       </main>
     </div>

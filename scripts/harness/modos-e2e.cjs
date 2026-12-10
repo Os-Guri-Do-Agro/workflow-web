@@ -5,22 +5,32 @@
 // preferências. Edge headless contra a API e o Vite do harness.
 //
 //   ac1   Marcel (WORKER + Editor da ala) loga sem "lembrar": 3 cartões com a linha de cada um e o último modo focado
-//   ac2   Luis (só empresa) loga e entra direto no Board: nem a escolha, nem o seletor
+//   ac2   Luis (só empresa) loga e entra direto no Board, sem a escolha; o seletor oferece Board e Tudo (sem
+//         "Escolher modo…"); depois de usar o Tudo, a aba nova abre no Tudo (o último modo, v1.1 M15)
+//   blank primeira entrada de quem só tem um modo de verdade: nenhum quadro em branco até a moldura (v1.1 M16)
 //   ac3   "Sempre entrar em Marketing": aba nova em / cai em /marketing; "Escolher modo…" mostra a escolha; outro navegador idem
 //   ac4   aba no Board abre /marketing/cards/<id> (link do sino): a aba vira Marketing e o menu vira o da ala
 //   ac5   no Marketing, "Abrir em nova aba" no Board: a nova abre em / no Board e a primeira continua Marketing
 //   ac6   lançador no Board: fixa QR Codes, aparece em Fixados, fica depois de recarregar e em outro navegador; não vai para o Marketing
 //   ac7   Marketing no desktop em /marketing/aprovacoes: menu da ala com Aprovações acesa, sem a fita, com grupo e marcas
 //   ac8   celular 375 no Financeiro: barra com Visão geral, Lançamentos, Notas fiscais e Mais
-//   ac9   Tudo = menu de hoje item a item (Nicolas e Luis), mais Marketing e Financeiro com acesso
-//   ac10  Ctrl K: "drive" acha o Drive; "modo" lista os comandos de troca
-//   ac11  API fora do ar: a escolha mostra o Board (pelo token), sem contadores, e não trava
+//   ac9   Tudo = menu de hoje item a item (Nicolas, Letícia e Luis, que só tem empresa), mais Marketing e Financeiro com acesso
+//   ac10  Ctrl K: "drive" acha o Drive; "modo" lista os comandos de troca, com o atalho de cada um
+//   ac11  API fora do ar: a escolha mostra Board e Tudo (pelo token), sem contadores, e não trava
+//   welcome boas-vindas na primeira vez em cada modo (v1.1 M17): faixa no topo, "Fixar ferramentas no menu" abre o
+//         lançador, "Entendi" some e não volta (nem recarregando, nem em outro navegador); celular abre a folha
+//   keys  Alt+1/2/3/0 trocam o modo (só os que a pessoa tem), nada com o foco num campo; atalhos no seletor (v1.1 M18)
+//   stale conta sem empresa com `activeCompany` velho: moldura da ala, sem 403 no GET /company, empresa esquecida;
+//         com empresa e `activeCompany` de outra: a lista se recupera e a ativa vira uma dela (v1.1 M19)
+//   bell  aviso FINANCE_* de outra empresa abre o link sem trocar a empresa ativa (v1.1 M20)
+//   x     spec central/09: desfixar na hora com Desfazer (API atrasada 1,5 s), API recusando volta e avisa,
+//         pré-carregamento no hover do menu e do lançador, Esc na escolha volta
 //   freela freelancer da ala SEM empresa (375 e 1440): nunca a escolha, nem Board nem Tudo; com o dinheiro
 //         da ala, o link para /financeiro/marketing na moldura dela, e a rota fica (não volta para /marketing)
 //   loop  login, F5 em /, F5 em /modos: nada de laço
 //   focus FocusShell lê o menu do modo
 //   api   PATCH com id inválido e com 31 fixados = 400; contadores do Board e do Marketing batem com o banco
-//   src   nenhuma lista de ferramentas copiada nas molduras, na paleta e no Modo XP
+//   src   nenhuma lista de ferramentas copiada nas molduras, na paleta e no Modo XP; cópia morta do menu removida
 //   shots prints claro e escuro em 375, 768 e 1440 (prints/modos/)
 //
 // Uso: PGPORT=55442 API=http://127.0.0.1:3691 WEB=http://localhost:5291 HARNESS_DB=wf_modes node modos-e2e.cjs
@@ -154,6 +164,20 @@ async function newContext({ token = null, width = 1440, height = 900, theme = 'l
         if (document.querySelector('[data-mode-card]')) window.__sawCards = true
       })
       document.addEventListener('DOMContentLoaded', () => mo.observe(document.body, { childList: true, subtree: true }))
+      // Quadro a quadro, depois que o app montou: algo desenhado (login,
+      // esqueleto da moldura, cartões da escolha ou a moldura), nunca branco.
+      window.__frames = []
+      const tick = () => {
+        const app = document.getElementById('app')
+        if (app && app.firstElementChild) {
+          const drawn = !!document.querySelector(
+            '.login-root, [data-testid="mode-frame-skeleton"], [data-mode-card], .app-shell-root, .mo-shell',
+          )
+          window.__frames.push(drawn ? 1 : 0)
+        }
+        if (window.__frames.length < 3000) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
       for (const fn of ['pushState', 'replaceState']) {
         const orig = history[fn].bind(history)
         history[fn] = (s, u, url) => {
@@ -347,11 +371,78 @@ async function main() {
           const urls = await page.evaluate(() => window.__urls)
           check('ac2', !urls.some((u) => u.startsWith('/modos')), 'com a cópia local nem passa pela rota da escolha', urls.join(' '))
         }
-        check('ac2', (await page.locator('[data-testid="mode-switcher"]').count()) === 0, 'sem seletor de modo (não há outro modo)')
-        check('ac2', (await modeOf(page)) === 'board', 'a aba fica no modo Board', await modeOf(page))
+        check('ac2', (await modeOf(page)) === 'board', 'a aba fica no modo Board (o padrão, sem último modo)', await modeOf(page))
         check('ac2', page.errors.length === 0, 'nenhum erro de página', page.errors.join(' | '))
       }
-      await contexts.at(-1).close()
+      // O seletor oferece Board e Tudo (v1.1, M15), sem "Escolher modo…" (não há escolha de verdade).
+      const ctx = contexts.at(-1)
+      const page = ctx.pages().at(-1)
+      await page.locator('[data-testid="mode-switcher"]').click()
+      await page.locator('[data-testid="mode-menu"]').waitFor()
+      const offered = await page.locator('[data-mode-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-mode-item')))
+      check('ac2', offered.join(',') === 'board,all', 'o seletor oferece Board e Tudo', offered.join(','))
+      check('ac2', (await page.locator('[data-action="choose-mode"]').count()) === 0, 'sem "Escolher modo…" (Board e Tudo não são escolha de verdade)')
+      await shot(page, 'seletor-so-empresa-1440-light')
+      await page.locator('[data-mode-item="all"]').click()
+      await waitFor(async () => (await page.locator('.app-shell-root [data-section="Ferramentas"]').count()) > 0)
+      check('ac2', (await modeOf(page)) === 'all', 'trocar para o Tudo mostra o menu completo', (await sections(page)).map((s) => s[0]).join('/'))
+      // O `last` vai para a conta (2 s) e para a cópia local: a aba nova abre no Tudo.
+      await waitFor(async () => (await db.query(`SELECT data FROM "UserPreference" WHERE "userId"=$1`, [ids.luis])).rows[0]?.data?.modes?.last === 'all', 6000)
+      const tab = await ctx.newPage()
+      tab.errors = []
+      tab.on('pageerror', (e) => tab.errors.push(e.message))
+      await tab.goto(WEB + '/', { waitUntil: 'domcontentloaded' })
+      await waitFor(async () => (await tab.locator('.app-shell-root [data-section="Ferramentas"]').count()) > 0, 12000)
+      await sleep(500)
+      const tabUrls = await tab.evaluate(() => window.__urls)
+      check('ac2', (await modeOf(tab)) === 'all' && pathOf(tab) === '/' && !tabUrls.some((u) => u.startsWith('/modos')), 'a aba nova abre no último modo usado (Tudo), sem a escolha', `${await modeOf(tab)} ${tabUrls.join(' ')}`)
+      // Em outro navegador (sem a cópia local), a conta diz o último modo.
+      const other = await newContext({ token: tokens.luis })
+      const op = await openPage(other, '/')
+      await waitFor(async () => (await op.locator('.app-shell-root [data-section="Ferramentas"]').count()) > 0, 12000)
+      await sleep(400)
+      check('ac2', (await modeOf(op)) === 'all' && !(await op.evaluate(() => window.__sawCards)), 'outro navegador: também no Tudo, sem os cartões', await modeOf(op))
+      await other.close()
+      await ctx.close()
+      await cleanPrefs()
+    }
+
+    // ── blank ────────────────────────────────────────────────────────────────
+    if (want('blank')) {
+      await cleanPrefs()
+      for (const [via, w, h, mobile] of [
+        ['aba nova', 1440, 900, false],
+        ['login', 1440, 900, false],
+        ['aba nova', 375, 800, true],
+      ]) {
+        const ctx = await newContext({ token: via === 'login' ? null : tokens.luis, width: w, height: h, mobile })
+        const page = via === 'login' ? await uiLogin(ctx, 'luis@nevo.test') : await openPage(ctx, '/')
+        await waitFor(async () => pathOf(page) === '/' && (await page.locator('.app-shell-root').count()) > 0, 12000)
+        await sleep(600)
+        const { frames, urls } = await page.evaluate(() => ({ frames: window.__frames, urls: window.__urls }))
+        // Do primeiro quadro desenhado em diante (no login, a própria tela de
+        // login carregando é de qualquer rota e não entra na conta). Na aba
+        // nova, o primeiro quadro do app já tem de ser desenhado (o esqueleto).
+        const first = frames.indexOf(1)
+        const blank = first < 0 ? frames.length : frames.slice(first).filter((f) => f === 0).length
+        const startsDrawn = via === 'login' || frames[0] === 1
+        check('blank', urls.some((u) => u.startsWith('/modos')), `primeira entrada (${via}, ${w}) passa por /modos para decidir`, urls.join(' '))
+        check('blank', blank === 0 && startsDrawn && frames.length > 0, `nenhum quadro em branco até a moldura (${via}, ${w})`, `${blank} em branco de ${frames.length}; primeiro quadro ${frames[0]}`)
+        check('blank', !(await page.evaluate(() => window.__sawCards)) && (await modeOf(page)) === 'board', `e segue para o Board sem os cartões (${via}, ${w})`, await modeOf(page))
+        await ctx.close()
+      }
+      // O esqueleto na tela (a API demora): o print do que a pessoa vê enquanto decide.
+      const slow = await newContext({ token: tokens.luis })
+      await slow.route('**/marketing/me', async (route) => {
+        await sleep(2000)
+        await route.continue()
+      })
+      const sp = await openPage(slow, '/')
+      const sk = await waitFor(async () => (await sp.locator('[data-testid="mode-frame-skeleton"]').count()) > 0, 4000)
+      check('blank', !!sk, 'com a ala demorando, o esqueleto da moldura fica na tela (não a tela vazia)')
+      await shot(sp, 'esqueleto-1440-light')
+      await slow.close()
+      await cleanPrefs()
     }
 
     // ── ac3 ──────────────────────────────────────────────────────────────────
@@ -600,15 +691,31 @@ async function main() {
         if (who === 'nicolas') await shot(page, 'tudo-1440-light')
         await ctx.close()
       }
-      // Quem só tem a empresa não tem o Tudo (M5): fica no Board, e o resto do
-      // menu de antes está a um clique no lançador (e no Ctrl K).
+      // Quem só tem a empresa também tem o Tudo (v1.1, M15): Variáveis, QR,
+      // Encurtador, OCR e Biblioteca voltam ao menu dele (os devs abrem
+      // Variáveis todo dia). Sem ala nem financeiro, sem Marketing e Financeiro.
+      const TODAY_ONLY_COMPANY = [
+        ['Trabalho', ['Dashboard', 'Board', 'Tarefas', 'Roadmap']],
+        ['Pessoal', ['Meu tempo', 'Notas', 'Agendamentos', 'Minhas notas fiscais']],
+        ['Empresa', ['Drive', 'Variáveis']],
+        ['Ferramentas', ['QR Codes', 'Encurtador', 'OCR Digital', 'Biblioteca']],
+      ]
       const lc = await newContext({ token: tokens.luis })
       const lp = await openPage(lc, '/time?modo=all')
-      await waitFor(async () => (await lp.locator('.app-shell-root [data-section="Fixados"]').count()) > 0, 12000)
-      check('ac9', (await modeOf(lp)) === 'all' && (await sections(lp)).map((x) => x[0]).join('/') === 'Trabalho/Pessoal/Fixados', 'só com a empresa, ?modo=all cai no menu do Board (Tudo pede 2 modos)', (await sections(lp)).map((x) => x[0]).join('/'))
+      await waitFor(async () => (await lp.locator('.app-shell-root [data-section="Ferramentas"]').count()) > 0, 12000)
+      for (const name of ['Empresa', 'Ferramentas']) {
+        const btn = lp.locator(`[data-section="${name}"] .nav-eyebrow`)
+        if ((await btn.getAttribute('aria-expanded')) === 'false') await btn.click()
+      }
+      const luisGot =
+        (await waitFor(async () => {
+          const s = await sections(lp)
+          return JSON.stringify(s) === JSON.stringify(TODAY_ONLY_COMPANY) ? s : null
+        }, 10000)) ?? (await sections(lp))
+      check('ac9', (await modeOf(lp)) === 'all' && JSON.stringify(luisGot) === JSON.stringify(TODAY_ONLY_COMPANY), 'só com a empresa, o Tudo é o menu de hoje (com Variáveis, QR, Encurtador, OCR e Biblioteca)', JSON.stringify(luisGot))
       await lp.locator('[data-testid="app-launcher"]').click()
       const tools = await lp.locator('[data-launcher-tool]').evaluateAll((els) => els.map((e) => e.getAttribute('data-launcher-tool')))
-      check('ac9', ['variables', 'qr', 'short-links', 'ocr', 'library', 'drive'].every((t) => tools.includes(t)), 'o lançador tem tudo o que saiu do menu lateral', tools.join(','))
+      check('ac9', ['variables', 'qr', 'short-links', 'ocr', 'library', 'drive'].every((t) => tools.includes(t)), 'e o lançador continua com todas', tools.join(','))
       await lc.close()
     }
 
@@ -627,6 +734,9 @@ async function main() {
       await sleep(400)
       const modes = (await page.locator('.cmd-item .cmd-label').allInnerTexts()).filter((t) => t.startsWith('Ir para o modo'))
       check('ac10', ['Board', 'Marketing', 'Tudo'].every((m) => modes.includes(`Ir para o modo ${m}`)), '"modo" lista os comandos de troca', modes.join(' | '))
+      const kbds = await page.locator('.cmd-item .cmd-kbd').allInnerTexts()
+      check('ac10', ['Alt+1', 'Alt+2', 'Alt+0'].every((k) => kbds.includes(k)), 'cada comando de modo mostra o atalho (Alt+1, Alt+2, Alt+0)', kbds.join(' '))
+      await shot(page, 'ctrlk-modos-1440-light')
       await page.locator('.cmd-item', { hasText: 'Ir para o modo Board' }).click()
       await waitPath(page, /^\/$/)
       check('ac10', (await modeOf(page)) === 'board' && pathOf(page) === '/', 'o comando troca o modo da aba e sai da ala', `${pathOf(page)} ${await modeOf(page)}`)
@@ -648,7 +758,7 @@ async function main() {
       const shown = await cardsShown(page, 8000)
       const took = Date.now() - t0
       const cards = await page.locator('[data-mode-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-mode-card')))
-      check('ac11', !!shown && cards.join() === 'board', 'API fora do ar: a escolha mostra o Board (pelo token)', `${cards.join()} em ${took} ms`)
+      check('ac11', !!shown && cards.join() === 'board,all', 'API fora do ar: a escolha mostra Board e Tudo (pelo token)', `${cards.join()} em ${took} ms`)
       const ctxLine = (await page.locator('[data-ctx="board"]').innerText()).trim()
       check('ac11', ctxLine === '', 'sem contador (a linha fica vazia, sem erro)', ctxLine)
       await page.locator('[data-mode-card="board"]').click()
@@ -701,6 +811,303 @@ async function main() {
       await sleep(800)
       check('freela', (await page.locator('[data-testid="mo-nav"]').count()) === 0, 'sem o dinheiro da ala, sem o link do Financeiro')
       await ctx.close()
+    }
+
+    // ── welcome ──────────────────────────────────────────────────────────────
+    if (want('welcome')) {
+      await cleanPrefs()
+      const seenOf = async (who) => (await db.query(`SELECT data FROM "UserPreference" WHERE "userId"=$1`, [ids[who]])).rows[0]?.data?.modes?.seen ?? []
+      const ctx = await newContext({ token: tokens.nicolas, financeMe: FINANCE_ME })
+      const page = await openPage(ctx, '/?modo=board')
+      const strip = page.locator('[data-testid="mode-welcome"]')
+      await waitFor(async () => (await strip.count()) > 0, 12000)
+      check('welcome', (await strip.getAttribute('data-mode')) === 'board', 'primeira vez no Board: a faixa de boas-vindas aparece', await strip.getAttribute('data-mode'))
+      const title = await strip.locator('h2').innerText()
+      check('welcome', title === 'Você está no modo Board', 'com o título do modo', title)
+      const text = await strip.innerText()
+      check('welcome', !text.includes('—') && /modo Tudo \(Alt\+0\)/.test(text), 'duas linhas do que o modo tem, com o atalho do Tudo, sem travessão', text.replace(/\s+/g, ' '))
+      const ends = await page.evaluate(() => {
+        const s = document.querySelector('[data-testid="mode-welcome"]').getBoundingClientRect()
+        const a = document.querySelector('[data-testid="mode-welcome"] .mw__actions').getBoundingClientRect()
+        return Math.round(s.right - a.right)
+      })
+      check('welcome', ends <= 32, 'os botões ficam na ponta direita da faixa', `${ends}px até a borda`)
+      // Faixa no topo do conteúdo: dentro do `main`, antes da tela, sem cobrir o menu.
+      const where = await page.evaluate(() => {
+        const s = document.querySelector('[data-testid="mode-welcome"]')
+        const main = s?.closest('main')
+        return { inMain: !!main && main.firstElementChild === s, role: s?.getAttribute('role'), modal: !!document.querySelector('[aria-modal="true"]') }
+      })
+      check('welcome', where.inMain && !where.modal, 'é uma faixa no topo do conteúdo, não um modal', JSON.stringify(where))
+      await shot(page, 'boas-vindas-board-1440-light')
+      // "Fixar ferramentas no menu": abre o lançador e a faixa some.
+      const saved = page.waitForResponse((r) => r.url().endsWith('/user/preferences') && r.request().method() === 'PATCH')
+      await strip.locator('[data-action="welcome-pin"]').click()
+      await page.locator('[data-testid="launcher"]').waitFor({ timeout: 5000 })
+      check('welcome', (await page.locator('[data-testid="launcher"]').count()) === 1, '"Fixar ferramentas no menu" abre o lançador')
+      check('welcome', (await strip.count()) === 0, 'e a faixa some na hora')
+      await saved
+      check('welcome', (await seenOf('nicolas')).includes('board'), 'a conta guarda que o Board foi visto', JSON.stringify(await seenOf('nicolas')))
+      await page.keyboard.press('Escape')
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await waitFor(async () => (await page.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
+      await sleep(1500)
+      check('welcome', (await strip.count()) === 0, 'recarregando, não volta')
+      // Outro modo: outra faixa, com o texto dele.
+      await page.locator('[data-testid="mode-switcher"]').click()
+      await page.locator('[data-mode-item="marketing"]').click()
+      await waitFor(async () => (await strip.count()) > 0 && (await strip.getAttribute('data-mode')) === 'marketing', 12000)
+      const mkTitle = await strip.locator('h2').innerText()
+      check('welcome', mkTitle === 'Você está no Nevo Marketing', 'no Marketing, as boas-vindas do Marketing', mkTitle)
+      await shot(page, 'boas-vindas-marketing-1440-light')
+      const saved2 = page.waitForResponse((r) => r.url().endsWith('/user/preferences') && r.request().method() === 'PATCH')
+      await strip.locator('[data-action="welcome-ok"]').click()
+      await saved2
+      check('welcome', (await strip.count()) === 0, '"Entendi" fecha')
+      const both = await waitFor(async () => {
+        const s = await seenOf('nicolas')
+        return s.includes('board') && s.includes('marketing') ? s : null
+      }, 6000)
+      check('welcome', !!both, 'e a conta soma o Marketing ao Board', JSON.stringify(await seenOf('nicolas')))
+      // Outro navegador: nada no Board nem no Marketing; no Financeiro, sim (nunca visto).
+      const other = await newContext({ token: tokens.nicolas, financeMe: FINANCE_ME })
+      const op = await openPage(other, '/?modo=board')
+      await waitFor(async () => (await op.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
+      await sleep(1500)
+      check('welcome', (await op.locator('[data-testid="mode-welcome"]').count()) === 0, 'em outro navegador o Board já visto não mostra a faixa')
+      await op.goto(WEB + '/financeiro', { waitUntil: 'domcontentloaded' })
+      const fin = op.locator('[data-testid="mode-welcome"]')
+      await waitFor(async () => (await fin.count()) > 0, 12000)
+      const finText = (await fin.innerText()).replace(/\s+/g, ' ')
+      check('welcome', (await fin.getAttribute('data-mode')) === 'finance' && /conferir e pagar/.test(finText), 'no Financeiro, o texto de quem confere as notas', finText)
+      await shot(op, 'boas-vindas-financeiro-1440-light')
+      await other.close()
+      await ctx.close()
+      // Celular: "Fixar ferramentas no menu" abre a folha já em "Todas as ferramentas".
+      await cleanPrefs()
+      const m = await newContext({ token: tokens.nicolas, width: 375, height: 800, mobile: true, financeMe: FINANCE_ME })
+      const mp = await openPage(m, '/?modo=board')
+      const ms = mp.locator('[data-testid="mode-welcome"]')
+      await waitFor(async () => (await ms.count()) > 0, 12000)
+      const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      check('welcome', overflow <= 0, 'no celular a faixa cabe em 375 (sem rolagem lateral)', overflow)
+      const btns = await ms.locator('button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
+      check('welcome', btns.every((h) => h >= 44), 'botões com alvo de 44 px no celular', btns.join(','))
+      const mText = (await ms.innerText()).replace(/\s+/g, ' ')
+      check('welcome', !/Alt\+|⌥/.test(mText), 'no celular o texto não cita atalho de teclado', mText)
+      await shot(mp, 'boas-vindas-board-375-light')
+      await ms.locator('[data-action="welcome-pin"]').click()
+      await mp.locator('.more-sheet [data-testid="launcher"]').waitFor({ timeout: 5000 })
+      check('welcome', (await mp.locator('.more-sheet [data-testid="launcher"]').count()) === 1, 'no celular, abre a folha já em "Todas as ferramentas"')
+      await m.close()
+      await cleanPrefs()
+    }
+
+    // ── keys ─────────────────────────────────────────────────────────────────
+    if (want('keys')) {
+      const ctx = await newContext({ token: tokens.leticia, financeMe: NO_FINANCE })
+      const page = await openPage(ctx, '/time?modo=board')
+      await waitFor(async () => (await page.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
+      await sleep(400)
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null))
+      await page.keyboard.press('Alt+2')
+      await waitPath(page, /^\/marketing/)
+      check('keys', (await modeOf(page)) === 'marketing' && pathOf(page).startsWith('/marketing'), 'Alt+2 leva ao Marketing', `${pathOf(page)} ${await modeOf(page)}`)
+      await page.keyboard.press('Alt+0')
+      await waitFor(async () => (await modeOf(page)) === 'all')
+      await waitPath(page, /^\/$/)
+      check('keys', (await modeOf(page)) === 'all' && pathOf(page) === '/', 'Alt+0 vai para o Tudo (sai da ala para a casa)', `${pathOf(page)} ${await modeOf(page)}`)
+      await page.keyboard.press('Alt+3')
+      await sleep(500)
+      check('keys', (await modeOf(page)) === 'all', 'Alt+3 não faz nada para quem não tem o Financeiro', await modeOf(page))
+      await page.keyboard.press('Alt+1')
+      await waitFor(async () => (await modeOf(page)) === 'board')
+      check('keys', (await modeOf(page)) === 'board', 'Alt+1 volta ao Board', await modeOf(page))
+      // Com o foco num campo de texto, o atalho não age (o Alt+número pode ser um caractere).
+      await page.evaluate(() => {
+        const input = document.createElement('input')
+        input.type = 'text'
+        input.id = '__e2e-input'
+        input.style.cssText = 'position:fixed;top:4px;left:4px;z-index:99999'
+        document.body.appendChild(input)
+        input.focus()
+      })
+      await page.keyboard.press('Alt+0')
+      await sleep(500)
+      check('keys', (await modeOf(page)) === 'board', 'com o foco num campo de texto, Alt+0 não troca o modo', await modeOf(page))
+      await page.evaluate(() => document.getElementById('__e2e-input')?.remove())
+      // O seletor mostra o atalho de cada modo.
+      await page.locator('[data-testid="mode-switcher"]').click()
+      await page.locator('[data-testid="mode-menu"]').waitFor()
+      const hints = await page.locator('[data-testid="mode-menu"] [data-hotkey]').evaluateAll((els) =>
+        els.map((e) => `${e.getAttribute('data-hotkey')}=${e.textContent.trim()}`),
+      )
+      check('keys', hints.join(',') === 'board=Alt+1,marketing=Alt+2,all=Alt+0', 'o seletor mostra o atalho de cada modo', hints.join(','))
+      await shot(page, 'seletor-atalhos-1440-light')
+      await page.keyboard.press('Escape')
+      check('keys', page.errors.length === 0, 'nenhum erro de página', page.errors.join(' | '))
+      await ctx.close()
+    }
+
+    // ── stale ────────────────────────────────────────────────────────────────
+    if (want('stale')) {
+      const watch403 = (page) => {
+        page.companyStatus = []
+        page.on('response', (r) => {
+          if (/\/company$/.test(new URL(r.url()).pathname) && r.request().method() === 'GET') page.companyStatus.push(r.status())
+        })
+      }
+      // Sem empresa, com a empresa de outra conta no navegador.
+      for (const via of ['aba', 'login']) {
+        const ctx = await newContext({ token: via === 'aba' ? tokens.freela : null, company: seed.companies.pet, financeMe: { ...NO_FINANCE, noteCompanies: [] } })
+        let page
+        if (via === 'aba') {
+          page = await ctx.newPage()
+          page.errors = []
+          page.on('pageerror', (e) => page.errors.push(e.message))
+          watch403(page)
+          await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' })
+        } else {
+          page = await ctx.newPage()
+          page.errors = []
+          watch403(page)
+          await page.goto(WEB + '/login', { waitUntil: 'domcontentloaded' })
+          await page.locator('input[type="email"], input[autocomplete="email"], input[name="email"]').first().fill('freela@nevo.test')
+          await page.locator('input[type="password"]').first().fill('nevo1234')
+          await page.locator('button[type="submit"]').click()
+        }
+        await waitFor(async () => (await page.locator('.mo-shell').count()) > 0, 12000)
+        await sleep(1000)
+        check('stale', (await page.locator('.mo-shell').count()) === 1 && (await page.locator('.app-shell-root').count()) === 0, `sem empresa e com activeCompany velho (${via}): a moldura da ala, não a completa`)
+        check('stale', !page.companyStatus.includes(403) && page.companyStatus.includes(200), `GET /company sem 403 (${via})`, page.companyStatus.join(','))
+        const active = await page.evaluate(() => localStorage.getItem('activeCompany'))
+        check('stale', active === null, `a empresa que não é da pessoa é esquecida (${via})`, active)
+        await ctx.close()
+      }
+      // Com empresa, mas a ativa no navegador é de outra (Luis não está na PetJourney).
+      const ctx = await newContext({ token: tokens.luis, company: seed.companies.pet })
+      const page = await ctx.newPage()
+      page.errors = []
+      page.on('pageerror', (e) => page.errors.push(e.message))
+      watch403(page)
+      await page.goto(WEB + '/?modo=board', { waitUntil: 'domcontentloaded' })
+      await waitFor(async () => (await page.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
+      const luisCompanies = (await db.query(`SELECT "companyId" FROM "UserCompany" WHERE "userId"=$1`, [ids.luis])).rows.map((r) => r.companyId)
+      const active = await waitFor(async () => {
+        const a = await page.evaluate(() => localStorage.getItem('activeCompany'))
+        return luisCompanies.includes(a) ? a : null
+      }, 8000)
+      check('stale', !!active, 'com empresa e a ativa de outra: a ativa vira uma das dele', active)
+      check('stale', page.companyStatus.at(-1) === 200, 'a lista se recupera (o 403 da empresa velha não fica)', page.companyStatus.join(','))
+      const name = await waitFor(async () => (await page.locator('.switch-btn').first().innerText()).trim(), 6000)
+      check('stale', !!name && !/PetJourney/.test(name), 'o seletor de empresa mostra a empresa dele', name)
+      await ctx.close()
+    }
+
+    // ── bell ─────────────────────────────────────────────────────────────────
+    if (want('bell')) {
+      const nid = `e2e-fin-${Date.now()}`
+      await db.query(
+        `INSERT INTO "Notification" (id, "userId", "companyId", type, title, body, link, read, "createdAt") VALUES ($1,$2,$3,'FINANCE_INVOICE_SUBMITTED',$4,$5,'/financeiro/notas',false, now())`,
+        [nid, ids.nicolas, seed.companies.sentia, 'Nota fiscal nova (e2e)', 'Aviso do financeiro de outra empresa'],
+      )
+      try {
+        const ctx = await newContext({ token: tokens.nicolas, financeMe: FINANCE_ME, company: seed.companies.pet })
+        const page = await openPage(ctx, '/?modo=board')
+        await waitFor(async () => (await page.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
+        await page.locator('.inbox-trigger').click()
+        const item = page.locator('.inbox-item-main', { hasText: 'Nota fiscal nova (e2e)' })
+        await waitFor(async () => (await item.count()) > 0, 8000)
+        check('bell', (await item.count()) === 1, 'o aviso do Financeiro de outra empresa aparece no sino')
+        await item.click()
+        await waitPath(page, /^\/financeiro\/notas/)
+        await sleep(600)
+        const active = await page.evaluate(() => localStorage.getItem('activeCompany'))
+        check('bell', pathOf(page).startsWith('/financeiro/notas'), 'abrir o aviso navega para o link', pathOf(page))
+        check('bell', active === seed.companies.pet, 'e não troca a empresa ativa do topo (como os da ala)', active)
+        await ctx.close()
+      } finally {
+        await db.query(`DELETE FROM "Notification" WHERE id=$1`, [nid])
+      }
+    }
+
+    // ── x (spec central/09: otimista, Desfazer, pré-carregamento, Esc) ───────
+    if (want('x')) {
+      await cleanPrefs()
+      await api(tokens.nicolas, 'PATCH', '/user/preferences', { modes: { pins: { board: ['drive', 'qr'] }, seen: ['board', 'marketing', 'finance', 'all'] } })
+      const pinsOf = async (p) => (await sections(p)).find((s) => s[0] === 'Fixados')?.[1] ?? []
+      const ctx = await newContext({ token: tokens.nicolas })
+      // A API demora 1,5 s para gravar: a tela tem de mudar antes da resposta.
+      let failNext = false
+      await ctx.route('**/user/preferences', async (route) => {
+        if (route.request().method() !== 'PATCH') return route.continue()
+        if (failNext) {
+          failNext = false
+          await sleep(800)
+          return route.fulfill({ status: 500, contentType: 'application/json', body: '{"statusCode":500,"message":"falhou"}' })
+        }
+        await sleep(1500)
+        return route.continue()
+      })
+      const page = await openPage(ctx, '/time?modo=board')
+      const requested = []
+      page.on('request', (r) => requested.push(r.url()))
+      await waitFor(async () => (await pinsOf(page)).join(',') === 'Drive,QR Codes', 12000)
+      // Desfixar pelo alfinete do menu: sai na hora, com Desfazer no aviso (X3, X2).
+      await page.locator('[data-section="Fixados"] [data-tool="qr"]').hover()
+      const t0 = Date.now()
+      await page.locator('[data-section="Fixados"] [data-tool="qr"] .nav-unpin').click()
+      const gone = await waitFor(async () => (await pinsOf(page)).join(',') === 'Drive', 1000, 20)
+      const took = Date.now() - t0
+      check('x', !!gone && took < 600, 'desfixar tira do menu na hora, antes de a API responder (1,5 s)', `${took} ms`)
+      const toast = page.locator('[data-sonner-toast]', { hasText: 'QR Codes saiu do menu do modo Board.' })
+      await waitFor(async () => (await toast.count()) > 0, 3000)
+      check('x', (await toast.count()) === 1 && (await toast.locator('[data-button]', { hasText: 'Desfazer' }).count()) === 1, 'o aviso diz o que aconteceu e oferece Desfazer (sem pergunta antes)')
+      await shot(page, 'desfazer-1440-light')
+      await toast.locator('[data-button]', { hasText: 'Desfazer' }).click()
+      await waitFor(async () => (await pinsOf(page)).join(',') === 'Drive,QR Codes', 3000, 20)
+      check('x', (await pinsOf(page)).join(',') === 'Drive,QR Codes', 'Desfazer devolve o QR Codes no mesmo lugar (depois do Drive)', (await pinsOf(page)).join(','))
+      const row = await waitFor(async () => {
+        const d = (await db.query(`SELECT data FROM "UserPreference" WHERE "userId"=$1`, [ids.nicolas])).rows[0]?.data
+        return JSON.stringify(d?.modes?.pins?.board) === '["drive","qr"]' ? d : null
+      }, 8000)
+      check('x', !!row, 'e a conta termina com Drive e QR Codes, nessa ordem', JSON.stringify(row?.modes?.pins?.board))
+      // A API recusando: o menu volta sozinho e o aviso diz o que fazer (X2).
+      await page.locator('[data-testid="app-launcher"]').click()
+      await page.locator('[data-testid="launcher"]').waitFor()
+      failNext = true
+      await page.locator('[data-launcher-tool="ocr"] [data-action="pin"]').click()
+      const flashed = await waitFor(async () => (await pinsOf(page)).includes('OCR Digital'), 1500, 20)
+      const reverted = await waitFor(async () => !(await pinsOf(page)).includes('OCR Digital'), 4000, 50)
+      const err = page.locator('[data-sonner-toast]', { hasText: 'Não deu para fixar agora. Tente de novo.' })
+      await waitFor(async () => (await err.count()) > 0, 3000)
+      check('x', !!flashed && !!reverted && (await err.count()) >= 1, 'fixar com a API recusando: aparece na hora, volta sozinho e avisa', `apareceu=${!!flashed} voltou=${!!reverted}`)
+      await page.keyboard.press('Escape')
+      // Pré-carregamento (X4): parar o mouse num item do menu baixa a tela antes do clique.
+      const before = requested.length
+      await page.locator('.app-shell-root .nav-item[data-tool="booking"]').hover()
+      await sleep(600)
+      const pre = requested.slice(before).filter((u) => /BookingView/.test(u))
+      check('x', pre.length > 0, 'parar o mouse em "Agendamentos" no menu já baixa a tela (antes do clique)', pre[0] ?? 'nada')
+      await page.locator('[data-testid="app-launcher"]').click()
+      await page.locator('[data-testid="launcher"]').waitFor()
+      const before2 = requested.length
+      await page.locator('[data-launcher-tool="library"] .launcher__tool').hover()
+      await sleep(600)
+      const pre2 = requested.slice(before2).filter((u) => /ResourceLibraryView/.test(u))
+      check('x', pre2.length > 0, 'e no lançador, parar em "Biblioteca" também', pre2[0] ?? 'nada')
+      await page.keyboard.press('Escape')
+      // Esc na escolha aberta pelo "Escolher modo…" volta para onde estava (X8).
+      await page.locator('[data-testid="mode-switcher"]').click()
+      await page.locator('[data-action="choose-mode"]').click()
+      await waitPath(page, /^\/modos\?trocar=1/)
+      await cardsShown(page)
+      await page.keyboard.press('Escape')
+      await waitPath(page, /^\/time/)
+      check('x', pathOf(page).startsWith('/time'), 'Esc na escolha ("Escolher modo…") volta para a tela de antes', pathOf(page))
+      check('x', page.errors.length === 0, 'nenhum erro de página', page.errors.join(' | '))
+      await ctx.close()
+      await cleanPrefs()
     }
 
     // ── loop ─────────────────────────────────────────────────────────────────
@@ -766,9 +1173,26 @@ async function main() {
         check('src', code.includes("@/config/nav-catalog") && literal.length === 0, `${path.basename(f)} lê o catálogo, sem lista copiada`, literal.join(','))
       }
       // Nenhum travessão em texto visível nos arquivos novos.
-      const fresh = ['features/modes/ModeSelectView.vue', 'core/components/shells/shared/ModeSwitcher.vue', 'core/components/shells/shared/AppLauncher.vue', 'core/components/shells/shared/LauncherPanel.vue', 'features/modes/mode-context.ts', 'config/nav-catalog.ts']
+      const fresh = [
+        'features/modes/ModeSelectView.vue',
+        'core/components/shells/shared/ModeSwitcher.vue',
+        'core/components/shells/shared/AppLauncher.vue',
+        'core/components/shells/shared/LauncherPanel.vue',
+        'features/modes/mode-context.ts',
+        'config/nav-catalog.ts',
+        'features/modes/ModeWelcome.vue',
+        'features/modes/mode-welcome.ts',
+        'features/modes/ModeFrameSkeleton.vue',
+        'features/modes/mode-hotkeys.ts',
+        'features/modes/ModeHotkeys.ts',
+        'features/auth/active-company.ts',
+      ]
       const dash = fresh.filter((f) => fs.readFileSync(path.join(SRC, f), 'utf8').includes('—'))
       check('src', dash.length === 0, 'nenhum travessão nos arquivos novos', dash.join(','))
+      // A cópia morta do menu saiu (v1.1): nem os arquivos, nem o export.
+      const dead = ['core/components/NavigationDrawer.vue', 'core/components/AppBar.vue'].filter((f) => fs.existsSync(path.join(SRC, f)))
+      const coreIndex = fs.readFileSync(path.join(SRC, 'core/index.ts'), 'utf8')
+      check('src', dead.length === 0 && !/NavigationDrawer|AppBar/.test(coreIndex.replace(/^\s*\/\/.*$/gm, '')), 'NavigationDrawer.vue e AppBar.vue removidos, sem export', dead.join(','))
     }
 
     // ── shots ────────────────────────────────────────────────────────────────

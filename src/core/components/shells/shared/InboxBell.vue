@@ -37,9 +37,12 @@ function close() {
   isOpen.value = false
 }
 
-/** Aviso que vale em qualquer empresa ativa (ala Marketing e Financeiro). */
+/** Aviso que vale em qualquer empresa ativa (ala Marketing, Financeiro e reunião com o time). */
 function crossesCompanies(type: string | null | undefined): boolean {
-  return !!type && (type.startsWith('MARKETING_') || type.startsWith('FINANCE_'))
+  return (
+    !!type &&
+    (type.startsWith('MARKETING_') || type.startsWith('FINANCE_') || type.startsWith('TEAM_MEETING_'))
+  )
 }
 
 async function handleOpenNotification(notification: AppNotification) {

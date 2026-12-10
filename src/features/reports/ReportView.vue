@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { Sparkles, X } from 'lucide-vue-next'
+import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { AlertCircle, ArrowLeft, Save, Sparkles, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import Skeleton from '@/components/ui/Skeleton.vue'
 import TiptapEditor from '@/components/reports/TiptapEditor.vue'
 import quartersService from '@/service/quarters/quarters-service'
 import { useToast } from '@/composables/useToast'
@@ -12,8 +15,15 @@ const route = useRoute()
 const router = useRouter()
 
 const quarterId = computed(() => route.params.quarterId as string)
-const quarter = ref<any>(null)
+const quarter = ref<{ id: string; label: string; months?: { name: string }[] } | null>(null)
 const content = ref('')
+/**
+ * O que o servidor tem (depois de passar pelo editor). "Alteração não salva" é
+ * o conteúdo diferente disto; a referência é tirada um ciclo depois de pôr o
+ * texto no editor, porque o TipTap normaliza o HTML ao carregar.
+ */
+const savedContent = ref('')
+const savedAt = ref<number | null>(null)
 const isSaving = ref(false)
 const isLoading = ref(true)
 const isImproving = ref(false)
@@ -21,48 +31,81 @@ const showSuggestionDialog = ref(false)
 const suggestedContent = ref('')
 const { success: showSuccess, error: showError } = useToast()
 
+const dirty = computed(() => !isLoading.value && content.value !== savedContent.value)
+
 const quarterName = computed(() => {
   if (!quarter.value) return ''
-  const monthNames = quarter.value.months?.map((m: any) => m.name).join(', ') || ''
-  return `${quarter.value.label} - ${monthNames}`
+  const monthNames = quarter.value.months?.map((m) => m.name).join(', ') || ''
+  return monthNames ? `${quarter.value.label} · ${monthNames}` : quarter.value.label
 })
 
-//.
+const savedLabel = computed(() => {
+  if (isSaving.value) return 'Salvando…'
+  if (dirty.value) return 'Alterações não salvas'
+  if (!savedAt.value) return ''
+  const t = new Date(savedAt.value)
+  return `Salvo às ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
+})
 
-const loadQuarter = async () => {
+function apiMessage(error: unknown, fallback: string): string {
+  return (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback
+}
+
+/** Põe o HTML no editor e marca como a referência do "salvo". */
+async function setBaseline(html: string) {
+  content.value = html
+  await nextTick()
+  await nextTick()
+  savedContent.value = content.value
+}
+
+/**
+ * Carga do trimestre e do texto, juntas. Trocar de trimestre limpa o editor e
+ * trava o Salvar até chegar o texto novo: antes o texto do trimestre anterior
+ * ficava na tela e um Salvar durante a carga gravava no trimestre novo.
+ */
+async function load() {
+  const id = quarterId.value
   isLoading.value = true
+  savedAt.value = null
+  content.value = ''
+  savedContent.value = ''
   try {
     const companyId = localStorage.getItem('activeCompany')
-    if (!companyId) return
-
-    const response = await quartersService.getCompanyQuarters(companyId)
-    const quarters = response
-    quarter.value = quarters.find((q: any) => q.id === quarterId.value)
-  } catch (error: any) {
-    showError(error.response?.data?.message || 'Erro ao carregar trimestre')
-  } finally {
+    const [quarters, report] = await Promise.all([
+      companyId ? quartersService.getCompanyQuarters(companyId) : Promise.resolve([]),
+      quartersService.getReport(id),
+    ])
+    if (id !== quarterId.value) return
+    quarter.value = (quarters as { id: string; label: string }[]).find((q) => q.id === id) ?? null
     isLoading.value = false
+    // Vazio fica vazio: o placeholder do editor diz o que fazer. O texto de
+    // reserva entrava como conteúdo e era gravado no primeiro Salvar.
+    await setBaseline(report?.report || '')
+  } catch (error) {
+    if (id !== quarterId.value) return
+    quarter.value = null
+    showError(apiMessage(error, 'Erro ao carregar o relatório'))
+  } finally {
+    if (id === quarterId.value) isLoading.value = false
   }
 }
 
-const loadReport = async () => {
-  try {
-    const response = await quartersService.getReport(quarterId.value)
-    content.value = response?.report || `Relatório do trimestre ${response.label}`
-  } catch (error: any) {
-    showError(error.response?.data?.message || 'Erro ao carregar relatório')
-  }
-}
-
-const saveReport = async () => {
+async function saveReport() {
+  if (isSaving.value || isLoading.value || !quarter.value) return
   isSaving.value = true
+  const sent = content.value
   try {
-    await quartersService.postReport(quarterId.value, {
-      report: content.value,
-    })
-    showSuccess('Relatório salvo com sucesso')
-  } catch (error: any) {
-    showError(error.response?.data?.message || 'Erro ao salvar relatório')
+    await quartersService.postReport(quarterId.value, { report: sent })
+    // A lista do servidor é a do editor do relatório (API: report-sanitize),
+    // então o que fica gravado é o mesmo texto: a referência passa a ser o
+    // enviado. Repor o HTML no editor aqui levaria o cursor para o começo a
+    // cada Ctrl+S.
+    savedContent.value = sent
+    savedAt.value = Date.now()
+    showSuccess('Relatório salvo')
+  } catch (error) {
+    showError(apiMessage(error, 'Erro ao salvar o relatório'))
   } finally {
     isSaving.value = false
   }
@@ -76,8 +119,8 @@ const improveReport = async () => {
     })
     suggestedContent.value = response.improvedReport
     showSuggestionDialog.value = true
-  } catch (error: any) {
-    showError(error.response?.data?.message || 'Erro ao melhorar relatório')
+  } catch (error) {
+    showError(apiMessage(error, 'Erro ao melhorar o relatório'))
   } finally {
     isImproving.value = false
   }
@@ -88,91 +131,133 @@ const applySuggestion = () => {
   showSuggestionDialog.value = false
 }
 
-const goBack = () => {
-  router.push('/')
+/** Volta para onde a pessoa estava; aberto por link direto, para o mês. */
+function goBack() {
+  if (window.history.state?.back) router.back()
+  else router.push('/')
+}
+
+// ── Saída com alteração pendente ─────────────────────────────────────────────
+const leaveOpen = ref(false)
+let leaveResolve: ((ok: boolean) => void) | null = null
+
+function askLeave(): Promise<boolean> {
+  leaveOpen.value = true
+  return new Promise((resolve) => {
+    leaveResolve = resolve
+  })
+}
+
+function answerLeave(ok: boolean) {
+  const resolve = leaveResolve
+  leaveResolve = null
+  leaveOpen.value = false
+  resolve?.(ok)
+}
+
+watch(leaveOpen, (open) => {
+  // Fechar pelo X, Esc ou fundo é "continuar editando".
+  if (!open && leaveResolve) answerLeave(false)
+})
+
+onBeforeRouteLeave(() => (dirty.value ? askLeave() : true))
+onBeforeRouteUpdate((to, from) => {
+  if (to.params.quarterId === from.params.quarterId) return true
+  return dirty.value ? askLeave() : true
+})
+
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+/** Ctrl+S salva (e não abre o "salvar página" do navegador). */
+function onKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    void saveReport()
+  }
 }
 
 onMounted(() => {
-  loadQuarter()
-  loadReport()
+  window.addEventListener('beforeunload', onBeforeUnload)
+  window.addEventListener('keydown', onKeydown)
+  void load()
 })
 
-watch(quarterId, () => {
-  loadQuarter()
-  loadReport()
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  window.removeEventListener('keydown', onKeydown)
+})
+
+watch(quarterId, (now, before) => {
+  if (now && now !== before) void load()
 })
 </script>
 
 <template>
-  <v-container v-if="isLoading" fluid class="pa-4 bg-background">
-    <v-card elevation="2" rounded="lg" class="pa-8 text-center">
-      <v-progress-circular indeterminate color="secondary" />
-    </v-card>
-  </v-container>
-
-  <v-container v-else-if="quarter" fluid class="pa-4 bg-background">
-    <div class="d-flex align-center justify-space-between mb-4">
-      <div class="d-flex align-center ga-2">
-        <v-btn
-          variant="text"
-          prepend-icon="mdi-arrow-left"
-          color="secondary"
-          size="default"
-          class="text-none"
-          style="font-size: 14px"
-          @click="goBack"
-        >
-          Voltar
-        </v-btn>
-        <v-divider vertical class="mx-2" />
-        <div>
-          <h1 style="font-size: 24px" class="font-weight-bold text-secondary">
-            {{ quarterName }}
-          </h1>
-        </div>
-      </div>
-      <div class="d-flex ga-2">
-        <v-btn
-          color="secondary"
-          prepend-icon="mdi-content-save"
-          size="default"
-          class="text-none"
-          style="font-size: 14px"
-          :loading="isSaving"
-          @click="saveReport"
-        >
-          Salvar
-        </v-btn>
-        <v-btn
-          color="primary"
-          prepend-icon="mdi-lightbulb-variant-outline"
-          size="default"
-          class="text-none"
-          style="font-size: 14px"
-          :loading="isImproving"
-          @click="improveReport"
-        >
-          Melhorar com IA
-        </v-btn>
-      </div>
+  <div class="rv">
+    <div v-if="isLoading" class="rv-card rv-loading" aria-busy="true">
+      <Skeleton type="text" :lines="2" />
+      <Skeleton type="block" height="320px" />
     </div>
 
-    <v-card elevation="2" rounded="lg">
-      <v-card-text class="pa-4">
-        <TiptapEditor v-model="content" />
-      </v-card-text>
-    </v-card>
-  </v-container>
+    <template v-else-if="quarter">
+      <header class="rv-head">
+        <button type="button" class="rv-back press" @click="goBack">
+          <ArrowLeft :size="16" aria-hidden="true" />
+          Voltar
+        </button>
+        <div class="rv-titles">
+          <h1 class="rv-title">Relatório {{ quarterName }}</h1>
+          <p v-if="savedLabel" class="rv-state" :class="{ 'rv-state--dirty': dirty }" aria-live="polite">
+            {{ savedLabel }}
+          </p>
+        </div>
+        <div class="rv-actions">
+          <button
+            type="button"
+            class="rv-btn press"
+            :disabled="isImproving || isSaving"
+            :aria-busy="isImproving || undefined"
+            @click="improveReport"
+          >
+            <Sparkles :size="15" aria-hidden="true" />
+            {{ isImproving ? 'Melhorando…' : 'Melhorar com IA' }}
+          </button>
+          <button
+            type="button"
+            class="rv-btn rv-btn--primary press"
+            :disabled="isSaving || !dirty"
+            :aria-busy="isSaving || undefined"
+            title="Salvar (Ctrl+S)"
+            aria-keyshortcuts="Control+S"
+            @click="saveReport"
+          >
+            <Save :size="15" aria-hidden="true" />
+            {{ isSaving ? 'Salvando…' : 'Salvar' }}
+          </button>
+        </div>
+      </header>
 
-  <v-container v-else fluid class="pa-4 bg-background">
-    <v-card elevation="2" rounded="lg" class="pa-8 text-center">
-      <v-icon size="48" color="primary-lighten" class="mb-2">mdi-alert-circle-outline</v-icon>
-      <div style="font-size: 16px" class="text-primary-lighten">Relatório não encontrado</div>
-      <v-btn variant="tonal" color="secondary" size="default" class="mt-4 text-none" style="font-size: 14px" @click="goBack">
-        Voltar
-      </v-btn>
-    </v-card>
-  </v-container>
+      <div class="rv-card">
+        <TiptapEditor v-model="content" />
+      </div>
+    </template>
+
+    <div v-else class="rv-card">
+      <EmptyState
+        :icon="AlertCircle"
+        title="Relatório não encontrado"
+        description="O trimestre pode ser de outra empresa. Troque a empresa no topo ou volte."
+      >
+        <template #action>
+          <button type="button" class="rv-btn press" @click="goBack">Voltar</button>
+        </template>
+      </EmptyState>
+    </div>
+  </div>
 
   <AppDialog v-model="showSuggestionDialog" label="Sugestão de Melhoria" size="xl">
     <div class="suggestion-pad">
@@ -209,9 +294,163 @@ watch(quarterId, () => {
     </div>
   </AppDialog>
 
+  <ConfirmDialog
+    v-model="leaveOpen"
+    title="Sair sem salvar?"
+    message="O relatório tem alterações que ainda não foram salvas. Saindo agora, elas se perdem."
+    confirm-label="Sair sem salvar"
+    cancel-label="Continuar editando"
+    danger
+    @confirm="answerLeave(true)"
+  />
 </template>
 
 <style scoped>
+.rv {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.rv-head {
+  display: flex;
+  align-items: center;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.rv-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rv-back:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.rv-titles {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.rv-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.rv-state {
+  margin: 2px 0 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.rv-state--dirty {
+  color: var(--due-soon);
+  font-weight: 600;
+}
+
+.rv-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.rv-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.rv-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.rv-btn--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.rv-btn--primary:hover:not(:disabled) {
+  border-color: var(--accent);
+  filter: brightness(0.95);
+}
+
+.rv-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.rv-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Celular: título numa linha própria, ações embaixo dividindo a largura, e
+   alvo de 44 px no toque. */
+@media (max-width: 640px) {
+  .rv {
+    padding: 16px;
+  }
+  .rv-title {
+    font-size: 18px;
+  }
+  .rv-actions {
+    width: 100%;
+  }
+  .rv-actions .rv-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+  .rv-back {
+    min-height: 44px;
+  }
+  .rv-card {
+    padding: 8px;
+  }
+}
+
 /* Superfície/borda/raio/sombra/scrim vêm do AppDialog; aqui só padding e layout.
    min-height: 0 permite o corpo rolar dentro do max-height da casca. */
 .suggestion-pad {

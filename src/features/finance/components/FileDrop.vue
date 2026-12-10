@@ -91,7 +91,7 @@ const statusText = (item: UploadItem) => {
       <Upload :size="18" aria-hidden="true" class="fd-zone__icon" />
       <div class="fd-zone__text">
         <span class="fd-zone__title">
-          <span class="fd-desk">Arraste os arquivos aqui ou</span>
+          <span class="fd-desk">Arraste os arquivos aqui ou{{ ' ' }}</span>
           <button
             type="button"
             class="fm-link fd-pick"

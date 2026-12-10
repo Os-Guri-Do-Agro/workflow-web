@@ -132,7 +132,12 @@ export function themeOf(query: Record<string, unknown>): 'light' | 'dark' | null
   return query.theme === 'light' || query.theme === 'dark' ? query.theme : null
 }
 
-/** Mensagem para a página que incorporou. Sem e-mail nem token: só o que ela precisa. */
+/**
+ * Mensagem para a página que incorporou. Vai para QUALQUER origem (`'*'`: o
+ * Nevo não sabe quem incorporou), então nunca leva dado pessoal: nem nome,
+ * nem e-mail, nem token, nem a URL de redirecionamento (que pode carregar
+ * nome e e-mail). Só o que a página precisa: altura, fechar, horário e tipo.
+ */
 export function postToHost(message: Record<string, unknown>): void {
   try {
     if (window.parent && window.parent !== window) window.parent.postMessage(message, '*')

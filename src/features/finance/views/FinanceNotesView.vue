@@ -17,6 +17,7 @@ import LoadError from '../components/LoadError.vue'
 import NoteDetailPanel from '../components/NoteDetailPanel.vue'
 import NoteStatusChip from '../components/NoteStatusChip.vue'
 import PayDialog from '../components/PayDialog.vue'
+import NoteSignals from '../components/pix/NoteSignals.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useFinanceInvalidate, useNoteDetail, useTeamNotes } from '../composables/useFinanceQueries'
@@ -289,6 +290,7 @@ const sentLate = (n: FiscalNote) => n.dueDate && n.status !== 'PAID' && daysFrom
               </span>
               <span class="fm-card__meta">
                 <NoteStatusChip :status="n.status" />
+                <NoteSignals :checks="n.checks" :payment="n.payment" :status="n.status" />
                 <span v-if="scope.multi.value">{{ n.companyName }}</span>
                 <span>{{ dateTimeBr(n.createdAt) }}</span>
                 <span v-if="n.files.length"><Paperclip :size="11" aria-hidden="true" /> {{ n.files.length }}</span>
@@ -345,6 +347,7 @@ const sentLate = (n: FiscalNote) => n.dueDate && n.status !== 'PAID' && daysFrom
                 <td class="mk-num fnv-left">{{ n.number || '-' }}</td>
                 <td>
                   <NoteStatusChip :status="n.status" />
+                  <NoteSignals :checks="n.checks" :payment="n.payment" :status="n.status" />
                   <span v-if="sentLate(n)" class="fm-late fnv-due"> vence {{ dayBr(n.dueDate!) }}</span>
                 </td>
                 <td class="fin-muted"><Paperclip :size="12" aria-hidden="true" /> {{ pendingCount(n) }}</td>

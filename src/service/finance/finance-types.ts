@@ -1,3 +1,5 @@
+import type { NoteCheck, PaymentProfile, PaymentSummary, ReadLayout, ReadSource } from './finance-pix'
+
 /**
  * Tipos do contrato da API do módulo Financeiro (spec
  * docs/specs/2026/q4/q4-3/central/02-financeiro-e-notas.md, seção "Contrato").
@@ -25,9 +27,16 @@ export interface FinanceMeMarketing {
 export interface FinanceMeNoteCompany {
   companyId: string
   name: string
+  /** Combinado em vigor: pedido pela empresa e ACEITO pela pessoa. */
   sendsInvoice: boolean
   dueDay: number
   hasManager: boolean
+  /** CNPJ da empresa (o envio mostra para onde vai a nota). */
+  cnpj?: string | null
+  /** Quem cuida do financeiro da empresa (recebe e vê a nota). */
+  managers?: { id: string; name: string }[]
+  /** Pedido "envie nota todo mês" esperando o aceite da pessoa. */
+  invoiceRequest?: { requestedAt: string; requestedBy: { id: string; name: string } | null } | null
 }
 
 export interface FinanceMe {
@@ -244,6 +253,8 @@ export interface FinanceMemberRow {
   companyRole: 'ADMIN' | 'WORKER' | string
   financeRole: FinanceRole | null
   sendsInvoice: boolean
+  /** Aceite da pessoa ao pedido "envia nota" (só `accepted` cobra). */
+  invoiceConsent?: 'accepted' | 'pending' | 'declined' | null
   invoiceDueDay: number | null
   expectedAmountCents: number | null
 }
@@ -281,6 +292,15 @@ export interface FiscalNote {
   entryId: string | null
   createdAt: string
   updatedAt: string
+  /** Lido do arquivo pelo servidor (spec central/04). */
+  issuerDoc?: string | null
+  takerDoc?: string | null
+  verificationCode?: string | null
+  reading?: { source: ReadSource; layout: ReadLayout; fileId: string | null; readAt: string | null } | null
+  /** Conferências automáticas (para quem enviou, sem as do Responsável). */
+  checks?: NoteCheck[]
+  /** Resumo mascarado dos dados de recebimento (só para o Responsável). */
+  payment?: PaymentSummary | null
 }
 
 export interface FinanceLogItem {
@@ -296,6 +316,8 @@ export interface FinanceLogItem {
 export interface FiscalNoteDetail extends FiscalNote {
   log: FinanceLogItem[]
   entry: { id: string; date: string; amountCents: number; category: string; status: EntryStatus } | null
+  /** Dados de recebimento em claro (só para o Responsável, D17). */
+  paymentProfile?: PaymentProfile | null
 }
 
 export interface MyExpected {

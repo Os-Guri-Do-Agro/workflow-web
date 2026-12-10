@@ -33,6 +33,26 @@ export interface CommentPayload {
   createdAt: string
   updatedAt: string
   reactions: Array<{ id: string; userId: string; emoji: string; user: PublicUser | null }>
+  // Spec central/10-comentarios. Opcionais: a API antiga não manda.
+  /** Resposta a este comentário (um nível). */
+  parentId?: string | null
+  /** O autor mudou o texto. */
+  editedAt?: string | null
+  /** Apagado com resposta viva: vem sem texto ("Comentário apagado"). */
+  deletedAt?: string | null
+  attachmentIds?: string[]
+  /** Anexos da tarefa mostrados no comentário (URL pública, como os da tarefa). */
+  attachments?: CommentAttachment[]
+  /** Id provisório do envio otimista, devolvido pela API (nunca gravado). */
+  clientId?: string
+}
+
+export interface CommentAttachment {
+  id: string
+  url: string
+  filename: string
+  mimeType: string | null
+  size: number | null
 }
 
 /** Contrato de `comment:deleted` (o comentário já não existe: só as chaves). */
@@ -43,6 +63,17 @@ export interface CommentDeletedPayload {
   entityId: string
   actorId: string
   at: string
+  parentId?: string | null
+  /** O autor ainda pode desfazer (a API guardou o comentário). */
+  undoable?: boolean
+}
+
+/** `comment:read` (sala da pessoa): ela leu os comentários de uma entidade em outra aba. */
+export interface CommentReadPayload {
+  companyId: string
+  entityType: CommentEntityKind
+  entityId: string
+  lastReadAt: string
 }
 
 export interface FeedEventPayload {
@@ -149,6 +180,7 @@ export interface RealtimeHandlers {
   commentNew?: (comment: CommentPayload) => void
   commentUpdated?: (comment: CommentPayload) => void
   commentDeleted?: (payload: CommentDeletedPayload) => void
+  commentRead?: (payload: CommentReadPayload) => void
   presenceUpdate?: (presence: PresenceUpdatePayload) => void
   // Kanban: propaga arraste/reordenação de atividades entre abas/dispositivos.
   activityMoved?: (payload: ActivityMovedPayload) => void
@@ -199,6 +231,7 @@ function bindEvents(target: Socket) {
   fanout<CommentPayload>(target, 'comment:new', (h) => h.commentNew)
   fanout<CommentPayload>(target, 'comment:updated', (h) => h.commentUpdated)
   fanout<CommentDeletedPayload>(target, 'comment:deleted', (h) => h.commentDeleted)
+  fanout<CommentReadPayload>(target, 'comment:read', (h) => h.commentRead)
   fanout<PresenceUpdatePayload>(target, 'presence:update', (h) => h.presenceUpdate)
   fanout<ActivityMovedPayload>(target, 'activity:moved', (h) => h.activityMoved)
   fanout<ActivityEventPayload>(target, 'activity:created', (h) => h.activityChanged)

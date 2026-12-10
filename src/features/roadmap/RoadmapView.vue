@@ -186,6 +186,9 @@ function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
   const el = event.target as HTMLElement | null
   if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
+  // O select da reka (filtros de pessoa e status) procura opção pela letra
+  // digitada sem cancelar a tecla: "N" abria o diálogo e "T" voltava para hoje.
+  if (el?.closest('[role="combobox"], [role="listbox"], [role="option"]')) return
   if (document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]')) return
   if (view.value === 'month' && event.key === 'ArrowLeft') shiftMonth(-1)
   else if (view.value === 'month' && event.key === 'ArrowRight') shiftMonth(1)

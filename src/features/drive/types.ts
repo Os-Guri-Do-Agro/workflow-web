@@ -38,4 +38,10 @@ export interface UploadQueueItem {
   file: File
   /** Na fila, ainda sem vez na janela de concorrência. */
   waiting?: boolean
+  /**
+   * Destino de QUANDO o arquivo foi solto (empresa e pasta). Ler o destino da
+   * tela na hora de subir mandava o resto da fila para a pasta nova quando a
+   * pessoa trocava de pasta com o envio andando.
+   */
+  target?: unknown
 }

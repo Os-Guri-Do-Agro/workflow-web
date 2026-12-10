@@ -14,18 +14,24 @@ export interface ModesPreferences {
   last: ModeId | null
   /** Fixados por modo, na ordem em que foram fixados (ids do catálogo). */
   pins: Record<ModeId, string[]>
+  /** Modos em que as boas-vindas já foram vistas (v1.1). API antiga não manda. */
+  seen?: ModeId[]
 }
 
 export interface UserPreferences {
   modes: ModesPreferences
 }
 
-/** PATCH é merge raso por chave; cada modo de `pins` troca a lista daquele modo. */
+/**
+ * PATCH é merge raso por chave; cada modo de `pins` troca a lista daquele
+ * modo; `seen` SOMA aos já vistos (nunca tira).
+ */
 export interface ModesPreferencesPatch {
   default?: ModeId | null
   remember?: boolean
   last?: ModeId | null
   pins?: Partial<Record<ModeId, string[]>>
+  seen?: ModeId[]
 }
 
 export interface ModesSummary {

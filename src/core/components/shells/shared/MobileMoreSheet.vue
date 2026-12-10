@@ -22,6 +22,8 @@ import { useAppMode } from '@/composables/useAppMode'
 import { MODES, type ModeId } from '@/config/nav-catalog'
 
 const open = defineModel<boolean>('open', { required: true })
+/** Vista em que a folha abre (as boas-vindas do modo abrem direto em "Todas as ferramentas"). */
+const props = withDefaults(defineProps<{ startView?: 'menu' | 'tools' }>(), { startView: 'menu' })
 
 const router = useRouter()
 const app = useAppMode()
@@ -41,10 +43,12 @@ let opener: HTMLElement | null = null
 
 watch(open, async (isOpen) => {
   if (isOpen) {
-    view.value = 'menu'
+    view.value = props.startView
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     await nextTick()
-    closeRef.value?.focus()
+    // Abrindo em "Todas as ferramentas", o foco vai para a busca (como no lançador).
+    if (view.value === 'tools') sheetRef.value?.querySelector<HTMLInputElement>('[data-testid="launcher-search"]')?.focus()
+    else closeRef.value?.focus()
   } else if (opener) {
     opener.focus()
     opener = null
@@ -143,12 +147,12 @@ function openAssistant() {
                 <span>{{ MODES[m].title }}</span>
               </button>
             </div>
-            <div class="more-links">
+            <div class="more-links" :class="{ 'more-links--two': app.realChoice.value }">
               <button type="button" class="more-link" data-action="all-tools" @click="showTools">
                 <Grip :size="16" aria-hidden="true" />
                 <span>Todas as ferramentas</span>
               </button>
-              <button v-if="app.canSwitch.value" type="button" class="more-link" @click="chooseAgain">
+              <button v-if="app.realChoice.value" type="button" class="more-link" @click="chooseAgain">
                 <Shuffle :size="16" aria-hidden="true" />
                 <span>Escolher modo…</span>
               </button>
@@ -300,17 +304,27 @@ function openAssistant() {
   outline-offset: 1px;
 }
 
+/* Os dois atalhos dividem a linha por igual quando cabem (tablet); no celular
+   cada um ocupa a linha inteira. Antes cada um tinha a largura do próprio
+   texto e a linha ficava torta, com o segundo encostado na borda. */
 .more-links {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 8px 10px 10px;
+}
+
+.more-links--two {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
 
 .more-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--border);
@@ -362,19 +376,27 @@ function openAssistant() {
   outline-offset: 2px;
 }
 
+/* Folha com a curva de folha do iOS (spec central/09, X6): sobe em 320 ms e
+   desce em 200 ms; o fundo escurece junto, pela opacidade. Só opacidade e
+   transformação se movem. O raiz e a folha têm a MESMA duração: o Vue mede a
+   transição pelo raiz para tirar a folha da tela. */
 .sheet-enter-active,
-.sheet-leave-active {
-  transition: background-color var(--motion) var(--motion-ease);
+.sheet-enter-active .more-sheet {
+  transition:
+    opacity var(--motion-slow, 320ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1)),
+    transform var(--motion-slow, 320ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
-.sheet-enter-active .more-sheet,
+.sheet-leave-active,
 .sheet-leave-active .more-sheet {
-  transition: transform var(--motion) cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    opacity var(--motion, 200ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1)),
+    transform var(--motion, 200ms) var(--motion-ease-sheet, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 .sheet-enter-from,
 .sheet-leave-to {
-  background-color: transparent;
+  opacity: 0;
 }
 
 .sheet-enter-from .more-sheet,
@@ -382,12 +404,34 @@ function openAssistant() {
   transform: translateY(100%);
 }
 
+/* Retorno na hora ao apertar (X1). */
+.more-mode,
+.more-link {
+  transition: transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.more-mode:active,
+.more-link:active {
+  transform: scale(0.98);
+}
+
+.more-link:active {
+  background: var(--surface-3);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sheet-enter-active,
   .sheet-leave-active,
   .sheet-enter-active .more-sheet,
-  .sheet-leave-active .more-sheet {
+  .sheet-leave-active .more-sheet,
+  .more-mode,
+  .more-link {
     transition: none;
+  }
+
+  .more-mode:active,
+  .more-link:active {
+    transform: none;
   }
 }
 </style>

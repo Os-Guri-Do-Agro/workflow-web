@@ -77,6 +77,9 @@ export function useTaskDescriptionEditor(options: TaskDescriptionEditorOptions =
       CharacterCount,
     ],
     editorProps: {
+      // Nome acessível no próprio campo editável (o rótulo do wrapper não
+      // chega ao `contenteditable`, e o leitor de tela anunciava só "editável").
+      attributes: { 'aria-label': 'Descrição da tarefa' },
       /**
        * Print colado (só imagem, sem texto junto): a descrição não aceita
        * imagem, então o editor não cola nada e deixa o evento seguir. Quem

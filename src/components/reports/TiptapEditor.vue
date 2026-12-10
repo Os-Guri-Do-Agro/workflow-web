@@ -70,6 +70,10 @@ const editor = useEditor({
     Color,
     CodeBlockLowlight.configure({ lowlight }),
   ],
+  // Nome acessível do campo: sem ele o leitor de tela anuncia só "editável".
+  editorProps: {
+    attributes: { 'aria-label': 'Texto do relatório', role: 'textbox', 'aria-multiline': 'true' },
+  },
   onUpdate: ({ editor: e }) => {
     emit('update:modelValue', e.getHTML())
   },
@@ -408,7 +412,7 @@ function insertTable() {
 
 /* Link styles */
 :deep(.editor-link) {
-  color: #61afef;
+  color: var(--accent-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;

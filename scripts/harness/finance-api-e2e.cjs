@@ -242,6 +242,11 @@ async function main() {
 
     const meM = await api(T.marcel, 'GET', '/finance/me')
     check('A12', meM.data.companies.some((c) => c.companyId === pet && c.role === 'VIEWER'), 'Marcel: VIEWER da PetJourney em /finance/me', meM.data.companies)
+    // Auditoria M2 (10/12): o combinado só vale depois do aceite da própria Ana.
+    const pendA = (await api(T.ana, 'GET', '/finance/me')).data.noteCompanies.find((c) => c.companyId === pet)
+    check('A12', pendA?.sendsInvoice === false && !!pendA?.invoiceRequest, 'Ana: pedido de nota mensal esperando o aceite (nada cobrado ainda)', pendA)
+    const acc = await api(T.ana, 'POST', `/finance/my-invoice-requests/${pet}/accept`)
+    check('A12', acc.status === 200, 'Ana aceita o pedido', msg(acc))
     const meA = await api(T.ana, 'GET', '/finance/me')
     const petA = meA.data.noteCompanies.find((c) => c.companyId === pet)
     check('A12', meA.data.available === false && petA?.sendsInvoice === true && petA?.dueDay === 28 && petA?.hasManager === true, 'Ana: sem modo Financeiro, mas envia nota para a PetJourney (dia 28, tem MANAGER)', meA.data)

@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { motionCssVars } from './motion'
 
 export type ThemeName = 'dark' | 'light'
 export type AccentName = 'teal' | 'neutral' | 'blue' | 'violet' | 'green' | 'orange' | 'pink'
@@ -23,10 +24,10 @@ const sharedRadiusAndShadow = {
   // `--shadow-sm` é redefinida por tema logo abaixo: a mesma sombra suave que
   // funciona no claro desaparece sobre fundo escuro.
   '--shadow-sm': '0 1px 2px rgba(0,0,0,0.20)',
-  '--motion-fast': '120ms',
-  '--motion': '180ms',
-  '--motion-slow': '280ms',
-  '--motion-ease': 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  // Movimento (spec central/09, X6): 120/200/320 ms, curva padrão e a de folha.
+  // Fonte única em `plugins/motion.ts`, que o código (arrastar, Web Animations)
+  // também lê. Os nomes antigos continuam: só os valores entraram na régua.
+  ...motionCssVars,
   // Figtree (self-host via @fontsource-variable/figtree, importada no main.ts)
   // é a fonte do produto desde set/2026: o time achou a Geist pouco confortável
   // no board e escolheu a Figtree comparando as duas nos mesmos cards. É
@@ -544,6 +545,12 @@ export function applyThemeTokens(theme: ThemeName, accent: AccentName = 'neutral
   root.setAttribute('data-theme', theme)
   root.setAttribute('data-accent', accent)
   root.style.colorScheme = theme
+  // Fundo do <html> antes do JS (index.html + public/theme-boot.js): acompanha a
+  // troca de tema, senão a borda elástica da rolagem mostraria o tema da abertura.
+  root.setAttribute('data-boot-theme', theme)
+  // Barra do sistema e do app instalado no computador na cor do fundo do tema.
+  // No celular o MobileShell troca em seguida pela cor do topo (rAF depois desta).
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tokens['--bg'] ?? '')
 
   // Safety net: also write Vuetify's theme CSS vars on :root. Vuetify normally
   // scopes them under .v-application.v-theme--X, but if the theme swap on the

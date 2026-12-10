@@ -3,8 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { ArrowLeft, LogOut } from 'lucide-vue-next'
-import { MODES, type ModeId } from '@/config/nav-catalog'
+import { hasRealChoice, lastOrDefaultMode, MODES, type ModeId } from '@/config/nav-catalog'
 import { useAppMode } from '@/composables/useAppMode'
+import ModeFrameSkeleton from './ModeFrameSkeleton.vue'
 import { hasSession } from '@/composables/useSession'
 import { requestLogout } from '@/composables/useLogout'
 import { useFinanceMe } from '@/features/finance/composables/useFinanceMe'
@@ -18,8 +19,10 @@ import { greeting, modeLine } from './mode-context'
  * que espera a pessoa lá dentro, ao vivo.
  *
  * Quem decide se a escolha aparece é ESTA tela (o guard é síncrono e não sabe
- * quantos modos a pessoa tem): com um modo só, ou com "Sempre entrar em" na
- * conta, segue direto para a casa dele sem desenhar os cartões. Toda saída
+ * quantos modos a pessoa tem): sem escolha de verdade (só Board e Tudo, v1.1
+ * M15), segue para o último modo usado; com "Sempre entrar em" na conta, para
+ * a casa dele; nos dois casos sem desenhar os cartões. Enquanto decide, mostra
+ * o esqueleto da moldura, nunca a tela em branco (M16). Toda saída
  * daqui grava o modo da aba ANTES de navegar, então `/` nunca volta para cá
  * (sem laço). `?trocar=1` ("Escolher modo…" do seletor) mostra a escolha
  * mesmo com "lembrar"; `?next=` preserva o destino de quem chegou por `/`.
@@ -88,7 +91,7 @@ const canDecide = computed(
 const showCards = ref(false)
 
 watch(
-  [canDecide, () => app.availableModes.value, () => app.availabilityKnown.value, () => app.prefs.value],
+  [canDecide, () => app.availableModes.value, () => app.availabilityKnown.value, () => app.prefs.value, () => app.prefsLoaded.value],
   () => {
     if (leaving || showCards.value) return
     const modes = app.availableModes.value
@@ -98,17 +101,15 @@ watch(
         leaveTo(prefs.default)
         return
       }
-      if (app.availabilityKnown.value && modes.length === 1) {
-        leaveTo(modes[0]!)
-        return
-      }
-      if (app.availabilityKnown.value && modes.length === 0) {
-        // Sem empresa e sem ala: a moldura mostra "crie sua empresa".
-        leaveTo('board')
+      // Sem escolha de verdade (só Board e Tudo, ou um modo só): segue para o
+      // último modo usado, que vem da conta (ou da cópia local). Sem empresa e
+      // sem ala, a moldura mostra "crie sua empresa".
+      if (app.availabilityKnown.value && !hasRealChoice(modes) && (app.prefsLoaded.value || hadCache || timedOut.value)) {
+        leaveTo(modes.length ? lastOrDefaultMode(modes, prefs.last) : 'board')
         return
       }
     }
-    if (canDecide.value || (hadCache && modes.length > 1)) showCards.value = true
+    if (canDecide.value || (hadCache && hasRealChoice(modes))) showCards.value = true
   },
   { immediate: true },
 )
@@ -196,13 +197,32 @@ function logout() {
   requestLogout(router)
 }
 
+/**
+ * Esc volta para onde a pessoa estava quando ela veio pelo "Escolher modo…"
+ * (spec central/09, X8: Esc fecha o que está por cima). Na entrada, a escolha
+ * é a própria tela: não há para onde voltar.
+ */
+function onEscape(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || e.defaultPrevented || !switching.value || !showCards.value) return
+  e.preventDefault()
+  goBack()
+}
+
 onMounted(() => {
   document.title = 'Escolher modo · Nevo'
+  window.addEventListener('keydown', onEscape)
 })
+onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 </script>
 
 <template>
-  <main class="ms" :aria-busy="!showCards">
+  <!-- Decidindo (primeira entrada, sem a cópia local): a forma da moldura no
+       lugar da tela em branco. -->
+  <div v-if="!showCards" class="ms-wait" aria-busy="true">
+    <span class="ms-sr">Carregando</span>
+    <ModeFrameSkeleton />
+  </div>
+  <main v-else class="ms">
     <header class="ms__top">
       <span class="ms__brand">
         <img src="/brand/marca.svg" alt="" class="ms__brand-art" width="28" height="28" />
@@ -220,7 +240,7 @@ onMounted(() => {
       </div>
     </header>
 
-    <section v-if="showCards" class="ms__body" aria-labelledby="ms-title">
+    <section class="ms__body" aria-labelledby="ms-title">
       <h1 id="ms-title" class="ms__hello">{{ hello }}</h1>
       <p class="ms__ask">Onde você vai trabalhar agora?</p>
 
@@ -258,6 +278,15 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.ms-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .ms {
   display: flex;
   flex-direction: column;
@@ -382,7 +411,14 @@ onMounted(() => {
   color: var(--bg);
   outline: 3px solid transparent;
   outline-offset: 4px;
-  transition: outline-color var(--motion-fast) var(--motion-ease);
+  transition:
+    outline-color var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+/* Retorno na hora ao apertar o cartão (spec central/09, X1). */
+.ms__card:active .ms__plate {
+  transform: scale(0.98);
 }
 
 .ms__card:hover .ms__plate,
@@ -482,6 +518,14 @@ onMounted(() => {
     width: 100%;
   }
 
+  /* Três cartões (Board, Marketing e Tudo): o terceiro fica no meio da linha
+     de baixo, não encostado à esquerda com um buraco ao lado. */
+  .ms__cell:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc((100% - 16px) / 2);
+  }
+
   .ms__plate {
     width: 100%;
     height: auto;
@@ -502,6 +546,10 @@ onMounted(() => {
   .ms__plate,
   .ms__name {
     transition: none;
+  }
+
+  .ms__card:active .ms__plate {
+    transform: none;
   }
 }
 </style>

@@ -30,6 +30,7 @@ import { useToast } from '@/composables/useToast'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { useTimeEntries, useTimeSummary, useTimeTracking } from '@/composables/useTimeTracking'
 import { buildPulseBars, useTimePeriod } from '@/features/time/composables/useTimePeriod'
+import { useToday } from '@/features/time/composables/useBalance'
 import PeriodPicker from '@/features/time/components/PeriodPicker.vue'
 import { useCompanyActivities } from '@/composables/useCompanyActivities'
 import { useRunningEntryEditor } from '@/composables/useRunningEntryEditor'
@@ -413,7 +414,12 @@ const rangeBillableSec = computed(() => {
  * escolhido — é o que a pessoa olha para saber se já bateu o dia. Em período que
  * não contém hoje (mês passado, por exemplo), some em vez de mostrar zero.
  */
-const todayKeyNow = computed(() => dayKey(new Date().toISOString()))
+// Depende do relógio da virada (aba aberta de um dia para o outro).
+const todayRef = useToday()
+const todayKeyNow = computed(() => {
+  void todayRef.value
+  return dayKey(new Date().toISOString())
+})
 
 const periodHasToday = computed(() => {
   // No modo "Hoje" o próprio total do período já é o de hoje: dois blocos com o
@@ -611,7 +617,25 @@ function cancelEdit() {
   editingId.value = null
 }
 
+/**
+ * Início e fim válidos e na ordem, com a frase do que falta. Antes, um campo
+ * apagado ia como `new Date('')` e a tela mostrava "Invalid time value".
+ */
+function rangeProblem(startLocal: string, endLocal: string): string | null {
+  if (!startLocal || !endLocal) return 'Preencha o início e o fim.'
+  const s = new Date(startLocal).getTime()
+  const e = new Date(endLocal).getTime()
+  if (Number.isNaN(s) || Number.isNaN(e)) return 'Confira a data e a hora do início e do fim.'
+  if (e <= s) return 'O fim precisa ser depois do início.'
+  return null
+}
+
 async function saveEdit(id: string) {
+  const problem = rangeProblem(editForm.startedAt, editForm.endedAt)
+  if (problem) {
+    showError(problem)
+    return
+  }
   try {
     await updateEntry.mutateAsync({
       id,
@@ -682,6 +706,11 @@ function openManual() {
 }
 
 async function submitManual() {
+  const problem = rangeProblem(manualForm.startedAt, manualForm.endedAt)
+  if (problem) {
+    showError(problem)
+    return
+  }
   try {
     await createManual.mutateAsync({
       description: manualForm.description.trim() || undefined,
@@ -1763,10 +1792,15 @@ async function submitManual() {
 }
 
 .tv-group-day {
+  display: inline-block;
   color: var(--text);
   font-size: 12.5px;
   font-weight: 700;
-  text-transform: capitalize;
+}
+
+/* Maiúscula só na primeira letra: o capitalize fazia "Ter., 08 De Dez.". */
+.tv-group-day::first-letter {
+  text-transform: uppercase;
 }
 
 .tv-group-total {
@@ -1892,6 +1926,27 @@ async function submitManual() {
 
 .tv-icon-btn--danger:hover {
   color: var(--err);
+}
+
+/* Dedo: alvo de 44 px. As ações da entrada (34 px, borda de 1 px) ganham 6 px
+   de área de cada lado, medidos pela caixa de padding (32 + 12), e o espaço
+   entre elas cresce junto, para uma não roubar o toque da outra; as abas
+   crescem para 44 px só no toque. */
+@media (pointer: coarse) {
+  .tv-row-actions {
+    gap: 12px;
+  }
+  .tv-icon-btn {
+    position: relative;
+  }
+  .tv-icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .tv-tab {
+    height: 44px;
+  }
 }
 
 /* ── Edição inline ── */
@@ -2023,12 +2078,13 @@ async function submitManual() {
   font-weight: 600;
 }
 
+/* Verde legível como texto (o --success dava 2,3:1 no claro). */
 .tv-total-label--bill {
-  color: var(--success);
+  color: var(--streak-done);
 }
 
 .tv-total-value--bill {
-  color: var(--success);
+  color: var(--streak-done);
 }
 
 .tv-tag--bill {

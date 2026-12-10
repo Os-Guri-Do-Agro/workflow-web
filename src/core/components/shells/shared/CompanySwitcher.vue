@@ -5,6 +5,7 @@ import router from '@/router'
 import companiesServices from '@/service/companies/companies-services'
 import { getInfoAuth } from '@/utils/authContent'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
+import { withStaleCompanyRetry } from '@/features/auth/active-company'
 import AppDialog from '@/components/ui/AppDialog.vue'
 
 type Company = {
@@ -38,7 +39,9 @@ const activeCompany = computed(() => companies.value.find((c) => c.active))
 
 const findCompanies = async () => {
   try {
-    const response = await companiesServices.getCompany()
+    // Empresa ativa que não é mais da pessoa: o 403 da lista esquece a
+    // empresa e tenta de novo (spec central/01 v1.1, M19).
+    const response = await withStaleCompanyRetry(() => companiesServices.getCompany())
     const savedCompanyId = localStorage.getItem('activeCompany')
     const list = Array.isArray(response) ? response : response?.data || []
     companies.value = list.map((item: CompanyResponse, index: number) => ({

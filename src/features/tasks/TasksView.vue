@@ -62,7 +62,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 //
 // `useRecurring` decide entre o estado local (`localStorage`) e a API pela flag
 // `RECURRING_API_ENABLED`. A tela fala com uma superfície só.
-import RecurringAgenda from '@/features/tasks/recurring/components/RecurringAgenda.vue'
+import RecurringAgenda, { type AgendaDeadline } from '@/features/tasks/recurring/components/RecurringAgenda.vue'
 import RecurrenceManagerDialog from '@/features/tasks/recurring/components/RecurrenceManagerDialog.vue'
 import {
   useRecurring,
@@ -418,6 +418,30 @@ const boardCards = computed(() => flattenBoardCards(tasksData.value, STATUSES))
  * `resolveBoardMonthKey` fica como rede de segurança para o backend que ainda
  * não tem esse commit — e é a única razão de `month-key.ts` continuar existindo.
  */
+/**
+ * Prazos do mês na Agenda (spec central/08-telas-do-dia, D2): toda tarefa de
+ * verdade com prazo, no dia pela MESMA leitura do card (dia UTC do ISO, a API
+ * grava meio-dia UTC). Rotina virtual e card otimista ficam de fora: a rotina
+ * já aparece como ocorrência, e o otimista ainda não existe.
+ */
+const agendaDeadlines = computed<AgendaDeadline[]>(() => {
+  const today = todayDateOnly()
+  return STATUSES.flatMap((status) =>
+    (tasks.value[status] ?? [])
+      .filter((t) => !!t.dueDate && !isOccurrenceId(t.id) && !isPendingTaskId(t.id))
+      .map((t) => {
+        const date = isoToDateOnly(new Date(t.dueDate as string).toISOString())
+        return {
+          id: t.id,
+          title: t.title ?? '',
+          status,
+          date,
+          late: status !== 'DONE' && date < today,
+        }
+      }),
+  )
+})
+
 const monthCalendarKey = computed(
   () =>
     monthKeyFromBoard(boardPayload.value) ??
@@ -1912,12 +1936,14 @@ const skeletonLanes = [
           />
         </div>
 
-        <!-- Agenda view: o mês por dia, com as ocorrências das repetições -->
+        <!-- Agenda view: o mês por dia, com os prazos e as ocorrências das repetições -->
         <div v-show="currentTab === 'agenda'" class="agenda-wrap">
           <RecurringAgenda
             :month-key="monthCalendarKey"
             :scheduled="scheduledOccurrences"
             :fixed="monthlyFixed"
+            :deadlines="agendaDeadlines"
+            @open-task="(id) => openDetails({ id })"
             @open="recurrenceManager = true"
             @skip="skipOccurrence($event.id)"
             @restore="restoreOccurrence($event.id)"

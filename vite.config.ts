@@ -1,9 +1,39 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import vuetify from 'vite-plugin-vuetify'
+
+/**
+ * Fonte sem piscar (spec central/09, X10): `<link rel="preload">` da woff2 da
+ * Figtree no `<head>` do build. Sem isto o navegador só descobria a fonte depois
+ * de baixar e ler o CSS de entrada, e a primeira tela saía na fonte do sistema
+ * e trocava (o `font-display: swap` do fontsource). O nome tem hash, então só dá
+ * para escrever a tag depois do bundle: por isso um plugin, e não o index.html.
+ * Só o subconjunto `latin` (inclui os acentos do português, U+00C0 a U+00FF).
+ */
+function preloadFonts(patterns: RegExp[]): Plugin {
+  let base = '/'
+  return {
+    name: 'nevo-preload-fonts',
+    apply: 'build',
+    configResolved(config) {
+      base = config.base
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const files = Object.keys(ctx.bundle ?? {}).filter((file) => patterns.some((p) => p.test(file)))
+        return files.map((file) => ({
+          tag: 'link',
+          attrs: { rel: 'preload', href: base + file, as: 'font', type: 'font/woff2', crossorigin: '' },
+          injectTo: 'head-prepend' as const,
+        }))
+      },
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
@@ -17,6 +47,7 @@ export default defineConfig(({ command }) => ({
     // injeta o overlay de devtools no bundle que o usuário baixa.
     ...(command === 'serve' ? [vueDevTools()] : []),
     vuetify({ autoImport: true }),
+    preloadFonts([/figtree-latin-wght-normal-[\w-]+\.woff2$/]),
   ],
   resolve: {
     alias: {
@@ -41,9 +72,13 @@ export default defineConfig(({ command }) => ({
    * assíncronas sem esse efeito colateral. O que de fato reduziu o inicial foi:
    * (a) todas as rotas por `import()` em `router/index.ts`, (b) o painel do
    * assistente como `defineAsyncComponent` (tirou 314 KB de `highlight.js` da
-   * entrada), (c) o echarts deixando de ser componente global no `main.ts`.
+   * entrada), (c) o echarts deixando de ser componente global no `main.ts`,
+   * (d) dez/2026 (spec central/09, X10): o Vuetify sem `components`/`directives`
+   * globais e sem a fonte `@mdi/font` (`plugins/vuetify.ts`). Entrada de
+   * 1.203 KB (390 KB gzip) para 847 KB (283 KB gzip); CSS de entrada de 1.086 KB
+   * para 380 KB. O `autoImport` abaixo já põe cada componente onde é usado.
    *
-   * O que sobra de grande no inicial é o Vuetify (~529 KB minificado, plugin, não
-   * dá para carregar sob demanda). Sair dele é a R3 do épico.
+   * O que sobra do Vuetify na entrada (~310 KB sem minificar) é o núcleo e o que
+   * as molduras usam (VOverlay, VMenu, VList, VCard, VImg). Sair dele é a R3 do épico.
    */
 }))

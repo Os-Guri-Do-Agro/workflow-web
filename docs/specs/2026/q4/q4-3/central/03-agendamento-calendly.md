@@ -4,7 +4,7 @@
 **Autor:** Claude (Opus 5.5), agente Agendamento
 **Aprovador:** orquestrador do épico (escopo aprovado em 10/12/2026)
 **Criado em:** 2026-12-10
-**Versão:** 1.1
+**Versão:** 1.2
 **Épico:** `docs/specs/epicos/central-de-ferramentas.md` (decisões D13 e D14 valem aqui)
 **Spec original:** `docs/specs/2026/q4/agendamento-publico.md` (D1 a D11 continuam valendo, exceto onde esta spec diz o contrário)
 
@@ -247,6 +247,9 @@ Códigos novos que a tela trata: **410** (link de uso único usado, expirado ou 
 
 - 2026-12-10 v1.0: spec escrita e aprovada pelo orquestrador; decisão C15 (regra estática em vez de Routing Middleware) registrada com o motivo.
 - 2026-12-10 v1.1: implementado. API: 134 testes do agendamento verdes (8 suítes), `tsc` limpo, ESLint limpo em `src/booking`. Front: `vue-tsc --build` limpo, ESLint limpo em `src/features/booking`, `src/service/booking` e `public/embed`. Harness: `booking-calendly-e2e.cjs` 79/79 em 3 rodadas seguidas, `booking-real-e2e.mjs` 32/32, `booking-og-vercel.test.mjs` 6/6. Achados do E2E corrigidos: C18 (passado não se reescreve), foco perdido no "Não compareceu" (o Esc deixava de fechar o detalhe), fundo do embed (wrappers do Vuetify e a barra do roteador), acento do script de incorporar em site sem UTF-8. Decisões C18 a C20 acrescentadas.
+
+- 2026-12-10 v1.2 (agente Time, auditoria de segurança do código publicado em 803dd4e): **M1** o link público não dispara mais e-mail do Google do anfitrião sem limite: remarcar pelo link no máximo 3 vezes por reserva (firme, no banco, conferido sob o lock da reserva) e 2 por dia por link (memória da instância); a página aceita até 30 reservas novas e 20 reservas remarcadas em 24 h (429 com mensagem neutra); o nome do convidado (que vai no TÍTULO do convite) só aceita letras, espaço, apóstrofo, hífen, ponto e vírgula, de 2 a 80, sem ponto colado em letra (recusa link, `@`, domínio e números, inclusive telefone de golpe), com a mesma regra na tela; o teto de 3 reuniões por e-mail compara a chave do e-mail (sem `+alias`, sem os pontos do Gmail, googlemail = gmail); convidados extras: "Até 3 (recomendado)" e aviso na tela acima de 3 (o máximo configurável continua 10). **B1** a prévia og não mostra tipo desligado, e tipo inexistente e desligado respondem o MESMO 404 ("Este tipo de reunião não está disponível."). **B2** `@ToBoolean()` em todo booleano dos DTOs do agendamento (`{"noShow":"false"}` gravava "não compareceu"), com teste estático. **B3** o log de erro (filtro global, `urlForLog`) mascara `/manage/<token>` e os parâmetros `link` e `token`. **B7** a mensagem `nevo-agenda:redirect` do embed vai SEM a URL (que pode levar nome e e-mail e saía com destino `'*'`); quem leva a janela de cima é a própria agenda ou o botão "Continuar"; o script de incorporar só dispara o evento `nevo-agenda:redirect` (sem dado). Testes: `booking.service.spec.ts` (+7), `booking-config.spec.ts` (+2), `dto/booking-dto-booleans.spec.ts` (3), `common/all-exceptions.filter.spec.ts` (+2). Roteiros do auditor rodados de novo contra a API corrigida (cópias em `scratchpad/time/audit-rerun`, só com porta e banco trocados e nomes sem número): og e 404 iguais; `noShow` "false"/"0" gravam false; nome-isca 400; 5 remarcações = 201, 201, 429, 429, 429; log sem token nem link.
+- **Follow-up (não feito agora, pedido do orquestrador):** captcha (ou desafio equivalente) na reserva pública, para o limite por IP não depender só do `X-Forwarded-For`.
 
 ### Desvios e observações da implementação
 

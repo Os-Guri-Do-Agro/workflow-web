@@ -230,6 +230,24 @@ function onDrop(event: DragEvent, folderId: string) {
   color: var(--text);
 }
 
+/* Toque não tem hover: sem isto, renomear e excluir pasta não existiam no
+   celular (tocar na linha já seleciona a pasta e fecha o painel). As ações
+   ficam à vista e com área de 44 px. */
+@media (hover: none) {
+  .tree__actions {
+    display: inline-flex;
+  }
+  .tree__count {
+    display: none;
+  }
+  .tree__actions button {
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tree__row,
   .tree__caret {

@@ -53,10 +53,10 @@ self.addEventListener('push', (event) => {
     // `kind` é o que distingue aviso real de teste no roteamento das ações; sem
     // ele o clique num teste poderia mexer no timer de verdade.
     data: { kind: payload.kind || 'unknown', ...(payload.data || {}) },
-    // Avisos da ala Marketing (R2), de reunião agendada e do Financeiro (nota
-    // fiscal, contas do dia) somem sozinhos como uma notificação comum; o do
-    // timer continua pedindo ação.
-    requireInteraction: !['marketing', 'booking', 'finance'].includes(payload.kind),
+    // Avisos da ala Marketing (R2), de reunião agendada, do Financeiro (nota
+    // fiscal, contas do dia) e de comentário (menção e resposta) somem sozinhos
+    // como uma notificação comum; o do timer continua pedindo ação.
+    requireInteraction: !['marketing', 'booking', 'finance', 'comment'].includes(payload.kind),
     actions: payload.actions || [],
   }
 

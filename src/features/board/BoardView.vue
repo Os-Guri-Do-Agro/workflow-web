@@ -14,7 +14,7 @@ import TaskColumn from '@/components/tasks/TaskColumn.vue'
 import BoardColumnTabs from '@/components/tasks/BoardColumnTabs.vue'
 import TaskMoveSheet from '@/components/tasks/TaskMoveSheet.vue'
 import TaskDetailPanel from '@/features/tasks/components/TaskDetailPanel.vue'
-import { ACTIVITY_STATUSES, PRIORITY_OPTIONS, priorityLevel } from '@/features/tasks/task-meta'
+import { ACTIVITY_STATUSES, PRIORITY_OPTIONS, priorityLevel, statusSpec } from '@/features/tasks/task-meta'
 import type { ActivityDetail, ActivityStatus } from '@/features/tasks/activity-types'
 import { checksAfterMove, reviewBlockReason } from '@/features/tasks/test-platforms'
 import { taskKey } from '@/features/tasks/task-key'
@@ -66,10 +66,14 @@ const allActivities = computed(() => {
   let activities = workspace.workspaceData?.activities || []
 
   if (searchQuery.value) {
-    const q = searchQuery.value.toLowerCase()
+    const q = searchQuery.value.trim().toLowerCase()
+    // A chave (`PJ-K7Q2XM`) está escrita no card e é o que se cola no chat:
+    // o board do mês já achava por ela, este não.
     activities = activities.filter(
       (a) =>
-        a.title.toLowerCase().includes(q) || a.companyName.toLowerCase().includes(q),
+        a.title.toLowerCase().includes(q) ||
+        a.companyName.toLowerCase().includes(q) ||
+        (taskKey(a, a.companyName) ?? '').toLowerCase().includes(q),
     )
   }
 
@@ -162,10 +166,15 @@ function toCard(a: ActivityItem): TaskCardTask {
     responsibles: (a.responsibles ?? []).map((r) => ({ userId: r.id, user: { name: r.name } })),
     tags: (a.tags ?? []).map((tag) => ({ tag })),
     _count: { docs: a.docCount ?? 0, attachments: a.attachmentCount ?? 0 },
+    // A mesma capa do board do mês: a primeira imagem anexada (o time pediu
+    // a capa de volta; aqui ela faltava porque o card não recebia anexos).
+    coverUrl: a.coverUrl ?? null,
     testSignal: a.testSignal ?? null,
     testChecks: a.testChecks ?? null,
   }
 }
+
+const companyCount = computed(() => workspace.workspaceData?.companies?.length ?? 0)
 
 const companies = computed(() => {
   return (
@@ -479,7 +488,8 @@ async function updateTaskStatus(task: ActivityItem, newStatus: ColumnStatus) {
     await activityService.patchActivityStatus(task.id, newStatus, task.companyId)
     // Retrabalho: o servidor apagou o teste por plataforma.
     task.testChecks = checksAfterMove(task.testChecks, newStatus)
-    showSuccess('Atividade movida')
+    // O aviso diz o que aconteceu (spec 09, X9), não só "movida".
+    showSuccess(`Movida para ${statusSpec(newStatus).label}`)
   } catch (error: unknown) {
     // Reverte em caso de erro, com o motivo da API quando houver (ex.: a
     // coluna Revisados antes da migração).
@@ -570,7 +580,8 @@ function onSheetSelect(status: ColumnStatus) {
       <div class="header-main">
         <h1 class="page-title">Visão geral</h1>
         <p class="page-sub">
-          {{ allActivities.length }} atividades · {{ workspace.workspaceData?.companies?.length || 0 }} empresa(s)
+          {{ allActivities.length }} {{ allActivities.length === 1 ? 'atividade' : 'atividades' }} ·
+          {{ companyCount }} {{ companyCount === 1 ? 'empresa' : 'empresas' }}
         </p>
       </div>
     </header>

@@ -4,12 +4,16 @@
     <meta charset="UTF-8" />
     <!-- SVG (selo quadrado da marca) para quem suporta; o .png fica de fallback (Windows, browsers antigos). -->
     <link rel="icon" type="image/svg+xml" href="/brand/marca.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/brand/marca.png" />
-    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
-    <!-- Instalável na tela inicial do celular (spec v2-mobile-e-home, M2). A cor da
-         barra do sistema é sincronizada em runtime com o tema pelo MobileShell. -->
+    <!-- iOS: opaco e quadrado (o sistema arredonda). Gerado de brand/marca.png. -->
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <!-- Instalável na tela inicial (spec v2-mobile-e-home, M2; central/09, X7). Sem
+         service worker de cache: o único SW do app é o de notificação (idle-sw.js). -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#F0F0F2" />
+    <!-- A cor certa por tema sai do theme-boot.js antes da primeira pintura; o
+         MobileShell depois segue a cor do topo. -->
+    <meta name="theme-color" content="#111317" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Nevo" />
@@ -22,6 +26,19 @@
     <meta property="og:description" content="Gestão simples e direta: tarefas, bug reports e notificações no Discord." />
     <meta property="og:type" content="website" />
     <title>Nevo - Fluvio</title>
+    <!-- Fundo do tema antes do JS (spec central/09): as cores são o `--bg` de
+         src/plugins/tokens.ts; o theme-boot.js escolhe pelo `ui.theme`. -->
+    <style>
+      html {
+        background: #111317;
+        color-scheme: dark;
+      }
+      html[data-boot-theme='light'] {
+        background: #f0f0f2;
+        color-scheme: light;
+      }
+    </style>
+    <script src="/theme-boot.js"></script>
   </head>
   <body>
     <div id="app"></div>

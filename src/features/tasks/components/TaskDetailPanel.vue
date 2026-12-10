@@ -1037,7 +1037,7 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Descrição: o resumo. Formatação inline no próprio campo. -->
-            <section class="block">
+            <section class="block block--desc">
               <div class="block-head">
                 <h3 class="block-title">Descrição</h3>
                 <SaveStatus
@@ -1061,6 +1061,7 @@ onBeforeUnmount(() => {
             <!-- Documentos do módulo (só em subtarefa), somente leitura -->
             <InheritedDocs
               v-if="inheritedDocs.length"
+              class="block--inherited"
               :docs="inheritedDocs"
               :parent-id="activity.parentId"
               :company-id="companyIdRef"
@@ -1069,7 +1070,7 @@ onBeforeUnmount(() => {
 
             <!-- Specs: a spec não é para ler aqui, é para levar ao agente. Vem
                  recolhida, com copiar, baixar e ver por documento (D12). -->
-            <section class="block">
+            <section class="block block--docs">
               <TaskDocs
                 ref="docsField"
                 :activity-id="taskId"
@@ -1082,7 +1083,7 @@ onBeforeUnmount(() => {
             </section>
 
             <!-- Comentários -->
-            <section class="block">
+            <section class="block block--comments">
               <CommentsPanel
                 entity-type="ACTIVITY"
                 :entity-id="taskId"
@@ -1368,7 +1369,7 @@ onBeforeUnmount(() => {
             </dl>
 
             <!-- Arquivos: markup vive só no TaskAttachments -->
-            <section class="block">
+            <section class="block block--files">
               <TaskAttachments
                 :activity-id="taskId"
                 :attachments="attachments"
@@ -1380,7 +1381,7 @@ onBeforeUnmount(() => {
             </section>
 
             <!-- Subtarefas: linhas de 32px (check, título, pessoa, prazo) + criar -->
-            <section v-if="subtasks.length || canAddSubtask" class="block">
+            <section v-if="subtasks.length || canAddSubtask" class="block block--subtasks">
               <div class="block-head">
                 <h3 class="block-title">
                   Subtarefas
@@ -1465,10 +1466,10 @@ onBeforeUnmount(() => {
             </section>
 
             <!-- Cards da ala Marketing ligados (carga à parte; some sem card) -->
-            <TaskMarketingCards :activity-id="taskId" :company-id="companyIdRef" class="block" />
+            <TaskMarketingCards :activity-id="taskId" :company-id="companyIdRef" class="block block--marketing" />
 
             <!-- Histórico: as trocas de status (ActivityLog) -->
-            <section class="block">
+            <section class="block block--history">
               <div class="block-head">
                 <h3 class="block-title">Histórico</h3>
               </div>
@@ -2328,18 +2329,57 @@ onBeforeUnmount(() => {
     border: 0;
     border-radius: 0;
   }
+  /* Uma coluna e um scroll, na ordem de quem usa o telefone (spec
+     central/08-telas-do-dia, D3): título, o que se ajusta (status, pessoas,
+     prazo) e só depois o que se lê. Antes o status ficava depois da descrição,
+     das specs e de todos os comentários, a 1.100 px do topo. As duas colunas
+     viram `display: contents` e cada bloco ganha a sua ordem; bloco novo no
+     painel precisa entrar nesta lista. */
   .task-grid {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
     overflow-y: auto;
+    padding: 16px 16px 32px;
   }
   .task-main,
   .task-side {
-    overflow: visible;
-    padding: 16px;
+    display: contents;
   }
-  .task-side {
-    border-left: 0;
-    border-top: 1px solid var(--border);
+  .task-head {
+    order: 0;
+  }
+  .side-status {
+    order: 1;
+  }
+  .props {
+    order: 2;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .block--desc {
+    order: 3;
+  }
+  .block--subtasks {
+    order: 4;
+  }
+  .block--inherited {
+    order: 5;
+  }
+  .block--docs {
+    order: 6;
+  }
+  .block--files {
+    order: 7;
+  }
+  .block--comments {
+    order: 8;
+  }
+  .block--marketing {
+    order: 9;
+  }
+  .block--history {
+    order: 10;
   }
   .props {
     grid-template-columns: 96px minmax(0, 1fr);

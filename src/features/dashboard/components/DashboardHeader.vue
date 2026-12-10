@@ -1,15 +1,14 @@
 <script setup lang="ts">
 /**
- * Abertura da home (spec v2-mobile-e-home, H3): saudação com a data embaixo, as
- * abas da home e a ação primária. Sem o rótulo em caixa alta com ícone acima do
- * título: era o tique visual que fazia a tela parecer gerada por IA, e a data
- * lê melhor como linha comum.
+ * Abertura da casa (spec v2-mobile-e-home, H3; central/05-hoje): saudação com a
+ * data embaixo, as abas (Hoje, Jornada, Painel) e a ação primária. Sem o rótulo
+ * em caixa alta com ícone acima do título: era o tique visual que fazia a tela
+ * parecer gerada por IA, e a data lê melhor como linha comum.
  *
- * O seletor Empresa/Workspace só existe na aba Painel, que é a única que ele
- * muda: no "Meu dia" as tarefas já vêm de todas as empresas.
+ * O seletor Empresa/Todas mora dentro do Painel (`PanelTab`), o único bloco
+ * que ele muda.
  */
-import { Plus, Building2, Globe2 } from 'lucide-vue-next'
-import type { DashboardMode } from '@/composables/useDashboardOrchestration'
+import { Plus } from 'lucide-vue-next'
 import type { HomeTab } from '../home-tabs'
 
 withDefaults(
@@ -18,7 +17,6 @@ withDefaults(
     /** Primeiro nome da pessoa logada; vazio = só a saudação ("Boa tarde"). */
     firstName?: string
     todayLabel: string
-    mode: DashboardMode
     tab: HomeTab
     canCreateTask: boolean
     /** Aba Jornada só aparece quando a API tem a sequência. */
@@ -28,13 +26,12 @@ withDefaults(
 )
 
 const emit = defineEmits<{
-  (e: 'set-mode', mode: DashboardMode): void
   (e: 'set-tab', tab: HomeTab): void
   (e: 'new-task'): void
 }>()
 
 const TABS: { key: HomeTab; label: string }[] = [
-  { key: 'today', label: 'Meu dia' },
+  { key: 'today', label: 'Hoje' },
   { key: 'journey', label: 'Jornada' },
   { key: 'panel', label: 'Painel' },
 ]
@@ -101,28 +98,6 @@ function onTabKey(e: KeyboardEvent, tabs: { key: HomeTab }[], current: HomeTab) 
         </template>
       </div>
 
-      <div v-if="tab === 'panel'" class="mode-toggle" role="group" aria-label="Escopo do painel">
-        <button
-          class="mode-btn press"
-          :class="{ 'mode-btn--active': mode === 'company' }"
-          type="button"
-          :aria-pressed="mode === 'company'"
-          @click="emit('set-mode', 'company')"
-        >
-          <Building2 :size="13" aria-hidden="true" />
-          <span>Empresa</span>
-        </button>
-        <button
-          class="mode-btn press"
-          :class="{ 'mode-btn--active': mode === 'workspace' }"
-          type="button"
-          :aria-pressed="mode === 'workspace'"
-          @click="emit('set-mode', 'workspace')"
-        >
-          <Globe2 :size="13" aria-hidden="true" />
-          <span>Todas</span>
-        </button>
-      </div>
     </div>
   </header>
 </template>
@@ -196,8 +171,7 @@ function onTabKey(e: KeyboardEvent, tabs: { key: HomeTab }[], current: HomeTab) 
 }
 
 .new-btn:focus-visible,
-.tab:focus-visible,
-.mode-btn:focus-visible {
+.tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -232,45 +206,9 @@ function onTabKey(e: KeyboardEvent, tabs: { key: HomeTab }[], current: HomeTab) 
   border-bottom-color: var(--accent);
 }
 
-.mode-toggle {
-  display: inline-flex;
-  padding: 2px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  gap: 2px;
-  margin-bottom: 6px;
-}
 
-.mode-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 10px;
-  min-height: 32px;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-3);
-  cursor: pointer;
-  transition:
-    background var(--motion-fast) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
-}
 
-.mode-btn:hover {
-  color: var(--text-2);
-}
 
-/* Modo ativo na cor escolhida em Configurações, como as vistas do board. */
-.mode-btn--active {
-  background: var(--surface);
-  color: var(--accent-ink);
-  box-shadow: var(--shadow-sm), inset 0 0 0 999px var(--accent-soft);
-}
 
 @media (max-width: 640px) {
   .dh-title {
@@ -308,8 +246,7 @@ function onTabKey(e: KeyboardEvent, tabs: { key: HomeTab }[], current: HomeTab) 
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab,
-  .mode-btn {
+  .tab {
     transition: none;
   }
 }
