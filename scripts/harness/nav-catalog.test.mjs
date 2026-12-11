@@ -221,11 +221,22 @@ test('Fixar Tarefas fora do Board vira um atalho para o mês (sem a árvore)', (
 test('Marketing (Dono): seções da ala agrupadas, sem o Financeiro (saiu da ala), e os atalhos embaixo', () => {
   assert.deepEqual(shape(buildModeMenu('marketing', ADMIN_TUDO, opts)), [
     ['Produção', ['Painel', 'Aprovações', 'Calendário', 'Ideias', 'Acervo']],
-    ['Divulgação', ['Campanhas', 'UTMs e QR', 'Gráfica', 'Dados']],
+    ['Divulgação', ['Campanhas', 'UTMs e QR', 'Gráfica', 'Dados', 'Encurtador']],
     ['Eventos e dinheiro', ['Ativações', 'Parceiros']],
     ['Base', ['Links']],
     ['Atalhos', ['Meus avisos', 'Lixeira', 'Configurações']],
   ])
+})
+
+test('Encurtador (11/12): no Marketing em Divulgação e no Tudo em Ferramentas; fora do Board; sem "Aberto agora" no Marketing', () => {
+  const div = buildModeMenu('marketing', EDITOR, opts).find((s) => s.name === 'Divulgação')
+  assert.equal(div.items.at(-1).id, 'short-links')
+  assert.equal(div.items.at(-1).to, '/links')
+  const ferramentas = buildModeMenu('all', ADMIN_TUDO, opts).find((s) => s.name === 'Ferramentas')
+  assert.ok(ferramentas.items.some((i) => i.id === 'short-links'))
+  assert.ok(!cat.flatMenuItems(buildModeMenu('board', ADMIN_TUDO, opts)).some((i) => i.id === 'short-links'))
+  assert.equal(cat.openNowFor('/links', 'marketing', EDITOR, []), null)
+  assert.equal(cat.openNowFor('/links', 'board', EDITOR, [])?.pinId, 'short-links')
 })
 
 test('Marketing (Visualizador): sem a Lixeira (Editor em diante)', () => {

@@ -37,6 +37,7 @@ import shortLinkService, {
   type ShortLink,
   type ShortLinkMetrics,
 } from '@/service/short-link/short-link-service'
+import { splitPastedUtm } from '@/features/marketing/utm/utm-normalize'
 
 const { success: showSuccess, error: showError } = useToast()
 const queryClient = useQueryClient()
@@ -107,6 +108,29 @@ function resetForm() {
 }
 
 const companies = computed(() => workspace.companies)
+
+/**
+ * Link colado já com utm_* (o fluxo do time: gerar no Campaign URL Builder do
+ * Google e colar aqui). Separa na hora: a base fica no Destino e cada utm_ vai
+ * para o seu campo, para a pessoa VER o que foi entendido. Campo que ela já
+ * preencheu não é trocado (no servidor o campo também vence o colado).
+ */
+function separarUtm() {
+  const split = splitPastedUtm(form.targetUrl)
+  if (!split || !Object.keys(split.found).length) return
+  const f = split.found
+  if (!form.utmSource && f.utm_source) form.utmSource = f.utm_source
+  if (!form.utmMedium && f.utm_medium) form.utmMedium = f.utm_medium
+  if (!form.utmCampaign && f.utm_campaign) form.utmCampaign = f.utm_campaign
+  if (!form.utmTerm && f.utm_term) form.utmTerm = f.utm_term
+  if (!form.utmContent && f.utm_content) form.utmContent = f.utm_content
+  form.targetUrl = split.base
+}
+
+/** O `paste` chega antes do v-model atualizar: separa no tique seguinte. */
+function aoColarDestino() {
+  setTimeout(separarUtm, 0)
+}
 
 /**
  * Prévia LOCAL da URL final, só enquanto o link não existe.
@@ -386,10 +410,13 @@ function resumoUtm(link: ShortLink): string {
             class="field-input"
             placeholder="nevo.app/precos (pode colar a URL que já tem UTM)"
             required
+            data-testid="short-link-target"
+            @paste="aoColarDestino"
+            @change="separarUtm"
           />
           <small class="field-hint">
-            Colou um link que já tinha UTM? Os parâmetros são separados sozinhos
-            para os campos abaixo.
+            Gerou o link no Campaign URL Builder do Google? Cole aqui: cada utm_
+            vai sozinho para o seu campo abaixo.
           </small>
         </label>
 

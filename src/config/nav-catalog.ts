@@ -204,7 +204,12 @@ export interface NavTool {
   icon: LucideIcon
   to: string
   group: NavGroup
-  /** Seção dentro do menu do modo, quando não é o grupo (ala: Produção, Divulgação...). */
+  /**
+   * Seção dentro do menu do modo Marketing, quando não é o grupo (ala: Produção,
+   * Divulgação...). Ferramenta de fora da ala com `section` entra nessa seção do
+   * Marketing, depois dos itens da ala (o Encurtador em Divulgação); nos outros
+   * modos ela fica no grupo dela.
+   */
   section?: string
   /** Modos em que aparece no menu por padrão. */
   modes: readonly ModeId[]
@@ -265,7 +270,10 @@ const CORE_TOOLS: NavTool[] = [
   { id: 'users', title: 'Usuários', icon: Users, to: '/company-users', group: 'Empresa', modes: ['all'], can: (a) => meetsCompanyRole(a.activeRole, 'ADMIN'), hint: 'Gestão de acesso', keywords: 'pessoas time membros empresas' },
   // Ferramentas
   { id: 'qr', title: 'QR Codes', icon: QrCode, to: '/qr', group: 'Ferramentas', modes: ['all'], hint: 'QR dinâmico', keywords: 'qr code codigo' },
-  { id: 'short-links', title: 'Encurtador', icon: Link2, to: '/links', group: 'Ferramentas', modes: ['all'], hint: 'Links curtos de campanha', keywords: 'link curto utm encurtar' },
+  // Também no modo Marketing (Divulgação, depois de "UTMs e QR"): o time cola ali o
+  // link que gerou no Campaign URL Builder do Google. Desde os modos (10/12) ele
+  // só aparecia no Tudo, e para quem vive no Marketing "sumiu" (11/12).
+  { id: 'short-links', title: 'Encurtador', icon: Link2, to: '/links', group: 'Ferramentas', section: 'Divulgação', modes: ['marketing', 'all'], hint: 'Links curtos de campanha', keywords: 'link curto utm encurtar google analytics campaign url builder bitly' },
   { id: 'ocr', title: 'OCR Digital', icon: ScanText, to: '/ocr', group: 'Ferramentas', modes: ['all'], hint: 'Leitura de documentos', keywords: 'ocr leitura documento texto' },
   { id: 'library', title: 'Biblioteca', icon: BookOpen, to: '/recursos', group: 'Ferramentas', modes: ['all'], hint: 'Bancos de vídeo, foto e trilha', keywords: 'recursos banco imagem video trilha licenca' },
   { id: 'public-access', title: 'Acessos Públicos', icon: Plug, to: '/public-access', group: 'Ferramentas', modes: ['all'], can: (a) => a.adminAnywhere, hint: 'Tokens de API das ferramentas', keywords: 'token api integracao' },
@@ -405,7 +413,13 @@ export interface BuildMenuOptions {
 
 /** Ferramentas do menu padrão do modo, na ordem do catálogo (sem os fixados). */
 export function defaultModeTools(mode: ModeId, access: NavAccess): NavTool[] {
-  return NAV_TOOLS.filter((t) => t.modes.includes(mode) && canUseTool(t, access))
+  return NAV_TOOLS.filter(
+    (t) =>
+      t.modes.includes(mode) &&
+      canUseTool(t, access) &&
+      // O Marketing é o modo da ala: ferramenta geral só entra nele junto com a ala.
+      (mode !== 'marketing' || t.group === 'Marketing' || !!access.marketing),
+  )
 }
 
 /** A ferramenta já está no menu padrão do modo (fixar não duplica, M8). */
@@ -458,7 +472,7 @@ function toItem(tool: NavTool, opts: BuildMenuOptions, pinned = false): MenuItem
 }
 
 function sectionOf(tool: NavTool, mode: ModeId): string {
-  if (mode === 'marketing' && tool.group === 'Marketing') return tool.section ?? tool.group
+  if (mode === 'marketing' && (tool.group === 'Marketing' || tool.section)) return tool.section ?? tool.group
   return tool.group
 }
 
@@ -478,8 +492,14 @@ function sectionOrder(mode: ModeId): readonly string[] {
  */
 export function buildModeMenu(mode: ModeId, access: NavAccess, opts: BuildMenuOptions = {}): MenuSection[] {
   const defaults = defaultModeTools(mode, access)
+  // No Marketing, o que vem de fora da ala entra no fim da seção (o Encurtador
+  // depois de "UTMs e QR"); o catálogo lista as ferramentas gerais antes da ala.
+  const ordered =
+    mode === 'marketing'
+      ? [...defaults.filter((t) => t.group === 'Marketing'), ...defaults.filter((t) => t.group !== 'Marketing')]
+      : defaults
   const buckets = new Map<string, MenuItem[]>()
-  for (const tool of defaults) {
+  for (const tool of ordered) {
     const item = toItem(tool, opts)
     if (!item) continue
     const name = sectionOf(tool, mode)
