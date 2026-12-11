@@ -282,7 +282,21 @@ function runDeadlineCron() {
       await app.close();
       process.exit(0);
     })().catch((e) => { console.error(e); process.exit(1); });`
-  const r = spawnSync(process.execPath, ['-e', code], { cwd: RUN_DIR, env, encoding: 'utf8', timeout: 180000 })
+  // API_DIST (como o api.sh e a lixeira): o build fica fora do repo, roda com a
+  // pasta da API como raiz, os node_modules dela pelo NODE_PATH e o gancho ESM
+  // do harness. Sem pasta .api-run (junction no node_modules).
+  let cwd = RUN_DIR
+  let script = code
+  const args = []
+  if (process.env.API_DIST) {
+    const apiDir = path.resolve(__dirname, '../../../workflow-api')
+    const dist = path.resolve(process.env.API_DIST).replace(/\\/g, '/')
+    cwd = apiDir
+    env.NODE_PATH = path.join(apiDir, 'node_modules')
+    script = code.replaceAll("'./dist/", `'${dist}/`)
+    args.push('--import', 'file:///' + path.join(__dirname, 'esm-resolve.mjs').replace(/\\/g, '/'))
+  }
+  const r = spawnSync(process.execPath, [...args, '-e', script], { cwd, env, encoding: 'utf8', timeout: 180000 })
   const line = (r.stdout ?? '').split(/\r?\n/).find((l) => l.startsWith('RESULT '))
   if (!line) return { error: `${r.status} ${(r.stderr ?? '').slice(-1500)}` }
   return JSON.parse(line.slice(7))
