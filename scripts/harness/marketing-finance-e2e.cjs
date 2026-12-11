@@ -20,6 +20,11 @@
 //   telas      Lançamentos com filtro Origem, "Sem nota", diálogo com a seção Marketing, Meta
 //              travada, notas da ala junto dos anexos, Orçamento com o bloco Marketing, Visão
 //              geral com "Marketing no mês por marca", quem só tem a ala (T2.8), celular 375
+//   acabamento lançamento rápido (Enter grava, a linha aparece antes da resposta, a recusa da
+//              API some com a frase; ala grava de marketing, Responsável da empresa ou de
+//              marketing pela Origem) e nota solta na linha (realce, nota da ala no marketing,
+//              anexo do financeiro na empresa, "sem nota" some, tipo errado avisa, botão
+//              "Anexar nota"); o menu do Financeiro na moldura de quem só tem a ala
 //   redireciona /financeiro/marketing e /marketing/financeiro (mês, grupo, marca e filtros) e o
 //              link "Abrir no Financeiro" da campanha
 //   teto       5.001 lançamentos de marketing num mês: 400 no Excel e PDF da ala, 413 no Excel do
@@ -761,6 +766,172 @@ async function uiPart() {
     await ctx.close()
   }
 
+  // ── Acabamento: lançamento rápido e nota solta na linha (o que a aba antiga da ala tinha) ──
+  const STAMP = Date.now().toString(36)
+  const isCreate = (u) => u.href === `${API}/finance/entries`
+  const dropOn = (row, name, type, bytes) =>
+    row.evaluate(
+      async (el, [n, t, b]) => {
+        const dt = new DataTransfer()
+        dt.items.add(new File([new Uint8Array(b)], n, { type: t }))
+        const fire = (type) => el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }))
+        fire('dragenter')
+        fire('dragover')
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        const lit = el.classList.contains('is-drop')
+        const hint = el.innerText.includes('Solte aqui')
+        fire('drop')
+        return { lit, hint }
+      },
+      [name, type, [...bytes]],
+    )
+  const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+
+  section('Tela: lançamento rápido e nota na linha, Admin da ala (Letícia, 1440)')
+  {
+    const { ctx, page, bad } = await open(browser, 'leticia', entries({ empresas: C.pet, mes: MONTH, origem: 'marketing' }), desk, C.pet)
+    const quick = page.locator('[data-testid="quick-entry"]')
+    await quick.waitFor({ timeout: 15000 })
+    check((await quick.locator('[data-testid="quick-marketing"]').count()) === 1, 'lançamento rápido: quem lança pela ala grava de marketing (selo na linha rápida)')
+    // A API demora 1,5 s de propósito: a linha tem que aparecer antes da resposta (otimista).
+    const slow = async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await sleep(1500)
+      return route.continue()
+    }
+    await page.route(isCreate, slow)
+    const desc = `E2E Rápido ${STAMP}`
+    await quick.locator('[data-quick="description"]').fill(desc)
+    await pickOption(page, quick.locator('[data-quick="category"]'), 'Brindes')
+    const money = quick.getByLabel('Valor do lançamento')
+    await money.fill('75,00')
+    await money.press('Enter')
+    const row = page.locator('tr[data-entry]', { hasText: desc })
+    const early = await row.waitFor({ timeout: 800 }).then(() => true).catch(() => false)
+    check(early && (await row.getAttribute('data-pending')) !== null, 'Enter grava: a linha aparece na hora, antes da resposta da API (provisória)')
+    check(
+      (await quick.locator('[data-quick="description"]').inputValue()) === '' &&
+        (await page.evaluate(() => document.activeElement?.getAttribute('data-quick'))) === 'description',
+      'depois do Enter a descrição e o valor limpam e o foco volta para a descrição (o próximo da sequência)',
+    )
+    await waitFor(async () => (await row.getAttribute('data-pending')) === null, 8000)
+    await page.unroute(isCreate, slow)
+    const quickRow = await waitFor(async () => {
+      const l = (await ledger('leticia', { companyIds: C.pet, ...monthQ, q: STAMP })).data
+      return l.items.find((x) => x.description === desc) ?? null
+    }, 8000)
+    check(
+      quickRow?.marketing?.groupId === G && quickRow?.category === 'Brindes' && quickRow?.amountCents === 7500 && quickRow?.status === 'PAID' && quickRow?.companyId === C.pet,
+      'grava de marketing no livro, com a categoria da ala, o valor, pago e a marca da tela',
+      JSON.stringify(quickRow).slice(0, 300),
+    )
+    check((await row.getAttribute('data-pending')) === null && (await row.locator('.fen-missing-note').count()) === 1, 'a linha vira a do servidor (abre, seleciona) e mostra "sem nota"')
+    await shot(page, 'acabamento-rapido-ala-d1440')
+
+    // Recusa da API: a linha some, a frase dela aparece e o digitado volta.
+    const refuse = (route) =>
+      route.request().method() !== 'POST'
+        ? route.continue()
+        : route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: 400, message: 'Categoria fora da lista do Marketing.' }) })
+    await page.route(isCreate, refuse)
+    const refused = `E2E Recusado ${STAMP}`
+    await quick.locator('[data-quick="description"]').fill(refused)
+    await money.fill('12,00')
+    await money.press('Enter')
+    const err = page.locator('[data-testid="quick-error"]')
+    await err.waitFor({ timeout: 8000 }).catch(() => {})
+    check((await err.count()) === 1 && (await err.innerText()).includes('Categoria fora da lista do Marketing.'), 'recusa da API: a frase da API aparece na linha rápida', (await err.count()) ? await err.innerText() : '')
+    check((await page.locator('tr[data-entry]', { hasText: refused }).count()) === 0, 'recusa da API: a linha provisória some da lista')
+    check((await quick.locator('[data-quick="description"]').inputValue()) === refused, 'recusa da API: o que foi digitado volta para os campos')
+    await page.unroute(isCreate, refuse)
+    await quick.locator('[data-quick="description"]').fill('')
+    await money.fill('')
+
+    // Nota solta em cima da linha (lançamento de marketing de quem edita na ala: nota fiscal da ala)
+    const lit = await dropOn(row, 'nota-rapida.pdf', 'application/pdf', pdfBuf)
+    check(lit.lit && lit.hint, 'arrastar a nota para a linha: a linha acende e diz "Solte aqui"', JSON.stringify(lit))
+    const withNote = await waitFor(async () => {
+      const l = (await ledger('leticia', { companyIds: C.pet, ...monthQ, q: STAMP })).data
+      const it = l.items.find((x) => x.description === desc)
+      return it?.marketing?.invoices?.length === 1 ? it : null
+    }, 20000)
+    check(!!withNote && withNote.marketing.missingInvoice === false && withNote.files.length === 0, 'soltar na linha: a nota vira a nota fiscal da ala (MarketingAsset) e o "sem nota" sai na API', JSON.stringify(withNote?.marketing).slice(0, 200))
+    const alaList = await call('marcel', 'GET', `/expenses?month=${MONTH}&companyId=${C.pet}&q=${encodeURIComponent(STAMP)}`)
+    check(alaList.data.items?.[0]?.invoices?.length === 1, 'a nota aparece no lançamento pela API da ala (entra no zip das notas)')
+    await waitFor(async () => (await row.locator('.fen-missing-note').count()) === 0, 8000)
+    check((await row.locator('.fen-missing-note').count()) === 0, 'o selo "sem nota" some da linha quando a nota chega')
+    await shot(page, 'acabamento-nota-na-linha-ala-d1440')
+    // Tipo errado: aviso claro, nada sobe.
+    await dropOn(row, 'planilha.exe', 'application/octet-stream', Buffer.from('MZ nada'))
+    const typeToast = page.locator('[data-sonner-toast]', { hasText: 'envie PDF, XML ou imagem' }).first()
+    check(await typeToast.waitFor({ timeout: 5000 }).then(() => true).catch(() => false), 'arquivo de tipo errado na linha: aviso claro do tipo')
+    // "Anexar nota" na linha (quem não arrasta): o seletor de arquivo e o mesmo caminho.
+    const attachBtn = row.locator('[data-testid="row-attach"]')
+    check((await attachBtn.count()) === 1, 'a linha tem o botão "Anexar nota"')
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), attachBtn.click()])
+    await chooser.setFiles({ name: 'comprovante.png', mimeType: 'image/png', buffer: PNG_1PX })
+    const two = await waitFor(async () => {
+      const l = (await ledger('leticia', { companyIds: C.pet, ...monthQ, q: STAMP })).data
+      return l.items.find((x) => x.description === desc)?.marketing?.invoices?.length === 2
+    }, 20000)
+    check(!!two, '"Anexar nota" pelo botão sobe a segunda nota no mesmo lançamento')
+    check(bad.length === 0, 'lançamento rápido e nota na linha (ala): nenhuma 401/5xx', bad.join(', '))
+    await ctx.close()
+  }
+
+  section('Tela: lançamento rápido da empresa e anexo pela linha (Nicolas, Responsável, 1440)')
+  {
+    const { ctx, page, bad } = await open(browser, 'nicolas', entries({ empresas: C.pet, mes: MONTH }), desk, C.pet)
+    const quick = page.locator('[data-testid="quick-entry"]')
+    await quick.waitFor({ timeout: 15000 })
+    check((await quick.locator('[data-testid="quick-marketing"]').count()) === 0, 'Responsável em Todas as origens: a linha rápida grava da empresa (sem o selo do Marketing)')
+    check((await quick.locator('[data-quick="company"]').count()) === 0, 'uma empresa na tela: sem o seletor de empresa na linha rápida')
+    const desc = `MF2E Rápido ${STAMP}`
+    await quick.locator('[data-quick="description"]').fill(desc)
+    await pickOption(page, quick.locator('[data-quick="category"]'), 'Outros')
+    const money = quick.getByLabel('Valor do lançamento')
+    await money.fill('42,00')
+    await money.press('Enter')
+    const row = page.locator('tr[data-entry]', { hasText: desc })
+    await row.waitFor({ timeout: 8000 })
+    const companyRow = await waitFor(async () => {
+      const l = (await ledger('nicolas', { companyIds: C.pet, ...monthQ, q: STAMP })).data
+      return l.items.find((x) => x.description === desc) ?? null
+    }, 8000)
+    check(!!companyRow && !companyRow.marketing && companyRow.kind === 'EXPENSE' && companyRow.amountCents === 4200 && companyRow.category === 'Outros', 'o Responsável grava da empresa (sem Marketing), saída, com a categoria da empresa', JSON.stringify(companyRow).slice(0, 200))
+    await waitFor(async () => (await row.getAttribute('data-pending')) === null, 8000)
+    // Anexo pela linha (lançamento da empresa: anexo do financeiro)
+    const lit = await dropOn(row, 'boleto.pdf', 'application/pdf', fakePdf('boleto'))
+    check(lit.lit, 'arrastar para a linha da empresa: a linha acende', JSON.stringify(lit))
+    const attached = await waitFor(async () => {
+      const l = (await ledger('nicolas', { companyIds: C.pet, ...monthQ, q: STAMP })).data
+      return l.items.find((x) => x.description === desc)?.files?.length === 1
+    }, 20000)
+    check(!!attached, 'soltar na linha da empresa: vira anexo do lançamento (FinanceFile)')
+    await waitFor(async () => (await row.locator('.fen-col-files').innerText()).includes('1'), 8000)
+    check((await row.locator('.fen-col-files').innerText()).includes('1'), 'a coluna de anexos da linha conta o anexo novo')
+    await dropOn(row, 'planilha.txt', 'text/plain', Buffer.from('a;b'))
+    const typeToast = page.locator('[data-sonner-toast]', { hasText: 'não é PDF, XML, JPG ou PNG' }).first()
+    check(await typeToast.waitFor({ timeout: 5000 }).then(() => true).catch(() => false), 'tipo errado no anexo da empresa: aviso com o nome do arquivo e os tipos aceitos')
+    await shot(page, 'acabamento-rapido-empresa-d1440')
+    // No Marketing, o Responsável grava de marketing.
+    await page.goto(WEB + entries({ empresas: C.pet, mes: MONTH, origem: 'marketing' }), { waitUntil: 'networkidle' })
+    await quick.waitFor({ timeout: 10000 })
+    check((await quick.locator('[data-testid="quick-marketing"]').count()) === 1, 'Responsável com a Origem em Marketing: a linha rápida grava de marketing')
+    const mdesc = `E2E Rápido Responsável ${STAMP}`
+    await quick.locator('[data-quick="description"]').fill(mdesc)
+    await pickOption(page, quick.locator('[data-quick="category"]'), 'Outros')
+    await quick.getByLabel('Valor do lançamento').fill('18,00')
+    await quick.getByLabel('Valor do lançamento').press('Enter')
+    const mrow = await waitFor(async () => {
+      const l = (await ledger('nicolas', { companyIds: C.pet, ...monthQ, q: mdesc })).data
+      return l.items[0] ?? null
+    }, 8000)
+    check(mrow?.marketing?.groupId === G && mrow?.amountCents === 1800, 'o Responsável no Marketing grava lançamento de marketing do grupo da marca', JSON.stringify(mrow?.marketing).slice(0, 200))
+    check(bad.length === 0, 'lançamento rápido e anexo (Responsável): nenhuma 401/5xx', bad.join(', '))
+    await ctx.close()
+  }
+
   section('Tela: Visão geral e Orçamento com o Marketing (Nicolas, 1440)')
   {
     const { ctx, page, bad } = await open(browser, 'nicolas', `/financeiro?empresas=${C.pet}`, desk, C.pet)
@@ -836,6 +1007,7 @@ async function uiPart() {
     check((await origins(page)).every((x) => x === 'marketing'), 'Visualizador: só linhas de marketing')
     check((await page.locator('[data-testid="new-entry"]').count()) === 0 && (await page.locator('[data-entry] input[type=checkbox]').count()) === 0, 'Visualizador: sem "Novo lançamento" e sem seleção')
     check((await page.locator('[data-filter="origem"]').count()) === 0, 'sem o filtro Origem (é tudo Marketing)')
+    check((await page.locator('[data-testid="quick-entry"]').count()) === 0 && (await page.locator('[data-testid="row-attach"]').count()) === 0, 'Visualizador: sem lançamento rápido e sem "Anexar nota" na linha (só lê)')
     await page.locator('[data-entry]', { hasText: 'Folders da Feira' }).click()
     const dlg = page.locator('[data-testid="entry-dialog"]')
     await dlg.waitFor()
@@ -867,6 +1039,15 @@ async function uiPart() {
     check(!text.includes('Anúncio LinkedIn EMMI') && !text.includes('MF2E'), 'freelancer não vê a Emmitec nem a empresa')
     check(text.includes('Folders da Feira'), 'freelancer vê o Marketing da PetJourney')
     check((await page.locator('[data-testid="new-entry"]').count()) === 1, 'freelancer (Editor da marca) lança')
+    check((await page.locator('[data-testid="quick-entry"]').count()) === 0, 'celular: sem a linha rápida (o caminho é o "Novo lançamento")')
+    check((await page.locator('[data-testid="entries-cards"] [data-testid="row-attach"]').count()) > 0, 'celular: "Anexar nota" sempre à vista no cartão de quem edita')
+    const menu = page.locator('[data-testid="mo-finance-menu"] a')
+    check(
+      JSON.stringify(await menu.allInnerTexts()) === JSON.stringify(['Visão geral', 'Lançamentos', 'Orçamento']) &&
+        (await page.locator('[data-testid="mo-finance-menu"] [aria-current="page"]').innerText()) === 'Lançamentos',
+      'moldura de quem só tem a ala: o Financeiro tem Visão geral, Lançamentos e Orçamento (Lançamentos aceso)',
+      JSON.stringify(await menu.allInnerTexts()),
+    )
     const sw = await noSideScroll(page)
     check(sw.doc <= 375 && sw.main <= 1, 'freelancer 375: sem rolagem lateral', JSON.stringify(sw))
     const small = await page.evaluate(() => {

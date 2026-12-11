@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
+import type { NavFinanceAccess } from '@/config/nav-catalog'
 import { hasSession } from '@/composables/useSession'
 import { EMPTY_FINANCE_ME, getFinanceMe, isStatus } from '@/service/finance/finance-service'
 import type { FinanceMe } from '@/service/finance/finance-types'
@@ -50,6 +51,24 @@ export function financeAccessOf(me: FinanceMe | null | undefined): FinanceAccess
     marketing: m.marketing.length > 0,
     settings: manager || m.bootstrap.length > 0 || m.adminTeam.length > 0,
     myNotes: m.noteCompanies.length > 0,
+  }
+}
+
+/**
+ * O acesso do Financeiro no formato do catálogo do menu (`NavFinanceAccess`,
+ * `config/nav-catalog.ts`): o `useAppMode` monta o menu de todas as molduras
+ * com ele, e a moldura de quem só tem a ala (`MarketingOnlyShell`) monta o
+ * menu do Financeiro dela com o mesmo (função pura).
+ */
+export function navFinanceAccessOf(me: FinanceMe): NavFinanceAccess {
+  return {
+    available: me.available,
+    hasRole: me.companies.length > 0,
+    manager: me.companies.some((c) => c.role === 'MANAGER'),
+    marketing: me.marketing.length > 0,
+    // Abre Configurações sem papel: primeiro responsável, ou Admin que define
+    // a equipe de quem já usa o Financeiro (não acende o modo só por ser Admin).
+    bootstrap: me.bootstrap.length > 0 || (me.available && me.adminTeam.length > 0),
   }
 }
 

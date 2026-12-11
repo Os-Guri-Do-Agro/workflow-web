@@ -53,6 +53,7 @@ const { entriesFilterFrom, monthFrom, yearFrom, noteStatusFrom, entriesOrigin, o
 const { ledgerCompanies, canCreateIn, forcedMarketing, onlyMarketing, trashCompanyIds } = await load('src/features/finance/ledger-scope.ts')
 const { marketingAreaRedirect, marketingEntriesLink } = await load('src/features/finance/finance-tabs.ts')
 const { splitTrashable, trashMessage, trashKeptNote, withoutEntries, restoreOutcome } = await load('src/features/finance/entries-trash.ts')
+const quickMod = await load('src/features/finance/entries-quick.ts')
 
 // ── Filtro pela URL ─────────────────────────────────────────────────────────
 
@@ -253,6 +254,190 @@ test('/financeiro/marketing com as abas antigas: Recorrentes, Orçamento (Mês) 
   })
   // Valor repetido na URL: vale o primeiro.
   assert.equal(marketingAreaRedirect({ query: { grupo: ['g1', 'g2'] }, hash: '' }).query.grupo, 'g1')
+})
+
+// ── Acabamento: lançamento rápido, nota na linha, recorrentes pendentes ─────
+
+const {
+  quickTargetFor,
+  quickCompanies,
+  provisionalEntry,
+  matchesFilter,
+  withEntry,
+  withoutProvisional,
+  replaceEntry,
+  isPendingEntry,
+  PENDING_ENTRY_PREFIX,
+  invoiceRouteOf,
+  withInvoice,
+  pendingRules,
+  pendingLaunches,
+  markLaunched,
+} = quickMod
+
+test('lançamento rápido: quem só tem a ala grava de marketing; o Responsável grava da empresa, menos no Marketing', () => {
+  const by = Object.fromEntries(ledgerCompanies(ME).map((c) => [c.companyId, c]))
+  assert.deepEqual(quickTargetFor(by.pet, { marketing: false }), { companyId: 'pet', marketing: false, groupId: null })
+  assert.deepEqual(quickTargetFor(by.pet, { marketing: true }), { companyId: 'pet', marketing: true, groupId: 'g1' })
+  // Só a ala (Editor em g1): sempre de marketing, o grupo vem da marca.
+  assert.deepEqual(quickTargetFor(by.mkt, { marketing: false }), { companyId: 'mkt', marketing: true, groupId: 'g1' })
+  // Filtro de outro grupo: a marca não serve (a linha nasceria fora da lista).
+  assert.equal(quickTargetFor(by.mkt, { marketing: true, groupId: 'g2' }), null)
+  // Leitura e Visualizador da ala não lançam.
+  assert.equal(quickTargetFor(by.emmi, { marketing: false }), null)
+  assert.equal(quickTargetFor(by.zeta, { marketing: true }), null)
+  // Responsável sem marca, com a tela no Marketing: não tem onde gravar de marketing.
+  assert.equal(quickTargetFor({ companyId: 'x', name: 'X', role: 'MANAGER', groups: [] }, { marketing: true }), null)
+  assert.deepEqual(
+    quickCompanies(ledgerCompanies(ME), ['pet', 'emmi', 'mkt', 'zeta'], { marketing: false }).map((c) => [c.company.companyId, c.target.marketing]),
+    [['pet', false], ['mkt', true]],
+  )
+})
+
+const QUICK_INPUT = { companyId: 'mkt', kind: 'EXPENSE', date: '2026-12-10', description: 'Impulsionar post', amountCents: 2500, category: 'Mídia', status: 'PAID', marketingGroupId: 'g1', campaignId: 'c1' }
+
+test('linha provisória: id próprio, não abre nem seleciona, sem nota no pago de marketing', () => {
+  const e = provisionalEntry(`${PENDING_ENTRY_PREFIX}1`, QUICK_INPUT, { companyName: 'Marketing', groupName: 'Grupo Fluvio', campaign: { id: 'c1', name: 'Natal' } })
+  assert.equal(isPendingEntry(e), true)
+  assert.equal(isPendingEntry({ id: 'cabc' }), false)
+  assert.equal(e.canEdit, false)
+  assert.equal(e.canDelete, false)
+  assert.equal(e.paidAt, '2026-12-10')
+  assert.equal(e.marketing.groupId, 'g1')
+  assert.equal(e.marketing.campaign.name, 'Natal')
+  assert.equal(e.marketing.campaignId, 'c1')
+  assert.equal(e.marketing.missingInvoice, true)
+  const company = provisionalEntry('novo-2', { companyId: 'pet', kind: 'INCOME', date: '2026-12-01', description: 'Venda', amountCents: 9000, category: 'Vendas', status: 'PLANNED' })
+  assert.equal(company.marketing, null)
+  assert.equal(company.paidAt, null)
+})
+
+test('a linha nova só entra na lista se casa com o filtro aberto', () => {
+  const e = provisionalEntry('novo-1', QUICK_INPUT)
+  const base = entriesFilterFrom({}, ['mkt', 'pet'])
+  assert.equal(matchesFilter(e, base), true)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ mes: '2026-11' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({}, ['pet'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ tipo: 'INCOME' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ situacao: 'PLANNED' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ categoria: 'Mídia' }, ['mkt'])), true)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ categoria: 'Brindes' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ q: 'impulsionar' }, ['mkt'])), true)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ q: 'folder' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ origem: 'marketing', grupo: 'g1', campanha: 'c1', semNota: '1' }, ['mkt'])), true)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ origem: 'manual' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ origem: 'notas' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ campanha: 'c2' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ ativacao: 'a1' }, ['mkt'])), false)
+  assert.equal(matchesFilter(e, entriesFilterFrom({ vencidos: '1' }, ['mkt'])), false)
+})
+
+const listPage = {
+  items: [
+    { id: 'x', kind: 'EXPENSE', status: 'PAID', amountCents: 100, date: '2026-12-12' },
+    { id: 'y', kind: 'EXPENSE', status: 'PAID', amountCents: 900, date: '2026-12-10' },
+    { id: 'z', kind: 'EXPENSE', status: 'PAID', amountCents: 50, date: '2026-12-02' },
+  ],
+  total: 3,
+  sums: { income: 0, expense: 1050, plannedIncome: 0, plannedExpense: 0 },
+}
+
+test('withEntry: a linha no lugar da ordem, total e somas; página cheia passa a última adiante', () => {
+  const e = provisionalEntry('novo-1', QUICK_INPUT)
+  const r = withEntry(listPage, e, '-date', 50)
+  assert.deepEqual(r.items.map((x) => x.id), ['x', 'novo-1', 'y', 'z'])
+  assert.equal(r.total, 4)
+  assert.equal(r.sums.expense, 3550)
+  // Data crescente: a página vem na ordem dela.
+  const asc = { ...listPage, items: [...listPage.items].reverse() }
+  assert.deepEqual(withEntry(asc, e, 'date', 50).items.map((x) => x.id), ['z', 'y', 'novo-1', 'x'])
+  // Valor decrescente.
+  const byAmount = { ...listPage, items: [{ id: 'big', kind: 'EXPENSE', status: 'PAID', amountCents: 5000, date: '2026-12-01' }, listPage.items[1], listPage.items[0], listPage.items[2]] }
+  assert.deepEqual(withEntry(byAmount, e, '-amount', 50).items.map((x) => x.id), ['big', 'novo-1', 'y', 'x', 'z'])
+  // Vencimento: sem vencimento vai para o fim (cabe porque é a última página).
+  assert.deepEqual(withEntry(listPage, e, 'dueDate', 50).items.map((x) => x.id), ['x', 'y', 'z', 'novo-1'])
+  // Página cheia (3 de 3 por página, 10 no total): entra e a última sai.
+  const full = withEntry({ ...listPage, total: 10 }, e, '-date', 3)
+  assert.deepEqual(full.items.map((x) => x.id), ['x', 'novo-1', 'y'])
+  // Depois do fim de uma página que não é a última: só total e somas.
+  const later = withEntry({ ...listPage, total: 10 }, provisionalEntry('novo-9', { ...QUICK_INPUT, date: '2026-12-01' }), '-date', 3)
+  assert.deepEqual(later.items.map((x) => x.id), ['x', 'y', 'z'])
+  assert.equal(later.total, 11)
+  // Fora da 1ª página: só total e somas.
+  const p2 = withEntry(listPage, e, '-date', 50, false)
+  assert.deepEqual(p2.items.map((x) => x.id), ['x', 'y', 'z'])
+  assert.equal(p2.total, 4)
+  // Não muta a original.
+  assert.equal(listPage.items.length, 3)
+})
+
+test('withoutProvisional desfaz o withEntry; replaceEntry troca pela linha do servidor no mesmo lugar', () => {
+  const e = provisionalEntry('novo-1', { ...QUICK_INPUT, status: 'PLANNED' })
+  const added = withEntry(listPage, e, '-date', 50)
+  assert.equal(added.sums.plannedExpense, 2500)
+  const back = withoutProvisional(added, e)
+  assert.deepEqual(back.items.map((x) => x.id), ['x', 'y', 'z'])
+  assert.equal(back.total, 3)
+  assert.deepEqual(back.sums, listPage.sums)
+  const real = { ...e, id: 'creal', canEdit: true }
+  const swapped = replaceEntry(added, 'novo-1', real)
+  assert.deepEqual(swapped.items.map((x) => x.id), ['x', 'creal', 'y', 'z'])
+  assert.equal(replaceEntry(listPage, 'nada', real), listPage)
+})
+
+test('nota na linha: fila da ala no marketing de quem edita na ala; anexo do financeiro no resto; nada para quem só lê', () => {
+  const book = ledgerCompanies(ME)
+  const mk = { id: 'e1', companyId: 'pet', fiscalNoteId: null, marketing: { groupId: 'g1' } }
+  assert.deepEqual(invoiceRouteOf(mk, book, true), { kind: 'ala', groupId: 'g1' })
+  // Responsável que não é Editor do grupo: anexo do financeiro.
+  assert.deepEqual(invoiceRouteOf({ ...mk, companyId: 'zeta', marketing: { groupId: 'g2' } }, book, true), { kind: 'finance' })
+  assert.deepEqual(invoiceRouteOf({ ...mk, marketing: null }, book, true), { kind: 'finance' })
+  assert.equal(invoiceRouteOf(mk, book, false), null)
+  assert.equal(invoiceRouteOf({ ...mk, fiscalNoteId: 'n1' }, book, true), null)
+  assert.equal(invoiceRouteOf({ ...mk, id: 'novo-1' }, book, true), null)
+})
+
+test('a nota que chega tira o "sem nota" na hora (nota da ala ou anexo)', () => {
+  const p = {
+    items: [
+      { id: 'm', files: [], marketing: { invoices: [], missingInvoice: true } },
+      { id: 'c', files: [], marketing: null },
+    ],
+    total: 2,
+    sums: {},
+  }
+  const file = { id: 'f1', name: 'nota.pdf', mimeType: 'application/pdf', size: 10 }
+  const ala = withInvoice(p, 'm', file, 'ala')
+  assert.equal(ala.items[0].marketing.invoices.length, 1)
+  assert.equal(ala.items[0].marketing.missingInvoice, false)
+  assert.equal(ala.items[0].files.length, 0)
+  const fin = withInvoice(p, 'm', file, 'finance')
+  assert.equal(fin.items[0].files.length, 1)
+  assert.equal(fin.items[0].marketing.missingInvoice, false)
+  assert.equal(withInvoice(p, 'c', file, 'finance').items[1].files.length, 1)
+  assert.equal(withInvoice(p, 'zz', file, 'finance'), p)
+  assert.equal(p.items[0].marketing.missingInvoice, true)
+})
+
+test('pendentes do mês: só as regras ligadas ainda não lançadas; o botão lança as do Marketing de quem edita, por grupo e marca', () => {
+  const rules = [
+    { id: 'r1', companyId: 'pet', active: true, monthState: 'PENDING', marketing: { groupId: 'g1' } },
+    { id: 'r2', companyId: 'pet', active: true, monthState: 'PENDING', marketing: { groupId: 'g1' } },
+    { id: 'r3', companyId: 'mkt', active: true, monthState: 'PENDING', marketing: { groupId: 'g1' } },
+    { id: 'r4', companyId: 'zeta', active: true, monthState: 'PENDING', marketing: { groupId: 'g2' } },
+    { id: 'r5', companyId: 'pet', active: true, monthState: 'PENDING', marketing: null },
+    { id: 'r6', companyId: 'pet', active: true, monthState: 'LAUNCHED', marketing: { groupId: 'g1' } },
+    { id: 'r7', companyId: 'pet', active: false, monthState: 'PENDING', marketing: { groupId: 'g1' } },
+  ]
+  assert.deepEqual(pendingRules(rules).map((r) => r.id), ['r1', 'r2', 'r3', 'r4', 'r5'])
+  assert.deepEqual(pendingLaunches(rules, new Set(['g1'])), [
+    { groupId: 'g1', companyId: 'pet', ruleIds: ['r1', 'r2'] },
+    { groupId: 'g1', companyId: 'mkt', ruleIds: ['r3'] },
+  ])
+  assert.deepEqual(pendingLaunches(rules, new Set()), [])
+  const marked = markLaunched(rules, new Set(['r1', 'r3']))
+  assert.deepEqual(marked.filter((r) => r.monthState === 'LAUNCHED').map((r) => r.id), ['r1', 'r3', 'r6'])
+  assert.equal(markLaunched(rules, new Set(['nada'])), rules)
 })
 
 test('link dos painéis da ala para os lançamentos de uma campanha ou ativação', () => {

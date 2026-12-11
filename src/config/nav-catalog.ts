@@ -289,7 +289,8 @@ const FINANCE_TOOLS: NavTool[] = [
  * Orçamento e os gastos de marketing são Lançamentos com `?origem=marketing`.
  * `modes: []` e `searchOnly` os tiram do menu e do lançador; os ids antigos
  * ficam, então um fixado de antes continua abrindo a tela certa (e a moldura de
- * quem só tem a ala lê o `fin-marketing` para o link "Financeiro" do topo).
+ * quem só tem a ala lê o `fin-marketing` para o link "Financeiro" do topo; o
+ * menu do Financeiro dela, por baixo, é o `marketingOnlyFinanceMenu`).
  */
 const FINANCE_TAB_SHORTCUTS: NavTool[] = [
   { id: 'fin-recurring', title: 'Recorrentes', icon: Repeat, to: '/financeiro/lancamentos?aba=recorrentes', group: 'Financeiro', modes: [], searchOnly: true, can: readsBook, hint: 'Aba de Lançamentos', keywords: 'financeiro mensal fixo assinatura recorrente regra' },
@@ -510,6 +511,23 @@ function rank(order: readonly string[], name: string): number {
 /** Itens do menu sem a árvore (rail do Focus, barra do Canvas, celular). */
 export function flatMenuItems(sections: readonly MenuSection[]): MenuItem[] {
   return sections.flatMap((s) => s.items)
+}
+
+/**
+ * Menu do Financeiro na moldura de quem só tem a ala (`MarketingOnlyShell`,
+ * spec central/14, T2.8): o mesmo `buildModeMenu('finance')` das outras
+ * molduras, com o acesso de quem não tem empresa. Sai Visão geral,
+ * Lançamentos e Orçamento (as telas do livro, que já abrem no Marketing das
+ * marcas dela); Horas, Notas fiscais, Configurações e "Minhas notas fiscais"
+ * pedem papel ou empresa. Só rotas `/financeiro`: a moldura não abre outras.
+ *
+ * Função PURA (testada em `scripts/harness/nav-catalog.test.mjs`).
+ */
+export function marketingOnlyFinanceMenu(finance: NavFinanceAccess | null | undefined): MenuItem[] {
+  if (!finance?.available) return []
+  return flatMenuItems(buildModeMenu('finance', { ...NO_ACCESS, finance })).filter(
+    (i) => !!i.to && (i.to === '/financeiro' || i.to.startsWith('/financeiro/')),
+  )
 }
 
 // ─── Rótulos (breadcrumb do CommandShell e título da barra do Focus) ─────────

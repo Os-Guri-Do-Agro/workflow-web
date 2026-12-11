@@ -292,6 +292,25 @@ test('Gastos de marketing: atalho só da busca (o id antigo fica, o fixado de an
   assert.deepEqual(pinned.items.map((i) => [i.id, i.to]), [['fin-marketing', '/financeiro/lancamentos?origem=marketing']])
 })
 
+test('Moldura de quem só tem a ala: o Financeiro tem Visão geral, Lançamentos e Orçamento (as mesmas rotas)', () => {
+  const { marketingOnlyFinanceMenu } = cat
+  const ala = finance({ hasRole: false, manager: false, marketing: true })
+  assert.deepEqual(
+    marketingOnlyFinanceMenu(ala).map((i) => [i.id, i.title, i.to]),
+    [
+      ['fin-overview', 'Visão geral', '/financeiro'],
+      ['fin-entries', 'Lançamentos', '/financeiro/lancamentos'],
+      ['fin-budget', 'Orçamento', '/financeiro/orcamento'],
+    ],
+  )
+  // Sem o módulo (ou sem resposta do /finance/me), nada; e nunca Horas, Notas, Configurações ou Minhas notas.
+  assert.deepEqual(marketingOnlyFinanceMenu(null), [])
+  assert.deepEqual(marketingOnlyFinanceMenu(finance({ available: false })), [])
+  const ids = marketingOnlyFinanceMenu(finance({ bootstrap: true })).map((i) => i.id)
+  assert.ok(!ids.includes('my-fiscal-notes'), 'Minhas notas fiscais pede empresa')
+  assert.ok(ids.every((id) => (cat.toolById(id)?.to ?? '').startsWith('/financeiro')))
+})
+
 // ── Lançador, Ctrl K, breadcrumb, rota dona ─────────────────────────────────
 test('Lançador e Ctrl K: todas as ferramentas que a pessoa pode abrir, sem as entradas de modo e sem as escondidas', () => {
   const ids = availableTools(ADMIN_TUDO).map((t) => t.id)

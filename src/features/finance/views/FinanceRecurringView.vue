@@ -6,8 +6,10 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import { isRefreshingList, useDelayedFlag, useOptimisticMutation } from '@/composables/ux'
+import { useToast } from '@/composables/useToast'
 import { deleteRecurring, restoreRecurring } from '@/service/finance/finance-service'
 import type { FinanceRecurring } from '@/service/finance/finance-types'
+import { generateRecurring } from '@/service/marketing/marketing-finance'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
 import FinanceTabs from '../components/FinanceTabs.vue'
@@ -17,7 +19,8 @@ import { useFinanceMe } from '../composables/useFinanceMe'
 import { financeKeys, useFinanceInvalidate, useRecurring } from '../composables/useFinanceQueries'
 import { useCompanyScope } from '../composables/useFinanceScope'
 import { entriesOrigin } from '../entries-filter'
-import { formatCents, monthShort, signedCents } from '../finance-labels'
+import { markLaunched, pendingLaunches, pendingRules, type PendingLaunch } from '../entries-quick'
+import { currentYm, formatCents, monthLabel, monthShort, plural, signedCents } from '../finance-labels'
 import { LEDGER_TABS } from '../finance-tabs'
 import { canCreateIn, ledgerCompanies, onlyMarketing } from '../ledger-scope'
 
@@ -34,6 +37,13 @@ import { canCreateIn, ledgerCompanies, onlyMarketing } from '../ledger-scope'
  * com papel mais as marcas da ala; o que a pessoa pode em cada regra vem da
  * linha (`canEdit`, `canDelete`). Com `?origem=marketing` a lista fica só nas
  * regras do Marketing (a mesma URL da aba Lançamentos).
+ *
+ * "Lançar pendentes do mês" (acabamento da spec central/14): a API do
+ * Financeiro não tem rota de gerar na hora (só o cron das 6h e a criação da
+ * regra). A fachada da ala tem (`POST /marketing/g/:grupo/finance/recurring/generate`,
+ * Editor da ala em diante), então o botão lança só as regras pendentes do
+ * Marketing dos grupos em que a pessoa edita, por grupo e marca. As da empresa
+ * esperam o cron, e o aviso diz isso.
  */
 /** Abaixo de 900 px (celular e tablet) a tabela vira lista de cartões: a coluna do valor nunca some na rolagem. */
 const compact = useCompactViewport()
@@ -110,6 +120,48 @@ function remove(r: FinanceRecurring) {
   void sent.finally(() => setTimeout(() => inFlight.delete(r), 10_000))
 }
 
+// ── Pendentes do mês ──
+const toast = useToast()
+/** O mês da situação das regras (o "hoje" da API, em Brasília). */
+const month = currentYm()
+/** Grupos da ala em que a pessoa lança (Editor em diante): a rota de lançar pendentes é da ala. */
+const editableGroups = computed(() => new Set(fin.me.value.marketing.filter((g) => g.canEdit).map((g) => g.groupId)))
+const pending = computed(() => pendingRules(rules.value))
+const launches = computed(() => pendingLaunches(rules.value, editableGroups.value))
+const launchCount = computed(() => launches.value.reduce((n, l) => n + l.ruleIds.length, 0))
+const pendingNames = computed(() => {
+  const names = pending.value.map((r) => r.description)
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} e mais ${names.length - 3}` : names.join(', ')
+})
+const pendingHint = computed(() => {
+  if (!launchCount.value) return 'Eles entram sozinhos no lançamento automático das 6h.'
+  if (launchCount.value < pending.value.length) return 'O botão lança os do Marketing; os outros entram sozinhos às 6h.'
+  return ''
+})
+
+/** Otimista (X2): a situação vira "Lançado" na hora; se a ala recusar, volta e explica. */
+const launch = useOptimisticMutation({
+  mutationFn: async (list: PendingLaunch[]) => {
+    const done = await Promise.all(list.map((l) => generateRecurring(l.groupId, month, l.companyId)))
+    return done.reduce((n, r) => n + (r?.created ?? 0), 0)
+  },
+  optimistic: (list) => {
+    const ids = new Set(list.flatMap((l) => l.ruleIds))
+    return [{ queryKey: ['finance', 'recurring'], update: (rows: FinanceRecurring[]) => markLaunched(rows, ids) }]
+  },
+  // Os lançamentos novos mudam a lista, as somas e a Visão geral.
+  invalidate: [financeKeys.all],
+  error: 'Não deu para lançar os recorrentes. A lista voltou como estava.',
+  onSuccess: (created, list, queryClient) => {
+    for (const g of new Set(list.map((l) => l.groupId))) void queryClient.invalidateQueries({ queryKey: ['marketing', g] })
+    toast.success(
+      created
+        ? `${plural(created, 'recorrente lançado', 'recorrentes lançados')} em ${monthLabel(month)}.`
+        : `Os recorrentes de ${monthLabel(month)} já estavam lançados.`,
+    )
+  },
+})
+
 const MONTH_STATE: Record<string, string> = {
   LAUNCHED: 'Lançado',
   PENDING: 'Ainda não lançado',
@@ -160,6 +212,26 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
     </EmptyState>
 
     <template v-else>
+      <!-- Regras que ainda não lançaram o mês (o cron gera às 6h) -->
+      <div v-if="pending.length" class="frv-pending" role="status" data-testid="recurring-pending">
+        <Repeat :size="15" aria-hidden="true" />
+        <p class="frv-pending__text">
+          <strong>{{ plural(pending.length, 'recorrente ainda não lançado', 'recorrentes ainda não lançados') }}</strong>
+          em {{ monthLabel(month) }}: {{ pendingNames }}.
+          <template v-if="pendingHint"> {{ pendingHint }}</template>
+        </p>
+        <button
+          v-if="launchCount"
+          type="button"
+          class="mk-btn mk-btn--primary"
+          data-testid="launch-pending"
+          :disabled="launch.isPending.value"
+          @click="launch.mutate(launches)"
+        >
+          {{ launch.isPending.value ? 'Lançando...' : 'Lançar pendentes do mês' }}
+        </button>
+      </div>
+
       <dl class="frv-sums" data-testid="recurring-sums">
         <div><dt>Saídas por mês</dt><dd class="mk-num">{{ formatCents(monthly.out) }}</dd></div>
         <div><dt>Entradas por mês</dt><dd class="mk-num">{{ formatCents(monthly.in) }}</dd></div>
@@ -312,5 +384,34 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
 
 .fm-card.is-off {
   opacity: 0.7;
+}
+
+.frv-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+}
+
+.frv-pending > svg {
+  flex-shrink: 0;
+  color: var(--warn);
+}
+
+.frv-pending__text {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .frv-pending .mk-btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
 }
 </style>

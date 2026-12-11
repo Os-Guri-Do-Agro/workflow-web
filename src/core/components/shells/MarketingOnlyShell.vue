@@ -6,8 +6,8 @@ import BrandMark from './shared/BrandMark.vue'
 import InboxBell from './shared/InboxBell.vue'
 import ThemeToggle from './shared/ThemeToggle.vue'
 import UserMenu from './shared/UserMenu.vue'
-import { toolById } from '@/config/nav-catalog'
-import { useFinanceMe } from '@/features/finance/composables/useFinanceMe'
+import { marketingOnlyFinanceMenu, toolById } from '@/config/nav-catalog'
+import { navFinanceAccessOf, useFinanceMe } from '@/features/finance/composables/useFinanceMe'
 
 /**
  * Moldura de quem SÓ tem a ala Marketing (freelancer, diretoria convidada):
@@ -23,12 +23,25 @@ import { useFinanceMe } from '@/features/finance/composables/useFinanceMe'
  * central/02): quem vê o dinheiro da ala ganha aqui o caminho até ele (as
  * telas do financeiro da ala não pedem empresa). Sem esse acesso, o topo fica
  * como sempre foi.
+ *
+ * Livro único (spec central/14, T2.8): dentro do Financeiro, a faixa de baixo
+ * é o menu do modo Financeiro desta pessoa (Visão geral, Lançamentos e
+ * Orçamento), montado pelo catálogo (`marketingOnlyFinanceMenu`) como em toda
+ * moldura. As rotas são as mesmas de quem tem empresa: elas já abrem no
+ * Marketing das marcas dela (`onlyMarketing` das telas).
  */
 const route = useRoute()
 const finance = useFinanceMe()
 const seesFinance = computed(() => finance.access.value.marketing)
 const financeTo = toolById('fin-marketing')?.to ?? '/financeiro/marketing'
 const inFinance = computed(() => route.path === '/financeiro' || route.path.startsWith('/financeiro/'))
+const financeMenu = computed(() => marketingOnlyFinanceMenu(navFinanceAccessOf(finance.me.value)))
+/** A Visão geral (`/financeiro`) só acende nela mesma; as outras, nas abas delas (`?aba=`). */
+function isActiveItem(to: string | undefined): boolean {
+  if (!to) return false
+  if (to === '/financeiro') return route.path === '/financeiro'
+  return route.path === to || route.path.startsWith(`${to}/`)
+}
 </script>
 
 <template>
@@ -64,6 +77,26 @@ const inFinance = computed(() => route.path === '/financeiro' || route.path.star
       <ThemeToggle />
       <UserMenu :show-name="false" />
     </header>
+    <!-- Menu do Financeiro (o mesmo catálogo das outras molduras) -->
+    <nav
+      v-if="seesFinance && inFinance && financeMenu.length"
+      class="mo-shell__sub"
+      aria-label="Financeiro"
+      data-testid="mo-finance-menu"
+    >
+      <RouterLink
+        v-for="item in financeMenu"
+        :key="item.id"
+        :to="item.to ?? '/financeiro'"
+        class="mo-shell__tab"
+        :class="{ 'is-active': isActiveItem(item.to) }"
+        :aria-current="isActiveItem(item.to) ? 'page' : undefined"
+        :data-nav="item.id"
+      >
+        <component :is="item.icon" :size="14" aria-hidden="true" />
+        <span>{{ item.title }}</span>
+      </RouterLink>
+    </nav>
     <div class="mo-shell__content">
       <slot />
     </div>
@@ -139,6 +172,54 @@ const inFinance = computed(() => route.path === '/financeiro' || route.path.star
   outline-offset: 1px;
 }
 
+/* Menu do Financeiro: faixa fina de abas sob o topo (a mesma linguagem da fita da ala). */
+.mo-shell__sub {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.mo-shell__sub::-webkit-scrollbar {
+  display: none;
+}
+
+.mo-shell__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mo-shell__tab:hover {
+  color: var(--text);
+}
+
+.mo-shell__tab.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.mo-shell__tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 /* Celular: com as duas áreas no topo, o nome sai e os links viram ícone com
    alvo de 44px (o nome acessível fica no aria-label). */
 @media (max-width: 560px) {
@@ -155,6 +236,15 @@ const inFinance = computed(() => route.path === '/financeiro' || route.path.star
 
   .mo-shell__link-label {
     display: none;
+  }
+
+  .mo-shell__sub {
+    padding: 0 6px;
+  }
+
+  .mo-shell__tab {
+    min-height: 44px;
+    padding: 0 8px;
   }
 }
 

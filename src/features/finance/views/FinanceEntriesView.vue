@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
@@ -38,12 +39,14 @@ import { useFinanceOptions } from '../../marketing/finance/useFinance'
 import { asText, selectItems } from '../../marketing/select-items'
 import CompanyChips from '../components/CompanyChips.vue'
 import EntryDialog from '../components/EntryDialog.vue'
+import EntryQuickLine from '../components/EntryQuickLine.vue'
 import FinancePage from '../components/FinancePage.vue'
 import FinanceTabs from '../components/FinanceTabs.vue'
 import LoadError from '../components/LoadError.vue'
 import PayDialog from '../components/PayDialog.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import TrashDialog from '../components/TrashDialog.vue'
+import { useEntryInvoiceDrop } from '../composables/useEntryInvoiceDrop'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { financeKeys, useEntries, useFinanceInvalidate, useSettings } from '../composables/useFinanceQueries'
 import { useCompanyScope, useMonthParam, useQueryPatch } from '../composables/useFinanceScope'
@@ -59,6 +62,7 @@ import {
   entriesStatus,
   originParam,
 } from '../entries-filter'
+import { isPendingEntry } from '../entries-quick'
 import { restoreOutcome, splitTrashable, trashKeptNote, trashMessage, withoutEntries } from '../entries-trash'
 import {
   dayBr,
@@ -92,7 +96,15 @@ import { canCreateIn, ledgerCompanies, onlyMarketing, trashCompanyIds } from '..
  *   ala abre esta mesma tela, já no Marketing das marcas dele;
  * - PDF e "Notas (.zip)" da ala quando a tela está no Marketing de um grupo.
  * Contagem e somas vêm da API, do mesmo livro: nada é somado duas vezes.
+ *
+ * Confortos que vieram da aba antiga da ala (acabamento da spec central/14):
+ * - lançamento rápido no topo da lista (`EntryQuickLine`, Enter grava, otimista);
+ * - nota solta em cima da linha, ou o botão "Anexar nota" dela
+ *   (`useEntryInvoiceDrop`): no de marketing vira a nota da ala, no resto vira
+ *   anexo do lançamento, e o "sem nota" sai quando ela chega.
  */
+// Bandeja "Envios" da ala: só desce para quem anexa nota pela fila da ala.
+const UploadTray = defineAsyncComponent(() => import('../../marketing/uploads/UploadTray.vue'))
 const route = useRoute()
 const patch = useQueryPatch()
 const toast = useToast()
@@ -167,7 +179,8 @@ const filter = computed<EntryFilter>(() => entriesFilterFrom(route.query, scope.
 const hasFilter = computed(
   () =>
     !!(kind.value || status.value || q('categoria') || q('centro') || q('q') || overdueOnly.value || customRange.value) ||
-    !!(origin.value || mf.value.marketingGroupId || mf.value.campaignId || mf.value.activationId || mf.value.missingInvoice),
+    // Quem só tem a ala já está no Marketing: o `?origem=marketing` do link do topo não é filtro dele.
+    !!((marketingOnly.value ? null : origin.value) || mf.value.marketingGroupId || mf.value.campaignId || mf.value.activationId || mf.value.missingInvoice),
 )
 const CLEAR_ALL = {
   tipo: null,
@@ -414,6 +427,8 @@ const dialogOpen = ref(false)
 const pinned = ref<FinanceEntry | null>(null)
 const current = computed(() => (pinned.value ? (items.value.find((e) => e.id === pinned.value!.id) ?? pinned.value) : null))
 function openEntry(e: FinanceEntry) {
+  // A linha do lançamento rápido ainda não voltou do servidor: não tem o que abrir.
+  if (isPendingEntry(e)) return
   pinned.value = { ...e }
   dialogOpen.value = true
 }
@@ -427,6 +442,22 @@ const defaultDate = computed(() => {
 })
 
 const trashListOpen = ref(false)
+
+// ── Nota na linha (soltar o arquivo ou "Anexar nota") ──
+const {
+  routeOf: invoiceRoute,
+  dropTarget: dropRow,
+  progress: uploadPct,
+  alaReady,
+  onDragOver: rowDragOver,
+  onDragLeave: rowDragLeave,
+  onDrop: rowDrop,
+  input: invoiceInput,
+  pick: pickInvoice,
+  onPicked: onInvoicePicked,
+} = useEntryInvoiceDrop({ book, canEdit: rowCanEdit })
+/** Alguma linha da página recebe nota: a coluna dos anexos ganha o botão e a dica aparece. */
+const anyAttachable = computed(() => items.value.some((e) => !!invoiceRoute(e)))
 
 // ── Exportar ──
 const exporting = ref<'xlsx' | FinanceFileKind | null>(null)
@@ -599,6 +630,23 @@ const emptyDescription = computed(() => {
       </li>
     </ul>
 
+    <!-- Lançamento rápido (no celular o caminho é o "Novo lançamento": a linha de planilha não cabe) -->
+    <EntryQuickLine
+      v-if="canCreate && !isPhone"
+      :book="book"
+      :company-ids="scope.companyIds.value"
+      :preferred-company-id="scope.selected.value.length === 1 ? (scope.selected.value[0] ?? null) : null"
+      :marketing="inMarketing"
+      :group-id="mf.marketingGroupId"
+      :campaign-id="mf.campaignId"
+      :activation-id="mf.activationId"
+      :kind="kind"
+      :category="q('categoria') || null"
+      :default-date="defaultDate"
+      :filter="filter"
+      @full="openNew"
+    />
+
     <!-- Lote -->
     <div v-if="selected.size" class="fm-bulk" role="region" aria-label="Ações em lote" data-testid="entries-bulk">
       <strong>{{ plural(selected.size, 'lançamento selecionado', 'lançamentos selecionados') }}</strong>
@@ -643,8 +691,24 @@ const emptyDescription = computed(() => {
 
     <!-- Celular: lista -->
     <ul v-else-if="compact" class="fm-cards" data-testid="entries-cards">
-      <li v-for="e in items" :key="e.id">
-        <button type="button" class="fm-card" :data-entry="e.id" @click="openEntry(e)">
+      <li
+        v-for="e in items"
+        :key="e.id"
+        class="fen-card-li"
+        :class="{ 'is-drop': dropRow === e.id, 'is-pending': isPendingEntry(e) }"
+        @dragenter="rowDragOver($event, e)"
+        @dragover="rowDragOver($event, e)"
+        @dragleave="rowDragLeave($event, e)"
+        @drop="rowDrop($event, e)"
+      >
+        <button
+          type="button"
+          class="fm-card"
+          :data-entry="e.id"
+          :data-pending="isPendingEntry(e) ? '' : undefined"
+          :aria-busy="isPendingEntry(e) || undefined"
+          @click="openEntry(e)"
+        >
           <span class="fm-card__line">
             <span class="fm-card__title">{{ e.description }}</span>
             <span class="fm-amount" :class="e.kind === 'INCOME' ? 'is-in' : 'is-out'">
@@ -659,12 +723,26 @@ const emptyDescription = computed(() => {
             <span :class="lateClass(e) || (e.status === 'PLANNED' ? 'fin-muted' : '')">
               {{ entryStatusLabel(e.kind, e.status) }}<template v-if="e.status === 'PLANNED' && e.dueDate"> até {{ dayBr(e.dueDate) }}</template>
             </span>
-            <span v-if="fileCount(e)"><Paperclip :size="11" aria-hidden="true" /> {{ fileCount(e) }}</span>
+            <span v-if="uploadPct.has(e.id)" class="mk-num" role="status">Enviando {{ uploadPct.get(e.id) }}%</span>
+            <span v-else-if="fileCount(e)"><Paperclip :size="11" aria-hidden="true" /> {{ fileCount(e) }}</span>
+            <span v-if="e.marketing?.missingInvoice" class="fen-missing-note">sem nota</span>
             <span v-if="e.marketing" class="fm-origin" :title="originTitle(e)" data-origin="marketing">
               <Megaphone :size="11" aria-hidden="true" /><span class="fm-origin__text">{{ originLabel(e) }}</span>
             </span>
             <span v-if="e.marketing?.fromMeta" class="fm-origin" title="Veio dos anúncios da Meta" data-origin="meta">Meta</span>
           </span>
+        </button>
+        <!-- Anexar nota: sempre à vista no celular (não há arrastar) -->
+        <button
+          v-if="invoiceRoute(e)"
+          type="button"
+          class="mk-icon-btn fen-card-attach"
+          :aria-label="`Anexar nota em ${e.description}`"
+          title="Anexar nota"
+          data-testid="row-attach"
+          @click="pickInvoice(e)"
+        >
+          <Upload :size="16" aria-hidden="true" />
         </button>
       </li>
       <li class="fm-card__total" data-testid="entries-sums">
@@ -709,7 +787,7 @@ const emptyDescription = computed(() => {
                 </button>
               </th>
               <th>Situação</th>
-              <th class="fen-col-files"><span class="fen-sr">Anexos</span><Paperclip :size="12" aria-hidden="true" /></th>
+              <th class="fen-col-files" :class="{ 'fen-col-files--wide': anyAttachable }"><span class="fen-sr">Anexos</span><Paperclip :size="12" aria-hidden="true" /></th>
               <th class="mk-num" :aria-sort="ariaSort('amount')">
                 <button type="button" class="fen-sort fen-sort--right" @click="toggleSort('amount')">
                   Valor
@@ -723,13 +801,24 @@ const emptyDescription = computed(() => {
             <tr
               v-for="e in items"
               :key="e.id"
-              :class="{ 'is-selected': selected.has(e.id), 'is-planned': e.status === 'PLANNED' }"
+              :class="{
+                'is-selected': selected.has(e.id),
+                'is-planned': e.status === 'PLANNED',
+                'is-drop': dropRow === e.id,
+                'is-pending': isPendingEntry(e),
+              }"
               tabindex="0"
               :aria-label="`${e.description}, ${signedCents(e.kind, e.amountCents)}`"
+              :aria-busy="isPendingEntry(e) || undefined"
               :data-entry="e.id"
               :data-origin="e.marketing ? 'marketing' : e.fiscalNoteId ? 'notas' : 'manual'"
+              :data-pending="isPendingEntry(e) ? '' : undefined"
               @click="openEntry(e)"
               @keydown.enter.self="openEntry(e)"
+              @dragenter="rowDragOver($event, e)"
+              @dragover="rowDragOver($event, e)"
+              @dragleave="rowDragLeave($event, e)"
+              @drop="rowDrop($event, e)"
             >
               <td class="fm-col-check" @click.stop>
                 <input
@@ -767,7 +856,26 @@ const emptyDescription = computed(() => {
               <td>
                 <span class="mk-chip" :class="{ 'fen-chip-late': !!lateClass(e) }">{{ entryStatusLabel(e.kind, e.status) }}</span>
               </td>
-              <td class="fen-col-files fin-muted">{{ fileCount(e) || '' }}</td>
+              <td class="fen-col-files" :class="{ 'fen-col-files--wide': anyAttachable }">
+                <span v-if="dropRow === e.id" class="fen-drop-hint">Solte aqui</span>
+                <span v-else-if="uploadPct.has(e.id)" class="fen-sending mk-num" role="status" :title="`Enviando a nota de ${e.description}`">
+                  {{ uploadPct.get(e.id) }}%
+                </span>
+                <span v-else class="fen-files">
+                  <span v-if="fileCount(e)" class="fin-muted">{{ fileCount(e) }}</span>
+                  <button
+                    v-if="invoiceRoute(e)"
+                    type="button"
+                    class="mk-icon-btn fen-attach"
+                    :aria-label="`Anexar nota em ${e.description}`"
+                    title="Anexar nota (ou solte o arquivo na linha)"
+                    data-testid="row-attach"
+                    @click.stop="pickInvoice(e)"
+                  >
+                    <Upload :size="14" aria-hidden="true" />
+                  </button>
+                </span>
+              </td>
               <td class="mk-num">
                 <span class="fm-amount" :class="e.kind === 'INCOME' ? 'is-in' : 'is-out'">
                   <component :is="e.kind === 'INCOME' ? ArrowUpRight : ArrowDownRight" :size="13" aria-hidden="true" />
@@ -793,6 +901,7 @@ const emptyDescription = computed(() => {
           <div><dt>A pagar</dt><dd class="mk-num fin-muted">{{ formatCents(sums?.plannedExpense) }}</dd></div>
         </template>
       </dl>
+      <p v-if="anyAttachable" class="fm-sub fen-drop-tip">Solte a nota fiscal ou o comprovante em cima da linha para anexar (PDF, XML, JPG ou PNG).</p>
     </template>
 
     <div v-if="items.length && lastPage > 1" class="fm-pager" role="navigation" aria-label="Páginas">
@@ -823,6 +932,14 @@ const emptyDescription = computed(() => {
       :error="payError"
       @confirm="bulkPay"
     />
+    <!-- "Anexar nota" da linha: o seletor de arquivo (o tipo aceito muda pelo caminho da nota) -->
+    <input ref="invoiceInput" type="file" class="fen-hidden" multiple tabindex="-1" aria-hidden="true" data-testid="row-attach-input" @change="onInvoicePicked" />
+    <!-- Bandeja "Envios": as notas da ala sobem pela fila dela, como na ala. O fim da
+         página reserva a altura dela (`--mkt-tray-space`): a paginação fica à vista. -->
+    <template v-if="alaReady">
+      <div class="fen-tray-space" aria-hidden="true" />
+      <UploadTray />
+    </template>
   </FinancePage>
 </template>
 
@@ -1030,6 +1147,99 @@ tr.is-planned .fm-amount {
   margin: 0;
   font-size: 14px;
   font-weight: 700;
+}
+
+/* ── Nota na linha (soltar o arquivo ou "Anexar nota") ── */
+.fen-hidden {
+  display: none;
+}
+
+.fen-col-files--wide {
+  width: 72px;
+}
+
+.fen-files {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+/* No computador o botão aparece com o mouse ou o foco na linha; sem mouse, sempre. */
+.fen-table .fen-attach {
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+  transition:
+    opacity var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+.fen-table tbody tr:hover .fen-attach,
+.fen-table tbody tr:focus-within .fen-attach {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .fen-table .fen-attach {
+    opacity: 1;
+  }
+}
+
+.fen-drop-hint {
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fen-sending {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A linha com o arquivo em cima: o mesmo realce da área de soltar do diálogo. */
+.fen-table tbody tr.is-drop,
+.fen-card-li.is-drop {
+  background: var(--accent-soft);
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+/* Linha do lançamento rápido que ainda não voltou do servidor. */
+.fen-table tbody tr.is-pending,
+.fen-card-li.is-pending {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.fen-drop-tip {
+  margin: 0;
+}
+
+.fen-tray-space {
+  flex-shrink: 0;
+  height: var(--mkt-tray-space, 0px);
+  margin-top: -14px;
+}
+
+.fen-card-li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.fen-card-li > .fm-card {
+  flex: 1;
+  min-width: 0;
+}
+
+.fen-card-attach {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin-right: 4px;
 }
 
 @media (max-width: 640px) {

@@ -22,7 +22,7 @@ import { useNavQuarters } from '@/composables/useNavQuarters'
 import { useIsAdminAnywhere } from '@/composables/useIsAdminAnywhere'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { useMarketing } from '@/features/marketing/composables/useMarketing'
-import { useFinanceMe } from '@/features/finance/composables/useFinanceMe'
+import { navFinanceAccessOf, useFinanceMe } from '@/features/finance/composables/useFinanceMe'
 import { currentMonthId } from '@/core/components/shells/shared/current-month'
 import {
   cleanSeen,
@@ -264,19 +264,8 @@ function useAppModeImpl() {
   const liveMkt = computed<{ role: MarketingRole } | null>(() =>
     marketing.hasAccess.value && marketing.role.value ? { role: marketing.role.value } : null,
   )
-  const liveFin = computed<NavFinanceAccess | null>(() => {
-    if (!finance.isSuccess.value) return null
-    const me = finance.me.value
-    return {
-      available: me.available,
-      hasRole: me.companies.length > 0,
-      manager: me.companies.some((c) => c.role === 'MANAGER'),
-      marketing: me.marketing.length > 0,
-      // Abre Configurações sem papel: primeiro responsável, ou Admin que define
-      // a equipe de quem já usa o Financeiro (não acende o modo só por ser Admin).
-      bootstrap: me.bootstrap.length > 0 || (me.available && me.adminTeam.length > 0),
-    }
-  })
+  // A mesma regra da moldura de quem só tem a ala (`navFinanceAccessOf`).
+  const liveFin = computed<NavFinanceAccess | null>(() => (finance.isSuccess.value ? navFinanceAccessOf(finance.me.value) : null))
 
   // Resultado vivo vence a cópia; enquanto carrega, vale a cópia (menu sem piscar).
   const mktAccess = computed(() => (marketingKnown.value ? liveMkt.value : cacheExtra.value.mkt))
