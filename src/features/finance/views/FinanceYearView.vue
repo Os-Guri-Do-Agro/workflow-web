@@ -3,11 +3,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { CalendarRange } from 'lucide-vue-next'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
+import { useToast } from '@/composables/useToast'
+import { blobErrorMessage, downloadEntriesHistoryXlsx } from '@/service/finance/finance-service'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
 import FinanceTabs from '../components/FinanceTabs.vue'
 import LoadError from '../components/LoadError.vue'
 import PeriodNav from '../components/PeriodNav.vue'
+import XlsxExportButton, { type XlsxExportOption } from '../components/XlsxExportButton.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useYear } from '../composables/useFinanceQueries'
 import { useCompanyScope, useYearParam } from '../composables/useFinanceScope'
@@ -25,6 +28,10 @@ import { ledgerCompanies } from '../ledger-scope'
  * Livro único (spec central/14): o ano soma o mesmo livro, com o gasto da ala
  * dentro (uma vez só). As empresas são as com papel mais as marcas da ala:
  * quem só tem a ala vê o ano do Marketing das marcas dele.
+ *
+ * Exportar (spec central/17, D5): o "Excel" baixa a evolução do ano (mês a
+ * mês, categorias e orçado x realizado; do ano corrente, até o mês atual) e o
+ * menu traz "Todos os meses" (desde o primeiro lançamento).
  */
 const fin = useFinanceMe()
 const book = computed(() => ledgerCompanies(fin.me.value))
@@ -45,6 +52,43 @@ const totals = computed(() => {
   return { income: t?.income ?? z, expense: t?.expense ?? z, balance: t?.balance ?? z }
 })
 const empty = computed(() => !!y.value && !income.value.length && !expense.value.length)
+
+// ── Exportar: o ano da tela (o clique direto) ou todos os meses ──
+const toast = useToast()
+const exporting = ref<'year' | 'all' | null>(null)
+/** Janeiro até dezembro; no ano corrente, até o mês atual. */
+const yearRange = computed(() => {
+  const last = `${year.value}-12`
+  return { from: `${year.value}-01`, to: thisMonth.startsWith(String(year.value)) ? thisMonth : last }
+})
+const exportOptions = computed<XlsxExportOption[]>(() => [
+  {
+    key: 'year',
+    label: 'Este ano',
+    hint: `${MONTH_SHORT[0]} a ${MONTH_SHORT[Number(yearRange.value.to.slice(5, 7)) - 1]} de ${year.value}: mês a mês, categorias e orçado x realizado`,
+    testid: 'year-export-year',
+  },
+  {
+    key: 'all',
+    label: 'Todos os meses',
+    hint: 'Desde o primeiro lançamento, com a tendência de cada mês',
+    icon: CalendarRange,
+    testid: 'year-export-all',
+  },
+])
+async function exportXlsx(kind: string) {
+  if (exporting.value) return
+  const which = kind === 'all' ? 'all' : 'year'
+  exporting.value = which
+  try {
+    const name = await downloadEntriesHistoryXlsx(scope.companyIds.value, which === 'year' ? yearRange.value : {})
+    toast.success(`${name} baixado.`)
+  } catch (e) {
+    toast.error(await blobErrorMessage(e, 'Não foi possível gerar a planilha.'))
+  } finally {
+    exporting.value = null
+  }
+}
 /** Zero fica em branco, sem a parede de traços (spec central/15, C3, a mesma regra da aba Mês). */
 const cell = (v: number) => (v ? centsPlain(v) : '')
 
@@ -71,6 +115,17 @@ watch(
 <template>
   <FinancePage title="Orçamento" need="book">
     <!-- Abas da tela: Mês | Ano (a troca é a FinanceBudgetTabsView). -->
+    <template #actions>
+      <XlsxExportButton
+        :options="exportOptions"
+        :busy="exporting"
+        :disabled="!scope.companyIds.value.length"
+        :title="`Evolução de ${year} em Excel, mês a mês`"
+        main-testid="year-export"
+        menu-testid="year-export-menu"
+        @pick="exportXlsx"
+      />
+    </template>
     <template #tabs>
       <FinanceTabs :tabs="BUDGET_TABS" active="ano" label="Orçamento do mês e do ano" />
     </template>

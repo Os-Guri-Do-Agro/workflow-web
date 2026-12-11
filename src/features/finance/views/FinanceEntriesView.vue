@@ -9,6 +9,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   Banknote,
+  CalendarRange,
   FileArchive,
   FileSpreadsheet,
   FileText,
@@ -32,7 +33,14 @@ import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { useToast } from '@/composables/useToast'
 import { isRefreshingList, useDelayedFlag, useOptimisticMutation } from '@/composables/ux'
 import { getApiErrorMessage } from '@/service/api'
-import { blobErrorMessage, bulkEntries, DEFAULT_SETTINGS, downloadEntriesXlsx, restoreEntry } from '@/service/finance/finance-service'
+import {
+  blobErrorMessage,
+  bulkEntries,
+  DEFAULT_SETTINGS,
+  downloadEntriesHistoryXlsx,
+  downloadEntriesXlsx,
+  restoreEntry,
+} from '@/service/finance/finance-service'
 import type { EntriesPage, EntryFilter, EntryKind, EntrySort, EntryStatus, FinanceEntry } from '@/service/finance/finance-types'
 import { downloadFinanceFile, type FinanceFileKind } from '@/service/marketing/marketing-finance'
 import { useFinanceOptions } from '../../marketing/finance/useFinance'
@@ -48,6 +56,7 @@ import LoadError from '../components/LoadError.vue'
 import PayDialog from '../components/PayDialog.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import TrashDialog from '../components/TrashDialog.vue'
+import XlsxExportButton, { type XlsxExportOption } from '../components/XlsxExportButton.vue'
 import { useEntryInvoiceDrop } from '../composables/useEntryInvoiceDrop'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { financeKeys, useEntries, useFinanceInvalidate, useSettings } from '../composables/useFinanceQueries'
@@ -506,9 +515,9 @@ const {
 const anyAttachable = computed(() => items.value.some((e) => !!invoiceRoute(e)))
 
 // ── Exportar ──
-const exporting = ref<'xlsx' | FinanceFileKind | null>(null)
+const exporting = ref<'xlsx' | 'history' | FinanceFileKind | null>(null)
 async function exportXlsx() {
-  if (exporting.value) return
+  if (exporting.value || overdueOnly.value) return
   exporting.value = 'xlsx'
   try {
     const name = await downloadEntriesXlsx(scope.companyIds.value, period.value.from, period.value.to)
@@ -518,6 +527,48 @@ async function exportXlsx() {
   } finally {
     exporting.value = null
   }
+}
+
+/**
+ * "Todos os meses" (spec central/17, D2): a evolução mês a mês, das mesmas
+ * empresas da tela, desde o primeiro lançamento. Vai até o mês atual, ou até
+ * o mês da tela quando ele está no futuro (o previsto entra).
+ */
+async function exportHistory() {
+  if (exporting.value) return
+  exporting.value = 'history'
+  try {
+    const to = wholeMonth.value && month.value > thisMonth ? month.value : undefined
+    const name = await downloadEntriesHistoryXlsx(scope.companyIds.value, { to })
+    toast.success(`${name} baixado.`)
+  } catch (e) {
+    toast.error(await blobErrorMessage(e, 'Não foi possível gerar a planilha de todos os meses.'))
+  } finally {
+    exporting.value = null
+  }
+}
+
+/** Menu do "Excel": o período da tela (o clique direto) e todos os meses. */
+const xlsxOptions = computed<XlsxExportOption[]>(() => [
+  {
+    key: 'period',
+    label: 'Este período',
+    hint: overdueOnly.value ? 'Escolha um período: Vencidos junta vários meses' : `${periodLabel.value}, com resumo e a lista`,
+    disabled: overdueOnly.value,
+    testid: 'export-xlsx-period',
+  },
+  {
+    key: 'history',
+    label: 'Todos os meses',
+    hint: 'Mês a mês desde o primeiro lançamento, com tendência e categorias',
+    icon: CalendarRange,
+    testid: 'export-xlsx-history',
+  },
+])
+const xlsxBusy = computed(() => (exporting.value === 'xlsx' || exporting.value === 'history' ? exporting.value : null))
+function pickExport(key: string) {
+  if (key === 'history') void exportHistory()
+  else void exportXlsx()
 }
 
 /**
@@ -594,9 +645,13 @@ const emptyDescription = computed(() => {
             <DropdownMenuItem v-if="trashIds.length" class="dd-item" data-testid="open-trash" @select="trashListOpen = true">
               <Trash2 :size="15" aria-hidden="true" /> Lixeira
             </DropdownMenuItem>
-            <DropdownMenuItem class="dd-item" :disabled="!!exporting || overdueOnly" @select="exportXlsx">
+            <DropdownMenuItem class="dd-item" :disabled="!!exporting || overdueOnly" data-testid="export-xlsx-period" @select="exportXlsx">
               <FileSpreadsheet :size="15" aria-hidden="true" />
-              {{ exporting === 'xlsx' ? 'Gerando o Excel...' : overdueOnly ? 'Excel (escolha um período)' : 'Baixar em Excel' }}
+              {{ exporting === 'xlsx' ? 'Gerando o Excel...' : overdueOnly ? 'Excel (escolha um período)' : 'Excel deste período' }}
+            </DropdownMenuItem>
+            <DropdownMenuItem class="dd-item" :disabled="!!exporting" data-testid="export-xlsx-history" @select="exportHistory">
+              <CalendarRange :size="15" aria-hidden="true" />
+              {{ exporting === 'history' ? 'Gerando a planilha...' : 'Excel de todos os meses' }}
             </DropdownMenuItem>
             <template v-if="alaExport">
               <DropdownMenuItem class="dd-item" :disabled="!!exporting" data-testid="export-ala-pdf" @select="exportAla('pdf')">
@@ -614,9 +669,15 @@ const emptyDescription = computed(() => {
       <button v-if="trashIds.length" type="button" class="mk-btn" data-testid="open-trash" @click="trashListOpen = true">
         <Trash2 :size="15" aria-hidden="true" /> Lixeira
       </button>
-      <button type="button" class="mk-btn" :disabled="!!exporting || overdueOnly" :title="overdueOnly ? 'Escolha um período para exportar' : 'Lançamentos do período em Excel'" @click="exportXlsx">
-        <FileSpreadsheet :size="15" aria-hidden="true" /> {{ exporting === 'xlsx' ? 'Gerando...' : 'Excel' }}
-      </button>
+      <XlsxExportButton
+        :options="xlsxOptions"
+        :busy="xlsxBusy"
+        :disabled="!!exporting"
+        :title="overdueOnly ? 'Escolha um período para exportar' : 'Lançamentos do período em Excel'"
+        main-testid="export-xlsx"
+        menu-testid="export-xlsx-menu"
+        @pick="pickExport"
+      />
       <template v-if="alaExport">
         <button type="button" class="mk-btn" :disabled="!!exporting" title="Gastos do Marketing no mês em PDF" data-testid="export-ala-pdf" @click="exportAla('pdf')">
           <FileText :size="15" aria-hidden="true" /> {{ exporting === 'pdf' ? 'Gerando...' : 'PDF' }}

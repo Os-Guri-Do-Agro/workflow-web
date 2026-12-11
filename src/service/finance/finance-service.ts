@@ -338,6 +338,46 @@ export async function downloadEntriesXlsx(companyIds: string[], from: string, to
   return name
 }
 
+/** Intervalo de meses das planilhas "Todos os meses" (`YYYY-MM`; sem `from`, desde o começo). */
+export interface MonthRange {
+  from?: string
+  to?: string
+}
+
+function rangeName(base: string, range: MonthRange): string {
+  if (range.from && range.to) return range.from === range.to ? `${base} ${range.from}.xlsx` : `${base} ${range.from} a ${range.to}.xlsx`
+  return `${base}.xlsx`
+}
+
+/**
+ * Evolução mês a mês dos lançamentos ("Todos os meses", spec central/17, D2):
+ * Resumo com cartões e tendência, categorias, por empresa, orçado x realizado
+ * e a lista. Mesmo escopo do Excel do período. Devolve o nome salvo.
+ */
+export async function downloadEntriesHistoryXlsx(companyIds: string[], range: MonthRange = {}): Promise<string> {
+  const response = await api.get<Blob>('/finance/export-history.xlsx', {
+    params: clean({ companyIds, from: range.from, to: range.to }),
+    responseType: 'blob',
+  })
+  const name = filenameFromDisposition(response.headers['content-disposition'] as string | undefined, rangeName('Financeiro mês a mês', range))
+  saveBlob(response.data, name)
+  return name
+}
+
+/**
+ * Notas fiscais da equipe em planilha (spec central/17, D4): pessoa x
+ * competência com valor e situação, e a lista. Só o Responsável. Devolve o nome salvo.
+ */
+export async function downloadNotesXlsx(companyIds: string[], range: MonthRange = {}): Promise<string> {
+  const response = await api.get<Blob>('/finance/notes/export.xlsx', {
+    params: clean({ companyIds, from: range.from, to: range.to }),
+    responseType: 'blob',
+  })
+  const name = filenameFromDisposition(response.headers['content-disposition'] as string | undefined, rangeName('Notas fiscais', range))
+  saveBlob(response.data, name)
+  return name
+}
+
 // ── Configurações e equipe ────────────────────────────────────────────────────
 
 export const DEFAULT_SETTINGS: FinanceSettingsData = {

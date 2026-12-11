@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { FileSpreadsheet, Send, Timer } from 'lucide-vue-next'
+import { CalendarRange, Send, Timer } from 'lucide-vue-next'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import { getApiErrorMessage } from '@/service/api'
-import { blobErrorMessage, downloadHoursXlsx, type LaunchItem } from '@/service/finance/finance-hours'
+import { blobErrorMessage, downloadHoursHistoryXlsx, downloadHoursXlsx, type LaunchItem } from '@/service/finance/finance-hours'
 import FinancePage from '../components/FinancePage.vue'
+import XlsxExportButton, { type XlsxExportOption } from '../components/XlsxExportButton.vue'
 import LoadError from '../components/LoadError.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import HoursCompanyTable from '../components/hours/HoursCompanyTable.vue'
@@ -95,18 +96,29 @@ const kpis = computed(() => {
   return out
 })
 
-// ── Excel ──
-const exporting = ref(false)
-async function exportXlsx() {
+// ── Excel: este mês (o clique direto) ou todos os meses até o da tela (spec central/17, D3) ──
+const exporting = ref<'month' | 'history' | null>(null)
+const exportOptions = computed<XlsxExportOption[]>(() => [
+  { key: 'month', label: 'Este mês', hint: `${monthTitle(month.value)}, por empresa, pessoa e tarefa`, testid: 'hours-export-month' },
+  {
+    key: 'history',
+    label: 'Todos os meses',
+    hint: `Mês a mês até ${monthTitle(month.value)}, com o detalhe dele`,
+    icon: CalendarRange,
+    testid: 'hours-export-history',
+  },
+])
+async function exportXlsx(kind: string) {
   if (exporting.value) return
-  exporting.value = true
+  const which = kind === 'history' ? 'history' : 'month'
+  exporting.value = which
   try {
-    const name = await downloadHoursXlsx(month.value)
+    const name = which === 'history' ? await downloadHoursHistoryXlsx(month.value) : await downloadHoursXlsx(month.value)
     toast.success(`Planilha baixada: ${name}`)
   } catch (error) {
     toast.error(await blobErrorMessage(error, 'Não foi possível gerar a planilha. Tente de novo.'))
   } finally {
-    exporting.value = false
+    exporting.value = null
   }
 }
 
@@ -164,9 +176,15 @@ async function undoLaunch(forMonth: string, items: LaunchItem[]) {
 <template>
   <FinancePage title="Horas por empresa" need="ledger" class="fh-page">
     <template #actions>
-      <button type="button" class="mk-btn" :disabled="exporting || !r" title="Horas e custo do mês em Excel" data-testid="hours-export" @click="exportXlsx">
-        <FileSpreadsheet :size="15" aria-hidden="true" /> {{ exporting ? 'Gerando...' : 'Excel' }}
-      </button>
+      <XlsxExportButton
+        :options="exportOptions"
+        :busy="exporting"
+        :disabled="!r"
+        title="Horas e custo do mês em Excel"
+        main-testid="hours-export"
+        menu-testid="hours-export-menu"
+        @pick="exportXlsx"
+      />
       <button
         v-if="cost"
         type="button"

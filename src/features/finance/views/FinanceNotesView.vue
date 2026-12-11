@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
-import { Banknote, Check, FileArchive, Paperclip, Receipt, Search, X } from 'lucide-vue-next'
+import { Banknote, CalendarRange, Check, FileArchive, Paperclip, Receipt, Search, X } from 'lucide-vue-next'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
@@ -10,7 +10,7 @@ import { useCompactViewport } from '@/composables/useCompactViewport'
 import { useToast } from '@/composables/useToast'
 import { isRefreshingList, useDelayedFlag } from '@/composables/ux'
 import { getApiErrorMessage } from '@/service/api'
-import { blobErrorMessage, bulkNotes, downloadNotesZip } from '@/service/finance/finance-service'
+import { blobErrorMessage, bulkNotes, downloadNotesXlsx, downloadNotesZip } from '@/service/finance/finance-service'
 import type { BulkResult, FiscalNote, NoteStatus } from '@/service/finance/finance-types'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
@@ -20,6 +20,7 @@ import NoteStatusChip from '../components/NoteStatusChip.vue'
 import PayDialog from '../components/PayDialog.vue'
 import NoteSignals from '../components/pix/NoteSignals.vue'
 import PeriodNav from '../components/PeriodNav.vue'
+import XlsxExportButton, { type XlsxExportOption } from '../components/XlsxExportButton.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useFinanceInvalidate, useNoteDetail, useTeamNotes } from '../composables/useFinanceQueries'
 import { useCompanyScope, useCompetenceParam, useQueryPatch } from '../composables/useFinanceScope'
@@ -163,6 +164,38 @@ async function downloadZip() {
   }
 }
 
+// ── Excel: a competência da tela (o clique direto) ou todos os meses (spec central/17, D4) ──
+const exportingXlsx = ref<'competence' | 'all' | null>(null)
+const xlsxOptions = computed<XlsxExportOption[]>(() => [
+  {
+    key: 'competence',
+    label: 'Esta competência',
+    hint: `${monthTitle(competence.value)}: quem mandou, quanto e a situação`,
+    testid: 'notes-export-competence',
+  },
+  {
+    key: 'all',
+    label: 'Todos os meses',
+    hint: 'Pessoa x competência com valor, situação e o que falta, mais a lista',
+    icon: CalendarRange,
+    testid: 'notes-export-all',
+  },
+])
+async function exportXlsx(kind: string) {
+  if (exportingXlsx.value) return
+  const which = kind === 'all' ? 'all' : 'competence'
+  exportingXlsx.value = which
+  try {
+    const range = which === 'all' ? {} : { from: competence.value, to: competence.value }
+    const name = await downloadNotesXlsx(scope.companyIds.value, range)
+    toast.success(`${name} baixado.`)
+  } catch (e) {
+    toast.error(await blobErrorMessage(e, 'Não foi possível gerar a planilha das notas.'))
+  } finally {
+    exportingXlsx.value = null
+  }
+}
+
 // ── Painel de detalhe (?nota=) ──
 const openId = computed(() => (typeof route.query.nota === 'string' ? route.query.nota : null))
 const openPreview = computed(() => items.value.find((n) => n.id === openId.value) ?? null)
@@ -187,6 +220,17 @@ const sentLate = (n: FiscalNote) => n.dueDate && n.status !== 'PAID' && daysFrom
 
 <template>
   <FinancePage title="Notas fiscais" need="manager">
+    <template #actions>
+      <XlsxExportButton
+        :options="xlsxOptions"
+        :busy="exportingXlsx"
+        :disabled="!scope.companyIds.value.length"
+        title="Notas da competência em Excel"
+        main-testid="notes-export"
+        menu-testid="notes-export-menu"
+        @pick="exportXlsx"
+      />
+    </template>
     <template #filters>
       <CompanyChips :companies="managerCompanies" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
       <PeriodNav
