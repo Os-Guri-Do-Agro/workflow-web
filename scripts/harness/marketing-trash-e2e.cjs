@@ -191,7 +191,21 @@ function runInApi(code) {
       await app.close();
       process.exit(0);
     })().catch((e) => { console.error(e); process.exit(1); });`
-  const r = spawnSync(process.execPath, ['-e', wrapped], { cwd: RUN_DIR, env, encoding: 'utf8', timeout: 180000 })
+  // API_DIST (como o api.sh): o build fica fora do repo, roda com a pasta da API
+  // como raiz, os node_modules dela pelo NODE_PATH e o gancho ESM do harness.
+  // Sem pasta .api-run (junction no node_modules).
+  let cwd = RUN_DIR
+  let script = wrapped
+  const args = []
+  if (process.env.API_DIST) {
+    const apiDir = path.resolve(__dirname, '../../../workflow-api')
+    const dist = path.resolve(process.env.API_DIST).replace(/\\/g, '/')
+    cwd = apiDir
+    env.NODE_PATH = path.join(apiDir, 'node_modules')
+    script = wrapped.replaceAll("'./dist/", `'${dist}/`)
+    args.push('--import', 'file:///' + path.join(__dirname, 'esm-resolve.mjs').replace(/\\/g, '/'))
+  }
+  const r = spawnSync(process.execPath, [...args, '-e', script], { cwd, env, encoding: 'utf8', timeout: 180000 })
   const line = (r.stdout ?? '').split(/\r?\n/).find((l) => l.startsWith('RESULT '))
   if (!line) return { error: `${r.status} ${(r.stderr ?? '').slice(-1500)}` }
   return JSON.parse(line.slice(7))
@@ -510,11 +524,12 @@ async function snapshot() {
     await v.page.screenshot({ path: path.join(OUT, '03b-lixeira-visualizador.png'), fullPage: true })
     await v.ctx.close()
     const e = await newPage(browser, 'marcel')
-    // Editor chega pela Lixeira do cabeçalho.
+    // Editor chega pela Lixeira do menu da moldura (desde a central de
+    // ferramentas, parte 1, o atalho do cabeçalho da ala virou item do menu).
     await e.page.goto(`${WEB}/marketing`, { waitUntil: 'networkidle' })
-    await e.page.locator('[data-testid="header-link-trash"]').click()
+    await e.page.locator('a[href="/marketing/lixeira"]').first().click()
     await e.page.waitForURL(/\/marketing\/lixeira/, { timeout: 8000 }).catch(() => {})
-    check(p, (await e.page.locator('[data-testid="header-link-trash"][aria-current="page"]').count()) === 1, 'Editor abre a Lixeira pelo atalho do cabeçalho (ativo)')
+    check(p, (await e.page.locator('a[href="/marketing/lixeira"][aria-current="page"]').count()) >= 1, 'Editor abre a Lixeira pelo menu (item ativo)')
     await e.page.locator('[data-testid="trash-list"]').waitFor()
     check(p, /Aqui ficam os itens que você mandou/.test(await e.page.locator('.mkt__note').innerText()), 'Editor lê que a lista é só do que ele mandou')
     check(p, (await e.page.locator('[data-action="purge"]').count()) === 0, 'Editor não vê "Apagar de vez"')

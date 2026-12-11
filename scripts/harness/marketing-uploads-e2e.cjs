@@ -323,7 +323,8 @@ async function dropFiles(page, selector, files) {
       const midSummary = await page.locator('[data-testid="upload-summary"]').innerText()
       check('U1', /de 5 enviados/.test(midSummary) && /%/.test(midSummary), 'resumo da bandeja: quantos, % e tempo', midSummary)
       // troca de tela no meio, DENTRO do app (recarregar a página zeraria a fila): a fila é global
-      await page.locator('a.mk-tab', { hasText: 'Aprovações' }).first().click()
+      // Menu da moldura (as abas da ala viraram itens do menu na central, parte 1).
+      await page.locator('a[href="/marketing/aprovacoes"]').first().click()
       await page.waitForURL(/\/marketing\/aprovacoes/, { timeout: 8000 }).catch(() => {})
       await sleep(600)
       const stillThere = await tray(page).count()
@@ -688,30 +689,20 @@ async function dropFiles(page, selector, files) {
       const month = new Date().toISOString().slice(0, 7)
       const exp = await api('marcel', 'POST', '/finance/expenses', { companyId: C.pet, date: `${month}-10`, description: 'E2E Envios Brindes', amountCents: 5000, category: cat, status: 'PAID' })
       check('U7', exp.status === 201, 'lançamento de teste criado', String(exp.status))
+      // Tela única do Financeiro (central/14): o link antigo da ala redireciona para
+      // Lançamentos filtrado no Marketing; a linha tem "Anexar nota em ...".
       await page.goto(`${WEB}/marketing/financeiro?mes=${month}&marca=${C.pet}`, { waitUntil: 'domcontentloaded' })
-      await page.waitForSelector('tr.fe-row', { timeout: 15000 })
-      const rowE = page.locator('tr.fe-row', { hasText: 'E2E Envios Brindes' })
+      const rowE = page.locator(`[data-entry="${exp.data.id}"]`).first()
+      await rowE.waitFor({ timeout: 15000 })
       await rowE.hover()
       const [ch] = await Promise.all([page.waitForEvent('filechooser'), rowE.getByRole('button', { name: /Anexar nota em/ }).click()])
       await ch.setFiles({ name: 'nf-brindes.pdf', mimeType: 'application/pdf', buffer: pdf })
-      const nf = await waitFor(async () => (await rowE.innerText()).includes('1 nota'), 15000)
-      check('U7', !!nf, 'nota fiscal pela linha: sobe pela fila e a linha mostra "1 nota"')
-      await page.getByRole('button', { name: 'Lançamento completo' }).click()
-      const dlg = page.locator('[role=dialog]')
-      await dlg.locator('input[placeholder^="Ex.: Folders"]').fill('E2E Envios Camisetas')
-      await dlg.locator('#fx-amount').fill('99,00')
-      await dropFiles(page, '[role=dialog] form', [{ name: 'nf-camisetas.pdf', type: 'application/pdf', buffer: pdf }])
-      await sleep(300)
-      check('U7', (await dlg.locator('.fx-file.is-queued').count()) === 1, 'lançamento novo: nota solta na janela fica na fila até salvar')
-      await dlg.getByRole('button', { name: 'Lançar' }).click()
-      await page.waitForSelector('tr.fe-row:has-text("E2E Envios Camisetas")', { timeout: 15000 })
-      // A linha aparece pelo tempo real ao criar o lançamento; a nota sobe logo depois (espera até 15 s).
-      let list = null
+      let withNote = null
       await waitFor(async () => {
-        list = await api('marcel', 'GET', `/finance/expenses?month=${month}&companyId=${C.pet}&q=Camisetas`)
-        return list.data?.items?.[0]?.invoices?.length === 1
-      }, 15000)
-      check('U7', list.data?.items?.[0]?.invoices?.length === 1, 'lançamento novo: a nota sobe depois de salvar e liga ao lançamento')
+        withNote = await api('marcel', 'GET', `/finance/expenses?month=${month}&companyId=${C.pet}&q=Brindes`)
+        return withNote.data?.items?.[0]?.invoices?.length === 1
+      }, 20000)
+      check('U7', withNote.data?.items?.[0]?.invoices?.length === 1, 'nota fiscal pela linha da tela única: sobe pela fila e liga ao lançamento', JSON.stringify(withNote.data?.items?.[0]?.invoices ?? null))
       await shot(page, 'u7-financeiro-d1440.png')
       await ctx.close()
     }

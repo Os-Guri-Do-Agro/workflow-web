@@ -712,6 +712,15 @@ function ddmm(ymd: string) {
   text-underline-offset: 2px;
 }
 
+/* Celular: alvo de toque de 44 px (a linha do texto continua a mesma). */
+@media (max-width: 640px) {
+  .ap__fin-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
 .ap__count {
   color: var(--text-3);
   font-size: 12px;
