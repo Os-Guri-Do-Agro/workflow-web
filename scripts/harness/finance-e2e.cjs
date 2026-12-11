@@ -482,7 +482,10 @@ async function partConfig() {
     const { ctx, page, bad, errors } = await open('nicolas', `/financeiro/configuracoes?empresa=${C.emmitec}&aba=equipe`)
     await page.locator('[data-testid="bootstrap-note"]').waitFor({ timeout: 10000 })
     check('config', !page.url().includes('empresa='), 'o ?empresa= do aviso escolhe a empresa e sai da URL')
-    check('config', (await page.locator('.fsv-tab').count()) === 1, 'empresa sem ninguém: só a aba Equipe')
+    // Uma aba só (a Equipe): sem a barra de abas (spec central/15, C5).
+    check('config', (await page.locator('.fsv-tab').count()) === 0, 'empresa sem ninguém: só a Equipe, sem a barra de abas')
+    // "O que cada papel pode" abre e fecha; começa aberto porque ninguém cuida do financeiro.
+    check('config', (await page.locator('[data-testid="roles-legend"][open]').count()) === 1, 'ninguém cuida do financeiro: "O que cada papel pode" já vem aberto')
     const roles = await txt(page.locator('.fst-roles'))
     check('config', roles.includes('inclusive os pagamentos de notas às pessoas') && roles.includes('Não abre as notas fiscais'), 'a Equipe explica que a Leitura vê os pagamentos de notas, sem abrir as notas', roles)
     await shot(page, 'configuracoes-primeiro-responsavel-light-d1440', false)
@@ -543,7 +546,9 @@ async function partConfig() {
     {
       const lu = await open('luis', `/financeiro/configuracoes?empresa=${C.emmitec}&aba=equipe`)
       await lu.page.locator('[data-testid="admin-team-note"]').waitFor({ timeout: 10000 })
-      check('config', (await lu.page.locator('.fsv-tab').count()) === 1, 'Admin sem ser Responsável: só a aba Equipe, com o aviso')
+      check('config', (await lu.page.locator('.fsv-tab').count()) === 0, 'Admin sem ser Responsável: só a Equipe (sem a barra de abas), com o aviso')
+      // A empresa já tem Responsável: a legenda dos papéis começa fechada.
+      check('config', (await lu.page.locator('[data-testid="roles-legend"]:not([open])').count()) === 1, 'com Responsável: "O que cada papel pode" começa fechado')
       check('config', (await lu.page.locator('.fst-num').count()) === 0, 'Admin sem ser Responsável: sem valor combinado na tela')
       await pickOption(lu.page, lu.page.locator(`[data-user="${U.luis}"]`).getByRole('combobox'), 'Responsável: cuida de tudo')
       await waitFor(async () => (await lu.page.locator('[data-testid="admin-team-note"]').count()) === 0, 8000)

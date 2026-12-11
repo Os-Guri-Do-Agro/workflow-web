@@ -578,6 +578,24 @@ async function main() {
     check('D3', del.status === 200 && trash.data.recurring.some((r) => r.id === r1.data.id) && kept.rows[0].n === 1, 'regra na lixeira; o lançamento já gerado fica', [del.status, kept.rows[0].n])
     const res = await api(T.nicolas, 'POST', `/finance/recurring/${r1.data.id}/restore`)
     check('D3', res.status === 200 && res.data.monthState === 'LAUNCHED', 'restaurar a regra', res.data?.monthState)
+
+    // D4 (spec central/15, D8): "Lançar pendentes do mês" pela API do Financeiro, com a regra do cron.
+    // Tira o lançamento do mês (de verdade) para a regra voltar a ficar pendente.
+    await db.query('DELETE FROM "FinanceEntry" WHERE "recurringId"=$1', [r1.data.id])
+    const g1 = await api(T.nicolas, 'POST', '/finance/recurring/generate', { companyIds: [pet] })
+    const row = await db.query('SELECT status, "paidAt", date FROM "FinanceEntry" WHERE "recurringId"=$1', [r1.data.id])
+    check(
+      'D4',
+      g1.status === 200 && g1.data.month === thisMonth && g1.data.created >= 1 && row.rowCount === 1 && row.rows[0].status === 'PLANNED' && row.rows[0].paidAt === null && row.rows[0].date === want,
+      'Lançar pendentes (Responsável): lança o mês da regra como a pagar, na data da regra',
+      [g1.status, g1.data, row.rows],
+    )
+    const g2 = await api(T.nicolas, 'POST', '/finance/recurring/generate', { companyIds: [pet] })
+    const n2 = await db.query('SELECT count(*)::int AS n FROM "FinanceEntry" WHERE "recurringId"=$1', [r1.data.id])
+    check('D4', g2.status === 200 && g2.data.created === 0 && g2.data.existing >= 1 && n2.rows[0].n === 1, 'rodar de novo não duplica (o que já tinha vem em `existing`)', [g2.data, n2.rows[0]])
+    const gd = await api(T.diretoria, 'POST', '/finance/recurring/generate', { companyIds: [pet] })
+    const gl = await api(T.luis, 'POST', '/finance/recurring/generate', { companyIds: [pet] })
+    check('D4', gd.status === 403 && gl.status === 404, 'Lançar pendentes: Visualizador da ala 403, sem papel 404', [gd.status, gl.status, msg(gd)])
   }
 
   // ── E. Orçamento ───────────────────────────────────────────────────────────

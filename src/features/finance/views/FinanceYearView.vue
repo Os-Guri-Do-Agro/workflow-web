@@ -45,7 +45,8 @@ const totals = computed(() => {
   return { income: t?.income ?? z, expense: t?.expense ?? z, balance: t?.balance ?? z }
 })
 const empty = computed(() => !!y.value && !income.value.length && !expense.value.length)
-const cell = (v: number) => (v ? centsPlain(v) : '-')
+/** Zero fica em branco, sem a parede de traços (spec central/15, C3, a mesma regra da aba Mês). */
+const cell = (v: number) => (v ? centsPlain(v) : '')
 
 /**
  * Tela estreita (celular, tablet): a grade abre com o mês corrente à vista,
@@ -143,7 +144,7 @@ watch(
           <tfoot>
             <tr class="fyv-balance">
               <th class="fyv-first" scope="row">Saldo</th>
-              <td v-for="(v, i) in totals.balance" :key="i" class="mk-num" :class="{ 'fin-neg': v < 0 }">{{ v ? centsPlain(v) : '-' }}</td>
+              <td v-for="(v, i) in totals.balance" :key="i" class="mk-num" :class="{ 'fin-neg': v < 0 }">{{ cell(v) }}</td>
               <td class="mk-num fyv-total" :class="{ 'fin-neg': sum(totals.balance) < 0 }">{{ centsPlain(sum(totals.balance)) }}</td>
             </tr>
           </tfoot>

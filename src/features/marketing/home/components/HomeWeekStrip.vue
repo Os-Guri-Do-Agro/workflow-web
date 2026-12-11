@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /**
  * "Esta semana" do Painel: segunda a domingo, as publicações de cada dia. No
- * computador é uma faixa de 7 colunas; no celular, uma lista de dias.
+ * computador é uma faixa de 7 colunas; no celular, uma lista de dias. Semana
+ * sem nada vira uma linha só ("Nada publicado nesta semana" e o calendário),
+ * em vez de 7 colunas de "Nada" (spec central/15, C9).
  */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -28,7 +30,14 @@ const days = computed(() =>
 </script>
 
 <template>
-  <section class="mk-panel hws" data-section="semana">
+  <section v-if="!cards.length" class="mk-panel hws hws--empty" data-section="semana" data-empty>
+    <p class="hws__empty">
+      <strong class="hws__empty-title">Esta semana</strong>
+      <span class="hws__empty-text">Nada publicado nesta semana.</span>
+      <RouterLink :to="calendarTo" class="hws__more">Abrir calendário</RouterLink>
+    </p>
+  </section>
+  <section v-else class="mk-panel hws" data-section="semana">
     <header class="mk-panel__head">
       Esta semana
       <span class="hws__count">{{ cards.length }} {{ cards.length === 1 ? 'publicação' : 'publicações' }}</span>
@@ -88,6 +97,31 @@ const days = computed(() =>
 
 .hws__more:hover {
   text-decoration: underline;
+}
+
+.hws__more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Semana vazia: uma linha, no lugar do cabeçalho e das 7 colunas. */
+.hws__empty {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.hws__empty-title {
+  font-weight: 700;
+}
+
+.hws__empty-text {
+  color: var(--text-3);
 }
 
 .hws__days {
@@ -239,6 +273,12 @@ const days = computed(() =>
 
   .hws__none {
     padding-top: 4px;
+  }
+
+  .hws__more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 </style>

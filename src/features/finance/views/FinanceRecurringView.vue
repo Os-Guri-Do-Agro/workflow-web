@@ -7,9 +7,8 @@ import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
 import { isRefreshingList, useDelayedFlag, useOptimisticMutation } from '@/composables/ux'
 import { useToast } from '@/composables/useToast'
-import { deleteRecurring, restoreRecurring } from '@/service/finance/finance-service'
+import { deleteRecurring, generateRecurringNow, restoreRecurring } from '@/service/finance/finance-service'
 import type { FinanceRecurring } from '@/service/finance/finance-types'
-import { generateRecurring } from '@/service/marketing/marketing-finance'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
 import FinanceTabs from '../components/FinanceTabs.vue'
@@ -19,7 +18,7 @@ import { useFinanceMe } from '../composables/useFinanceMe'
 import { financeKeys, useFinanceInvalidate, useRecurring } from '../composables/useFinanceQueries'
 import { useCompanyScope } from '../composables/useFinanceScope'
 import { entriesOrigin } from '../entries-filter'
-import { markLaunched, pendingLaunches, pendingRules, type PendingLaunch } from '../entries-quick'
+import { launchableRules, launchStatusText, markLaunched, pendingRules } from '../entries-quick'
 import { currentYm, formatCents, monthLabel, monthShort, plural, signedCents } from '../finance-labels'
 import { LEDGER_TABS } from '../finance-tabs'
 import { canCreateIn, ledgerCompanies, onlyMarketing } from '../ledger-scope'
@@ -38,12 +37,12 @@ import { canCreateIn, ledgerCompanies, onlyMarketing } from '../ledger-scope'
  * linha (`canEdit`, `canDelete`). Com `?origem=marketing` a lista fica só nas
  * regras do Marketing (a mesma URL da aba Lançamentos).
  *
- * "Lançar pendentes do mês" (acabamento da spec central/14): a API do
- * Financeiro não tem rota de gerar na hora (só o cron das 6h e a criação da
- * regra). A fachada da ala tem (`POST /marketing/g/:grupo/finance/recurring/generate`,
- * Editor da ala em diante), então o botão lança só as regras pendentes do
- * Marketing dos grupos em que a pessoa edita, por grupo e marca. As da empresa
- * esperam o cron, e o aviso diz isso.
+ * "Lançar pendentes do mês" (spec central/15, D8): uma regra só. O botão chama
+ * `POST /finance/recurring/generate`, que lança o mês corrente das regras que
+ * a pessoa edita (Responsável na empresa, ou Editor da ala na marca) com a
+ * MESMA função do cron das 6h: a pagar (ou a receber), na data da regra. É
+ * idempotente, e o aviso diz quantos lançou e quantos já estavam lançados. As
+ * regras que a pessoa só lê esperam o cron, e o aviso diz isso.
  */
 /** Abaixo de 900 px (celular e tablet) a tabela vira lista de cartões: a coluna do valor nunca some na rolagem. */
 const compact = useCompactViewport()
@@ -124,43 +123,65 @@ function remove(r: FinanceRecurring) {
 const toast = useToast()
 /** O mês da situação das regras (o "hoje" da API, em Brasília). */
 const month = currentYm()
-/** Grupos da ala em que a pessoa lança (Editor em diante): a rota de lançar pendentes é da ala. */
-const editableGroups = computed(() => new Set(fin.me.value.marketing.filter((g) => g.canEdit).map((g) => g.groupId)))
 const pending = computed(() => pendingRules(rules.value))
-const launches = computed(() => pendingLaunches(rules.value, editableGroups.value))
-const launchCount = computed(() => launches.value.reduce((n, l) => n + l.ruleIds.length, 0))
+/** As pendentes que a pessoa edita: é o que o botão lança (a regra U8 da linha). */
+const launchable = computed(() => launchableRules(rules.value))
+const launchCount = computed(() => launchable.value.length)
 const pendingNames = computed(() => {
   const names = pending.value.map((r) => r.description)
   return names.length > 3 ? `${names.slice(0, 3).join(', ')} e mais ${names.length - 3}` : names.join(', ')
 })
 const pendingHint = computed(() => {
   if (!launchCount.value) return 'Eles entram sozinhos no lançamento automático das 6h.'
-  if (launchCount.value < pending.value.length) return 'O botão lança os do Marketing; os outros entram sozinhos às 6h.'
-  return ''
+  const as = launchStatusText(launchable.value)
+  if (launchCount.value < pending.value.length) return `O botão lança os que você edita, como ${as}; os outros entram sozinhos às 6h.`
+  return `Entram como ${as}, igual ao lançamento automático das 6h.`
 })
 
-/** Otimista (X2): a situação vira "Lançado" na hora; se a ala recusar, volta e explica. */
+interface LaunchInput {
+  ids: Set<string>
+  kinds: Pick<FinanceRecurring, 'kind'>[]
+  groups: string[]
+}
+
+/**
+ * Otimista (X2): a situação vira "Lançado" na hora; se a API recusar, volta e
+ * explica. A rota lança o mês corrente das regras que a pessoa edita, nas
+ * empresas da tela (as que ela edita) e, com `?origem=marketing`, só as do
+ * Marketing: é o mesmo recorte da lista.
+ */
 const launch = useOptimisticMutation({
-  mutationFn: async (list: PendingLaunch[]) => {
-    const done = await Promise.all(list.map((l) => generateRecurring(l.groupId, month, l.companyId)))
-    return done.reduce((n, r) => n + (r?.created ?? 0), 0)
-  },
-  optimistic: (list) => {
-    const ids = new Set(list.flatMap((l) => l.ruleIds))
-    return [{ queryKey: ['finance', 'recurring'], update: (rows: FinanceRecurring[]) => markLaunched(rows, ids) }]
-  },
+  mutationFn: (_v: LaunchInput) =>
+    generateRecurringNow({
+      companyIds: creatable.value.map((c) => c.companyId),
+      origin: onlyMarketingRules.value ? 'marketing' : undefined,
+    }),
+  optimistic: (v) => [{ queryKey: ['finance', 'recurring'], update: (rows: FinanceRecurring[]) => markLaunched(rows, v.ids) }],
   // Os lançamentos novos mudam a lista, as somas e a Visão geral.
   invalidate: [financeKeys.all],
   error: 'Não deu para lançar os recorrentes. A lista voltou como estava.',
-  onSuccess: (created, list, queryClient) => {
-    for (const g of new Set(list.map((l) => l.groupId))) void queryClient.invalidateQueries({ queryKey: ['marketing', g] })
+  onSuccess: (r, v, queryClient) => {
+    // O Painel e o Orçamento da ala leem o mesmo livro.
+    for (const g of v.groups) void queryClient.invalidateQueries({ queryKey: ['marketing', g] })
+    const when = monthLabel(r.month || month)
+    const already = r.existing ? `; ${plural(r.existing, 'já estava lançado', 'já estavam lançados')}` : ''
     toast.success(
-      created
-        ? `${plural(created, 'recorrente lançado', 'recorrentes lançados')} em ${monthLabel(month)}.`
-        : `Os recorrentes de ${monthLabel(month)} já estavam lançados.`,
+      r.created
+        ? `${plural(r.created, 'recorrente lançado', 'recorrentes lançados')} em ${when}, como ${launchStatusText(v.kinds)}${already}.`
+        : `Os recorrentes de ${when} já estavam lançados. Nada foi duplicado.`,
     )
   },
 })
+
+function launchPending() {
+  const list = launchable.value
+  if (!list.length || launch.isPending.value) return
+  launch.mutate({
+    ids: new Set(list.map((r) => r.id)),
+    kinds: list.map((r) => ({ kind: r.kind })),
+    groups: [...new Set(list.map((r) => r.marketing?.groupId).filter((g): g is string => !!g))],
+  })
+}
 
 const MONTH_STATE: Record<string, string> = {
   LAUNCHED: 'Lançado',
@@ -226,7 +247,7 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
           class="mk-btn mk-btn--primary"
           data-testid="launch-pending"
           :disabled="launch.isPending.value"
-          @click="launch.mutate(launches)"
+          @click="launchPending"
         >
           {{ launch.isPending.value ? 'Lançando...' : 'Lançar pendentes do mês' }}
         </button>

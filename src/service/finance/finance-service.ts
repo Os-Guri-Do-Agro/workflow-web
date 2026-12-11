@@ -24,6 +24,7 @@ import type {
   MyNotePatch,
   MyNotes,
   NoteStatus,
+  RecurringGenerateResult,
   RecurringInput,
   TeamNotes,
   UploadTicket,
@@ -252,6 +253,22 @@ export async function restoreRecurring(id: string): Promise<void> {
   await api.post(`/finance/recurring/${id}/restore`)
 }
 
+/**
+ * "Lançar pendentes do mês" (spec central/15, D8): o mês corrente das regras
+ * que a pessoa edita, com a mesma regra do cron das 6h (a pagar ou a
+ * receber). Idempotente: rodar de novo não duplica.
+ */
+export async function generateRecurringNow(input: {
+  companyIds?: string[]
+  origin?: 'marketing'
+}): Promise<RecurringGenerateResult> {
+  const body: Record<string, unknown> = {}
+  if (input.companyIds?.length) body.companyIds = input.companyIds
+  if (input.origin) body.origin = input.origin
+  const { data } = await api.post<RecurringGenerateResult>('/finance/recurring/generate', body)
+  return { month: data.month, created: data.created ?? 0, existing: data.existing ?? 0, entryIds: data.entryIds ?? [] }
+}
+
 export async function listBudgets(companyId: string, year: number): Promise<FinanceBudget[]> {
   const { data } = await api.get<FinanceBudget[] | { items: FinanceBudget[] }>('/finance/budgets', {
     params: { companyId, year },
@@ -423,7 +440,7 @@ export async function listTeamNotes(params: {
   userId?: string | null
 }): Promise<TeamNotes> {
   const { data } = await api.get<TeamNotes>('/finance/notes', { params: clean(params) })
-  return { items: data?.items ?? [], expected: data?.expected ?? [] }
+  return { items: data?.items ?? [], expected: data?.expected ?? [], senders: data?.senders ?? [] }
 }
 
 export async function getNote(id: string): Promise<FiscalNoteDetail> {

@@ -596,6 +596,124 @@
   }
 }
 
+/*
+ * Menu do período (`PeriodNav` com o slot `menu`, spec central/15, C2). O
+ * popover vai para o body (portal), então o desenho mora aqui, global, como
+ * o `.dd-menu`. No celular o mesmo conteúdo vai na folha de baixo.
+ */
+.fm-period-pop {
+  z-index: 3000;
+  width: min(320px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text);
+}
+
+.fm-pmenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fm-pmenu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fm-pmenu__item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.fm-pmenu__item[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.fm-pmenu__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.fm-pmenu__hint {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.fm-pmenu__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.fm-pmenu__range {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+
+.fm-pmenu__title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.fm-pmenu__dates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fm-pmenu__dates .mk-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Menu "⋯" das ações da tela no celular (Lixeira, Excel...): base `.dd-menu`. */
+.fm-more-menu {
+  min-width: 220px;
+}
+
+.fm-more-menu .dd-item {
+  min-height: 44px;
+  font-size: 13px;
+}
+
+.fm-more-menu .dd-item[data-disabled] {
+  color: var(--text-4);
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .fm-pmenu__item {
+    min-height: 44px;
+  }
+
+  .fm-pmenu__range {
+    padding-inline: 4px;
+  }
+}
+
 /* Retorno imediato ao toque (spec central/09, X1): botões do módulo, do
    formulário da nota e do painel da nota afundam um pouco ao pressionar. */
 :is(.fm-page, .fm-sheet, .ndp) :is(.mk-btn, .mk-icon-btn, .fm-card) {

@@ -25,6 +25,7 @@ import { useFinanceInvalidate, useNoteDetail, useTeamNotes } from '../composable
 import { useCompanyScope, useCompetenceParam, useQueryPatch } from '../composables/useFinanceScope'
 import { noteStatusFrom } from '../entries-filter'
 import { dateTimeBr, daysFromToday, dayBr, formatCents, monthLabel, monthTitle, plural, previousYm, relativeDay } from '../finance-labels'
+import { noExpectedText, pendingNoteText, sendersSummary, teamCompanyOf } from '../notes-senders'
 
 /**
  * Notas fiscais da equipe (`/financeiro/notas`, só quem cuida do financeiro;
@@ -74,6 +75,18 @@ const counts = computed(() => {
 const missing = computed(() =>
   expected.value.filter((x) => x.status === 'MISSING').sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name)),
 )
+
+/**
+ * Quem está marcado como "envia nota" (spec central/15, C6): as esperadas só
+ * levam quem aceitou e já está na cobrança; o quadro conta também quem espera
+ * o aceite e quem só começa depois, e leva à Equipe.
+ */
+const senders = computed(() => sendersSummary(list.data.value?.senders ?? [], competence.value))
+const pendingLine = computed(() => pendingNoteText(senders.value))
+const teamLink = computed(() => {
+  const id = teamCompanyOf(senders.value) ?? (scope.companyIds.value.length === 1 ? scope.companyIds.value[0] : null)
+  return { name: 'finance-settings', query: id ? { empresa: id } : {} }
+})
 
 // ── Seleção e lote ──
 const selected = ref<Set<string>>(new Set())
@@ -219,7 +232,14 @@ const sentLate = (n: FiscalNote) => n.dueDate && n.status !== 'PAID' && daysFrom
                 </ul>
               </div>
               <p v-else-if="counts.expected" class="fm-sub fnv-allin">Todo mundo que envia nota já mandou a de {{ monthLabel(competence) }}.</p>
-              <p v-else class="fm-sub fnv-allin">Ninguém está marcado como "envia nota" nestas empresas. Marque em Configurações, Equipe.</p>
+              <p v-else class="fm-sub fnv-allin" data-testid="senders-state" :data-marked="senders.marked" :data-pending="senders.pending.length">
+                {{ noExpectedText(senders, competence) }}
+                <RouterLink class="fm-link" :to="teamLink">{{ senders.marked ? 'Ver na Equipe' : 'Marcar na Equipe' }}</RouterLink>
+              </p>
+              <p v-if="counts.expected && pendingLine" class="fm-sub fnv-allin" data-testid="senders-pending">
+                {{ pendingLine }}
+                <RouterLink class="fm-link" :to="teamLink">Ver na Equipe</RouterLink>
+              </p>
             </template>
           </div>
         </section>

@@ -176,7 +176,8 @@ const noteCategoryItems = computed(() => selectItems(clean(draft.expenseCategori
       <CompanyChips :companies="companies" :selected="scope.selected.value" single label="Empresa" @toggle="scope.only" />
     </template>
 
-    <nav class="fsv-tabs" role="tablist" aria-label="Configurações do financeiro">
+    <!-- Uma aba só (Admin sem ser Responsável: só a Equipe): sem barra de abas (spec central/15, C5). -->
+    <nav v-if="visibleTabs.length > 1" class="fsv-tabs" role="tablist" aria-label="Configurações do financeiro">
       <button
         v-for="t in visibleTabs"
         :key="t.key"

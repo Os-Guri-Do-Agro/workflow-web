@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Info, ShieldCheck, Users } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import { ChevronRight, Info, ShieldCheck, Users } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -41,6 +41,20 @@ const myId = computed(() => currentUser.value?.id ?? null)
 const members = useMembers(() => props.companyId)
 const rows = computed(() => members.data.value ?? [])
 const managers = computed(() => rows.value.filter((r) => r.financeRole === 'MANAGER').length)
+
+/**
+ * "O que cada papel pode" (spec central/15, C5): abre e fecha. Começa aberto só
+ * quando ninguém cuida do financeiro da empresa (é quando a escolha do papel
+ * importa); depois a pessoa decide e a tela não fecha sozinha.
+ */
+const nobodyManages = computed(() => props.access === 'first' || (!!members.data.value && managers.value === 0))
+const rolesOpen = ref(nobodyManages.value)
+watch(nobodyManages, (v) => {
+  if (v) rolesOpen.value = true
+})
+function onRolesToggle(event: Event) {
+  rolesOpen.value = (event.target as HTMLDetailsElement).open
+}
 
 const ROLE_ITEMS = [
   { value: 'MANAGER', label: `${ROLE_LABEL.MANAGER}: cuida de tudo` },
@@ -159,12 +173,18 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
       </p>
     </div>
 
-    <ul class="fst-roles" aria-label="O que cada papel faz">
-      <li><strong>{{ ROLE_LABEL.MANAGER }}:</strong> {{ ROLE_HINT.MANAGER }}</li>
-      <li><strong>{{ ROLE_LABEL.VIEWER }}:</strong> {{ ROLE_HINT.VIEWER }}</li>
-      <li><strong>Sem acesso:</strong> {{ ROLE_HINT.NONE }}</li>
-      <li class="fm-sub">Ser Admin da empresa não abre o financeiro, porque as notas mostram quanto cada pessoa recebe. O Admin define os papéis (inclusive o próprio) e isso fica no histórico.</li>
-    </ul>
+    <details class="fst-roles" :open="rolesOpen" data-testid="roles-legend" @toggle="onRolesToggle">
+      <summary class="fst-roles__sum">
+        <ChevronRight :size="14" class="fst-roles__chev" aria-hidden="true" />
+        O que cada papel pode
+      </summary>
+      <ul class="fst-roles__list">
+        <li><strong>{{ ROLE_LABEL.MANAGER }}:</strong> {{ ROLE_HINT.MANAGER }}</li>
+        <li><strong>{{ ROLE_LABEL.VIEWER }}:</strong> {{ ROLE_HINT.VIEWER }}</li>
+        <li><strong>Sem acesso:</strong> {{ ROLE_HINT.NONE }}</li>
+        <li class="fm-sub">Ser Admin da empresa não abre o financeiro, porque as notas mostram quanto cada pessoa recebe. O Admin define os papéis (inclusive o próprio) e isso fica no histórico.</li>
+      </ul>
+    </details>
 
     <Skeleton v-if="members.isLoading.value" type="text" :lines="5" />
     <LoadError
@@ -335,14 +355,68 @@ const companyRoleLabel = (role: string) => (role === 'ADMIN' ? 'Admin' : 'Membro
 }
 
 .fst-roles {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin: 0;
-  padding: 0 0 0 18px;
+  align-self: flex-start;
+  max-width: 100%;
   color: var(--text-2);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.fst-roles__sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 6px 2px 2px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.fst-roles__sum::-webkit-details-marker {
+  display: none;
+}
+
+.fst-roles__sum:hover {
+  color: var(--text);
+}
+
+.fst-roles__sum:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.fst-roles__chev {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+.fst-roles[open] .fst-roles__chev {
+  transform: rotate(90deg);
+}
+
+.fst-roles__list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 4px 0 0;
+  padding: 0 0 0 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fst-roles__chev {
+    transition: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .fst-roles__sum {
+    min-height: 44px;
+  }
 }
 
 .fst-person {

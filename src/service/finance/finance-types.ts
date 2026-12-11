@@ -468,9 +468,37 @@ export interface TeamExpected {
   status: ExpectedStatus
 }
 
+/**
+ * Quem está marcado como "envia nota" (spec central/15, C6). As `expected` só
+ * levam quem ACEITOU e já está na cobrança (auditoria M2); isto conta também
+ * quem espera o aceite, para o quadro não dizer "ninguém está marcado".
+ */
+export interface NoteSender {
+  userId: string
+  name: string
+  companyId: string
+  companyName: string
+  state: 'accepted' | 'pending' | 'declined'
+  /** Primeira competência cobrada (só de quem aceitou). */
+  start: string | null
+}
+
 export interface TeamNotes {
   items: FiscalNote[]
   expected: TeamExpected[]
+  /** API antiga não manda: `[]`. */
+  senders: NoteSender[]
+}
+
+/** `POST /finance/recurring/generate` (spec central/15, D8). */
+export interface RecurringGenerateResult {
+  /** O mês lançado ('YYYY-MM', o corrente em Brasília). */
+  month: string
+  /** Lançamentos criados agora, a pagar ou a receber. */
+  created: number
+  /** Regras que já tinham o lançamento do mês (inclusive na lixeira). */
+  existing: number
+  entryIds: string[]
 }
 
 export interface MyNoteInput {

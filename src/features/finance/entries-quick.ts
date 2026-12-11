@@ -267,10 +267,26 @@ export function pendingRules(rules: readonly FinanceRecurring[]): FinanceRecurri
 }
 
 /**
- * O que o "Lançar pendentes do mês" lança: as regras pendentes do Marketing dos
- * grupos em que a pessoa é Editor da ala, por grupo e marca (a rota da ala
- * recorta pela marca, então só sai o que está na tela). As da empresa não têm
- * rota de lançar na hora: nascem no cron das 6h.
+ * O que o "Lançar pendentes do mês" lança desde a spec central/15 (D8): as
+ * regras pendentes que a pessoa EDITA (Responsável da empresa, ou Editor da ala
+ * na marca: o `canEdit` da linha, a regra U8 da API). A rota
+ * `POST /finance/recurring/generate` lança o mês com a mesma função do cron.
+ */
+export function launchableRules(rules: readonly FinanceRecurring[]): FinanceRecurring[] {
+  return pendingRules(rules).filter((r) => r.canEdit === true)
+}
+
+/** "a pagar", "a receber" ou os dois, conforme o que vai ser lançado. */
+export function launchStatusText(rules: readonly Pick<FinanceRecurring, 'kind'>[]): string {
+  const income = rules.some((r) => r.kind === 'INCOME')
+  const expense = rules.some((r) => r.kind !== 'INCOME')
+  return income && expense ? 'a pagar ou a receber' : income ? 'a receber' : 'a pagar'
+}
+
+/**
+ * Regra antiga do botão (antes da spec central/15): só as regras do Marketing,
+ * pela rota da ala, por grupo e marca. A tela não usa mais; fica porque
+ * `scripts/harness/financeiro-lancamentos.test.mjs` ainda confere a função.
  */
 export function pendingLaunches(rules: readonly FinanceRecurring[], editableGroups: ReadonlySet<string>): PendingLaunch[] {
   const out = new Map<string, PendingLaunch>()

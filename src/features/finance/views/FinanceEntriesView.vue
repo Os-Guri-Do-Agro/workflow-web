@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import {
-  AlertTriangle,
   ArrowDown,
-  CalendarRange,
   ArrowDownRight,
   ArrowUp,
   ArrowUpRight,
@@ -12,8 +11,8 @@ import {
   FileArchive,
   FileSpreadsheet,
   FileText,
-  FileWarning,
   Megaphone,
+  MoreHorizontal,
   Paperclip,
   Plus,
   Receipt,
@@ -24,7 +23,7 @@ import {
   Upload,
   X,
 } from 'lucide-vue-next'
-import AppSelect from '@/components/ui/AppSelect.vue'
+import BottomSheet from '@/components/ui/BottomSheet.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
@@ -36,8 +35,10 @@ import { blobErrorMessage, bulkEntries, DEFAULT_SETTINGS, downloadEntriesXlsx, r
 import type { EntriesPage, EntryFilter, EntryKind, EntrySort, EntryStatus, FinanceEntry } from '@/service/finance/finance-types'
 import { downloadFinanceFile, type FinanceFileKind } from '@/service/marketing/marketing-finance'
 import { useFinanceOptions } from '../../marketing/finance/useFinance'
-import { asText, selectItems } from '../../marketing/select-items'
+import { selectItems } from '../../marketing/select-items'
 import CompanyChips from '../components/CompanyChips.vue'
+import CompanySelect from '../components/CompanySelect.vue'
+import EntriesFilterControls from '../components/EntriesFilterControls.vue'
 import EntryDialog from '../components/EntryDialog.vue'
 import EntryQuickLine from '../components/EntryQuickLine.vue'
 import FinancePage from '../components/FinancePage.vue'
@@ -65,11 +66,14 @@ import {
 import { isPendingEntry } from '../entries-quick'
 import { restoreOutcome, splitTrashable, trashKeptNote, trashMessage, withoutEntries } from '../entries-trash'
 import {
+  addMonths,
+  currentYm,
   dayBr,
   entryStatusLabel,
   formatCents,
   monthBounds,
   monthTitle,
+  MONTH_SHORT,
   plural,
   signedCents,
   todayYmd,
@@ -102,6 +106,16 @@ import { canCreateIn, ledgerCompanies, onlyMarketing, trashCompanyIds } from '..
  * - nota solta em cima da linha, ou o botão "Anexar nota" dela
  *   (`useEntryInvoiceDrop`): no de marketing vira a nota da ala, no resto vira
  *   anexo do lançamento, e o "sem nota" sai quando ela chega.
+ *
+ * Acabamento (spec central/15):
+ * - C1, celular (até 640 px): a lista aparece logo. O título leva só o "+" e o
+ *   menu "⋯" (Lixeira, Excel e, no Marketing de um grupo, PDF e notas); a
+ *   empresa (select) e o mês dividem uma linha; a busca e "Filtros" outra. O
+ *   botão Filtros abre a folha com Tipo, Vencidos, Origem, Situação, Categoria
+ *   (e Centro de custo e Sem nota quando valem) e mostra quantos estão ligados.
+ * - C2, computador: "Outro período" saiu da linha de filtros e virou opção do
+ *   menu do mês (o rótulo do mês abre o menu). Os dois campos de data seguem
+ *   nativos, com `aria-label` "De" e "Até".
  */
 // Bandeja "Envios" da ala: só desce para quem anexa nota pela fila da ala.
 const UploadTray = defineAsyncComponent(() => import('../../marketing/uploads/UploadTray.vue'))
@@ -117,7 +131,7 @@ const invalidate = useFinanceInvalidate()
 /** Empresas com papel e marcas da ala (a mesma lista do pré-carregamento da rota). */
 const book = computed(() => ledgerCompanies(fin.me.value))
 const scope = useCompanyScope(book)
-const { month, isDefault, shift } = useMonthParam()
+const { month, isDefault, shift, setMonth } = useMonthParam()
 const q = (key: string) => (typeof route.query[key] === 'string' ? (route.query[key] as string) : '')
 
 const roleOf = (companyId: string) => book.value.find((c) => c.companyId === companyId)?.role ?? null
@@ -143,9 +157,34 @@ const periodLabel = computed(() => {
   if (!r) return monthTitle(month.value)
   return r.from === r.to ? dayBr(r.from, true) : `${dayBr(r.from, true)} a ${dayBr(r.to, true)}`
 })
+/** No celular o mês divide a linha com a empresa: "Dez 2026", "01/12 a 15/12", "Vencidos". */
+const periodShort = computed(() => {
+  if (overdueOnly.value) return 'Vencidos'
+  const r = customRange.value
+  if (!r) return `${MONTH_SHORT[Number(month.value.slice(5, 7)) - 1] ?? ''} ${month.value.slice(0, 4)}`
+  return r.from === r.to ? dayBr(r.from) : `${dayBr(r.from)} a ${dayBr(r.to)}`
+})
 function shiftPeriod(n: number) {
   if (customRange.value || overdueOnly.value) void patch({ de: null, ate: null, vencidos: null, pagina: null })
   shift(n)
+}
+
+// ── Menu do mês (C2): atalhos e "Outro período" ──
+const thisMonth = currentYm()
+const lastMonth = addMonths(thisMonth, -1)
+/** Mês inteiro na tela (sem período à mão nem "Vencidos"). */
+const wholeMonth = computed(() => !customRange.value && !overdueOnly.value)
+function pickMonth(ym: string) {
+  void patch({ mes: ym === thisMonth ? null : ym, de: null, ate: null, vencidos: null, pagina: null })
+}
+function setRangeFrom(value: string) {
+  void patch({ de: value || null, ate: q('ate') || value || null, vencidos: null, pagina: null })
+}
+function setRangeTo(value: string) {
+  void patch({ ate: value || null, de: q('de') || value || null, vencidos: null, pagina: null })
+}
+function clearRange() {
+  void patch({ de: null, ate: null, pagina: null })
 }
 
 // ── Filtros ──
@@ -200,18 +239,26 @@ const CLEAR_ALL = {
 }
 function clearFilters() {
   search.value = ''
-  rangeOpen.value = false
   void patch(CLEAR_ALL)
 }
-const selectFilterCount = computed(
-  () => [status.value, q('categoria'), q('centro'), customRange.value, marketingOnly.value ? null : origin.value].filter(Boolean).length,
+/**
+ * Quantos filtros da folha "Filtros" estão ligados (o número do botão no
+ * celular). Busca e período ficam à vista na tela, então não contam aqui.
+ */
+const filterCount = computed(
+  () =>
+    [
+      kind.value,
+      overdueOnly.value,
+      marketingOnly.value ? null : origin.value,
+      status.value,
+      q('categoria'),
+      q('centro'),
+      mf.value.missingInvoice,
+    ].filter(Boolean).length,
 )
-const filtersOpen = ref(selectFilterCount.value > 0)
-/** De/até à mão fica atrás de "Outro período" (abre sozinho com um período na URL). */
-const rangeOpen = ref(!!customRange.value)
-watch(customRange, (r) => {
-  if (r) rangeOpen.value = true
-})
+/** Folha "Filtros" do celular (C1). */
+const filtersOpen = ref(false)
 
 const list = useEntries(filter, () => fin.access.value.book)
 /** Lista do filtro anterior na tela enquanto a nova chega: só o fio discreto no topo, nada pisca. */
@@ -259,23 +306,21 @@ const costCenterOptions = computed(() => {
 const showCostCenter = computed(() => !marketingOnly.value && costCenterOptions.value.length > 0)
 const categoryItems = computed(() => selectItems(categoryOptions.value, (c) => c, (c) => c, 'Todas as categorias'))
 const costCenterItems = computed(() => selectItems(costCenterOptions.value, (c) => c, (c) => c, 'Todos os centros'))
-const statusItems = [
-  { label: 'Pago e a pagar', value: '' },
-  { label: 'Só pagos ou recebidos', value: 'PAID' },
-  { label: 'Só a pagar ou a receber', value: 'PLANNED' },
-]
-/** Origem (spec central/14): o mesmo livro, recortado. Valor da URL em português. */
-const originItems = [
-  { label: 'Todas as origens', value: '' },
-  { label: 'Marketing', value: 'marketing' },
-  { label: 'Notas fiscais', value: 'notas' },
-  { label: 'Manual', value: 'manual' },
-]
-function setOrigin(value: string) {
-  // Sair do Marketing leva junto os filtros que só valem lá.
-  const leaving = value !== 'marketing'
-  void patch({ origem: value || null, pagina: null, ...(leaving ? { grupo: null, campanha: null, ativacao: null, semNota: null } : {}) })
-}
+/** O que os filtros (linha do computador ou folha do celular) leem: o estado da URL. */
+const filterProps = computed(() => ({
+  marketingOnly: marketingOnly.value,
+  inMarketing: inMarketing.value,
+  kind: kind.value,
+  overdue: overdueOnly.value,
+  missingInvoice: mf.value.missingInvoice,
+  origin: originParam(origin.value) ?? '',
+  status: status.value,
+  category: q('categoria'),
+  costCenter: q('centro'),
+  showCostCenter: showCostCenter.value,
+  categoryItems: categoryItems.value,
+  costCenterItems: costCenterItems.value,
+}))
 
 /** Filtros da ala na URL, em chips que se tiram (o nome sai da linha ou do grupo). */
 const marketingChips = computed(() => {
@@ -524,7 +569,47 @@ const emptyDescription = computed(() => {
     <template #tabs>
       <FinanceTabs :tabs="LEDGER_TABS" active="lancamentos" label="Lançamentos e recorrentes" />
     </template>
-    <template #actions>
+    <!-- Celular (C1): só o "+" e o "⋯" no título; a lista aparece logo. -->
+    <template v-if="isPhone" #actions>
+      <button
+        v-if="canCreate"
+        type="button"
+        class="mk-btn mk-btn--primary fen-add"
+        aria-label="Novo lançamento"
+        title="Novo lançamento"
+        data-testid="new-entry"
+        @click="openNew"
+      >
+        <Plus :size="20" aria-hidden="true" />
+      </button>
+      <DropdownMenuRoot>
+        <DropdownMenuTrigger as-child>
+          <button type="button" class="mk-icon-btn fen-more" aria-label="Mais ações" title="Mais ações" data-testid="entries-more">
+            <MoreHorizontal :size="20" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuPortal>
+          <DropdownMenuContent class="dd-menu fm-more-menu" align="end" :side-offset="4" :collision-padding="8">
+            <DropdownMenuItem v-if="trashIds.length" class="dd-item" data-testid="open-trash" @select="trashListOpen = true">
+              <Trash2 :size="15" aria-hidden="true" /> Lixeira
+            </DropdownMenuItem>
+            <DropdownMenuItem class="dd-item" :disabled="!!exporting || overdueOnly" @select="exportXlsx">
+              <FileSpreadsheet :size="15" aria-hidden="true" />
+              {{ exporting === 'xlsx' ? 'Gerando o Excel...' : overdueOnly ? 'Excel (escolha um período)' : 'Baixar em Excel' }}
+            </DropdownMenuItem>
+            <template v-if="alaExport">
+              <DropdownMenuItem class="dd-item" :disabled="!!exporting" data-testid="export-ala-pdf" @select="exportAla('pdf')">
+                <FileText :size="15" aria-hidden="true" /> {{ exporting === 'pdf' ? 'Gerando o PDF...' : 'PDF do Marketing no mês' }}
+              </DropdownMenuItem>
+              <DropdownMenuItem class="dd-item" :disabled="!!exporting" data-testid="export-ala-zip" @select="exportAla('zip')">
+                <FileArchive :size="15" aria-hidden="true" /> {{ exporting === 'zip' ? 'Juntando as notas...' : 'Notas do mês (.zip)' }}
+              </DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenuPortal>
+      </DropdownMenuRoot>
+    </template>
+    <template v-else #actions>
       <button v-if="trashIds.length" type="button" class="mk-btn" data-testid="open-trash" @click="trashListOpen = true">
         <Trash2 :size="15" aria-hidden="true" /> Lixeira
       </button>
@@ -544,81 +629,83 @@ const emptyDescription = computed(() => {
       </button>
     </template>
     <template #filters>
-      <CompanyChips :companies="book" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
-      <PeriodNav
-        :label="periodLabel"
-        :current="isDefault && !customRange && !overdueOnly"
-        @prev="shiftPeriod(-1)"
-        @next="shiftPeriod(1)"
-        @today="patch({ mes: null, de: null, ate: null, vencidos: null, pagina: null })"
-      />
+      <!-- Celular (C1): empresa (select) e mês dividem uma linha. Computador: chips e mês, como sempre. -->
+      <div class="fen-line" :class="{ 'is-phone': isPhone }">
+        <CompanySelect v-if="isPhone" :companies="book" :selected="scope.selected.value" @all="scope.setAll" @only="scope.only" />
+        <CompanyChips v-else :companies="book" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
+        <PeriodNav
+          :label="isPhone ? periodShort : periodLabel"
+          :current="isDefault && wholeMonth"
+          @prev="shiftPeriod(-1)"
+          @next="shiftPeriod(1)"
+          @today="pickMonth(thisMonth)"
+        >
+          <!-- C2: "Outro período" mora no menu do mês (o rótulo do mês abre o menu). -->
+          <template #menu="{ close }">
+            <div class="fm-pmenu">
+              <button type="button" class="fm-pmenu__item" :aria-pressed="wholeMonth && month === thisMonth" @click="pickMonth(thisMonth); close()">
+                Este mês <span class="fm-pmenu__hint">{{ monthTitle(thisMonth) }}</span>
+              </button>
+              <button type="button" class="fm-pmenu__item" :aria-pressed="wholeMonth && month === lastMonth" @click="pickMonth(lastMonth); close()">
+                Mês passado <span class="fm-pmenu__hint">{{ monthTitle(lastMonth) }}</span>
+              </button>
+              <div class="fm-pmenu__sep" role="separator" />
+              <div class="fm-pmenu__range" role="group" aria-label="Período personalizado">
+                <span class="fm-pmenu__title">Outro período</span>
+                <div class="fm-pmenu__dates">
+                  <input :value="customRange?.from ?? ''" type="date" class="mk-input" aria-label="De" @change="setRangeFrom(($event.target as HTMLInputElement).value)" />
+                  <span class="fm-sub">a</span>
+                  <input :value="customRange?.to ?? ''" type="date" class="mk-input" aria-label="Até" @change="setRangeTo(($event.target as HTMLInputElement).value)" />
+                </div>
+              </div>
+              <button v-if="customRange" type="button" class="fm-pmenu__item" @click="clearRange(); close()">
+                Voltar para o mês <span class="fm-pmenu__hint">{{ monthTitle(month) }}</span>
+              </button>
+            </div>
+          </template>
+        </PeriodNav>
+      </div>
     </template>
 
-    <!-- Filtros -->
-    <div class="fen-filters" role="search">
+    <!-- Filtros: busca sempre à vista; o resto na linha (computador) ou na folha "Filtros" (celular). -->
+    <div class="fen-filters" :class="{ 'is-phone': isPhone }" role="search">
       <label class="fen-search">
         <Search :size="15" aria-hidden="true" />
         <input v-model="search" class="mk-input" type="search" placeholder="Buscar descrição, fornecedor, documento" aria-label="Buscar lançamento" />
       </label>
-      <div v-if="!marketingOnly" class="fm-seg" role="group" aria-label="Tipo">
-        <button type="button" :aria-pressed="!kind" @click="patch({ tipo: null, categoria: null, pagina: null })">Todos</button>
-        <button type="button" :aria-pressed="kind === 'EXPENSE'" @click="patch({ tipo: 'EXPENSE', categoria: null, pagina: null })">Saídas</button>
-        <button type="button" :aria-pressed="kind === 'INCOME'" @click="patch({ tipo: 'INCOME', categoria: null, pagina: null })">Entradas</button>
-      </div>
       <button
+        v-if="isPhone"
         type="button"
-        class="mk-btn fen-overdue"
-        :class="{ 'is-on': overdueOnly }"
-        :aria-pressed="overdueOnly"
-        @click="patch({ vencidos: overdueOnly ? null : '1', pagina: null })"
+        class="mk-btn fen-filters-btn"
+        :class="{ 'is-on': filterCount > 0 }"
+        aria-haspopup="dialog"
+        :aria-expanded="filtersOpen"
+        :aria-label="filterCount ? `Filtros, ${plural(filterCount, 'ligado', 'ligados')}` : 'Filtros'"
+        data-testid="filters-open"
+        @click="filtersOpen = true"
       >
-        <AlertTriangle :size="14" aria-hidden="true" /> Vencidos
+        <SlidersHorizontal :size="15" aria-hidden="true" /> Filtros
+        <span v-if="filterCount" class="fen-count" aria-hidden="true">{{ filterCount }}</span>
       </button>
-      <button
-        v-if="inMarketing"
-        type="button"
-        class="mk-btn fen-overdue fen-missing"
-        :class="{ 'is-on': mf.missingInvoice }"
-        :aria-pressed="mf.missingInvoice"
-        title="Gastos do Marketing pagos sem nota fiscal"
-        data-testid="filter-missing-invoice"
-        @click="patch({ semNota: mf.missingInvoice ? null : '1', pagina: null })"
-      >
-        <FileWarning :size="14" aria-hidden="true" /> Sem nota
-      </button>
-      <button v-if="isPhone" type="button" class="mk-btn" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
-        <SlidersHorizontal :size="15" aria-hidden="true" /> Filtros<template v-if="selectFilterCount"> ({{ selectFilterCount }})</template>
-      </button>
-      <template v-if="!isPhone || filtersOpen">
-        <div v-if="!marketingOnly" class="fen-filter" data-filter="origem">
-          <AppSelect :model-value="originParam(origin) ?? ''" :items="originItems" label="Origem" density="compact" @update:model-value="setOrigin(asText($event))" />
-        </div>
-        <div class="fen-filter" data-filter="situacao">
-          <AppSelect :model-value="status ?? ''" :items="statusItems" label="Situação" density="compact" @update:model-value="patch({ situacao: asText($event) || null, pagina: null })" />
-        </div>
-        <div class="fen-filter" data-filter="categoria">
-          <AppSelect :model-value="q('categoria')" :items="categoryItems" label="Categoria" density="compact" @update:model-value="patch({ categoria: asText($event) || null, pagina: null })" />
-        </div>
-        <div v-if="showCostCenter" class="fen-filter" data-filter="centro">
-          <AppSelect :model-value="q('centro')" :items="costCenterItems" label="Centro de custo" density="compact" @update:model-value="patch({ centro: asText($event) || null, pagina: null })" />
-        </div>
-        <button
-          v-if="!rangeOpen"
-          type="button"
-          class="mk-btn mk-btn--ghost"
-          :aria-expanded="rangeOpen"
-          @click="rangeOpen = true"
-        >
-          <CalendarRange :size="14" aria-hidden="true" /> Outro período
-        </button>
-        <div v-else class="fen-range" role="group" aria-label="Período personalizado">
-          <input :value="customRange?.from ?? ''" type="date" class="mk-input" aria-label="De" @change="patch({ de: ($event.target as HTMLInputElement).value || null, ate: q('ate') || ($event.target as HTMLInputElement).value || null, vencidos: null, pagina: null })" />
-          <span class="fm-sub">a</span>
-          <input :value="customRange?.to ?? ''" type="date" class="mk-input" aria-label="Até" @change="patch({ ate: ($event.target as HTMLInputElement).value || null, de: q('de') || ($event.target as HTMLInputElement).value || null, vencidos: null, pagina: null })" />
-        </div>
+      <template v-else>
+        <EntriesFilterControls layout="row" v-bind="filterProps" @patch="patch" />
+        <button v-if="hasFilter" type="button" class="mk-btn mk-btn--ghost" @click="clearFilters">Limpar filtros</button>
       </template>
-      <button v-if="hasFilter" type="button" class="mk-btn mk-btn--ghost" @click="clearFilters">Limpar filtros</button>
     </div>
+
+    <!-- Folha "Filtros" do celular (C1): muda na hora, a lista atrás já acompanha. -->
+    <BottomSheet v-if="isPhone" v-model:open="filtersOpen" label="Filtros">
+      <template #header><h2 class="fen-sheet-title">Filtros</h2></template>
+      <div class="fen-sheet" data-testid="filters-sheet">
+        <EntriesFilterControls layout="sheet" v-bind="filterProps" @patch="patch" />
+      </div>
+      <template #footer>
+        <button v-if="hasFilter" type="button" class="mk-btn mk-btn--ghost" @click="clearFilters">Limpar filtros</button>
+        <button type="button" class="mk-btn mk-btn--primary" @click="filtersOpen = false">
+          {{ list.isFetching.value ? 'Atualizando...' : `Ver ${plural(total, 'lançamento', 'lançamentos')}` }}
+        </button>
+      </template>
+    </BottomSheet>
 
     <!-- Filtros que vieram da ala (link de campanha, aviso, área antiga) -->
     <ul v-if="marketingChips.length" class="fen-chips" aria-label="Filtros do Marketing" data-testid="marketing-filter-chips">
@@ -967,31 +1054,90 @@ const emptyDescription = computed(() => {
 }
 
 .fen-search .mk-input {
+  width: 100%;
   padding-left: 30px;
 }
 
-.fen-filter {
-  width: 190px;
+/* Empresa e mês: no computador cada um é item da linha de filtros do topo. */
+.fen-line {
+  display: contents;
 }
 
-.fen-range {
-  display: flex;
+/* Celular (C1): empresa (select) e mês numa linha só, o mês com a largura dele. */
+.fen-line.is-phone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
 }
 
-.fen-range .mk-input {
-  width: 150px;
+.fen-line.is-phone :deep(.fm-period) {
+  width: auto;
 }
 
-.fen-overdue.is-on {
-  border-color: var(--err);
-  color: var(--err);
+.fen-line.is-phone :deep(.fm-period__label) {
+  flex: 0 1 auto;
+  min-width: 84px;
 }
 
-.fen-missing.is-on {
-  border-color: var(--warn);
-  color: var(--text);
+/* Título do celular: "+" e "⋯" com alvo de 44 px. */
+.fen-add {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+.fen-more {
+  width: 44px;
+  height: 44px;
+}
+
+/* Celular: busca e "Filtros" numa linha só. */
+.fen-filters.is-phone {
+  flex-wrap: nowrap;
+}
+
+.fen-filters.is-phone .fen-search {
+  flex: 1 1 auto;
+  max-width: none;
+  min-width: 0;
+}
+
+.fen-filters-btn {
+  flex-shrink: 0;
+}
+
+.fen-filters-btn.is-on {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.fen-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.fen-sheet-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.fen-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 4px;
 }
 
 .fen-scope {
@@ -1243,38 +1389,6 @@ tr.is-planned .fm-amount {
 }
 
 @media (max-width: 640px) {
-  .fen-search {
-    max-width: none;
-    flex-basis: 100%;
-  }
-
-  .fen-filters .fm-seg {
-    flex: 1;
-  }
-
-  .fen-filters .fm-seg button {
-    flex: 1;
-    justify-content: center;
-  }
-
-  .fen-filter {
-    width: 100%;
-  }
-
-  .fen-range {
-    width: 100%;
-  }
-
-  .fen-range .mk-input {
-    flex: 1;
-    width: auto;
-    min-width: 0;
-  }
-
-  .fen-filters > .mk-btn {
-    flex: 1 1 auto;
-  }
-
   .fen-chip-x {
     width: 44px;
     height: 44px;

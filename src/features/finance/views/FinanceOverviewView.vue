@@ -57,6 +57,12 @@ const mkTotals = computed(() =>
 )
 const mkMultiGroup = computed(() => new Set(mkRows.value.map((r) => r.groupId)).size > 1)
 const showMarketing = computed(() => mkRows.value.length > 0 || fin.access.value.marketing)
+/**
+ * Marca com algum gasto de marketing no mês. Tudo zerado (ou nenhuma marca)
+ * vira uma linha só com o caminho para os lançamentos (spec central/15, C4),
+ * não uma tabela de R$ 0,00.
+ */
+const mkHasMoney = computed(() => mkRows.value.some((r) => r.expense > 0 || r.paid > 0 || r.planned > 0))
 
 const kpis = computed(() => {
   const v = s.value
@@ -222,15 +228,22 @@ function openMonth(m: string) {
           </div>
         </section>
 
+        <!-- Marketing no mês por marca, tudo zerado: uma linha só (spec central/15, C4) -->
+        <p v-if="showMarketing && !mkHasMoney" class="fm-note fov-wide fov-mkt-none" data-testid="marketing-board" data-empty>
+          <Megaphone :size="16" aria-hidden="true" class="fov-mkt-icon" />
+          <span>
+            Nenhum gasto de marketing ligado a marca em {{ monthLabel(month) }}.
+            <RouterLink class="fm-link" :to="marketingLink" data-testid="marketing-board-open">Ver os lançamentos do Marketing</RouterLink>
+          </span>
+        </p>
         <!-- Marketing no mês por marca (recorte do total, livro único) -->
-        <section v-if="showMarketing" class="mk-panel" :class="{ 'fov-wide': marketingOnly }" aria-labelledby="fov-mkt" data-testid="marketing-board">
+        <section v-else-if="showMarketing" class="mk-panel" :class="{ 'fov-wide': marketingOnly }" aria-labelledby="fov-mkt" data-testid="marketing-board">
           <header class="mk-panel__head">
             <Megaphone :size="14" aria-hidden="true" class="fov-mkt-icon" />
             <h2 id="fov-mkt" class="fm-section-title">Marketing no mês por marca</h2>
             <RouterLink class="fm-link fov-head-link" :to="marketingLink" data-testid="marketing-board-open">Ver os lançamentos</RouterLink>
           </header>
-          <p v-if="!mkRows.length" class="mk-panel__body fm-sub">Nenhum gasto do Marketing em {{ monthLabel(month) }}.</p>
-          <template v-else>
+          <template v-if="mkRows.length">
             <table class="mk-table fin-table fov-mkt">
               <thead>
                 <tr>
@@ -542,6 +555,12 @@ function openMonth(m: string) {
 .fov-scope svg,
 .fov-mkt-icon {
   color: var(--tag-orange, var(--text-3));
+}
+
+/* "Marketing no mês por marca" sem nenhum gasto: uma linha, sem tabela de zeros. */
+.fov-mkt-none {
+  align-items: center;
+  margin: 0;
 }
 
 .fov-mkt td:first-child {

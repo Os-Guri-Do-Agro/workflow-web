@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Megaphone, PiggyBank } from 'lucide-vue-next'
+import { Megaphone, PiggyBank, Plus } from 'lucide-vue-next'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
@@ -28,6 +28,12 @@ import { ledgerCompanies } from '../ledger-scope'
  * categorias de saída x meses de UMA empresa. Quem cuida do financeiro edita
  * na célula (Enter grava, Esc desfaz, vazio tira o orçado); embaixo de cada
  * valor vem o realizado, em vermelho quando passou do orçado.
+ *
+ * Sem a parede de traços (spec central/15, C3): célula sem orçado fica em
+ * branco (o "+" aparece no hover e no foco de quem edita); o realizado só
+ * aparece quando é maior que zero, em texto secundário; orçado e realizado
+ * ficam na mesma régua à direita (inclusive na coluna Ano); a linha "Total do
+ * mês" fica destacada.
  *
  * Livro único (spec central/14, U3): na empresa que é marca da ala, o bloco
  * "Marketing" mostra o orçado da ala x o realizado dos lançamentos de
@@ -109,6 +115,19 @@ const spent = (cat: string, i: number) => realOf.value.get(cat)?.[i] ?? 0
 const rowBudget = (cat: string) => months.value.reduce((a, m) => a + (budget(cat, m) ?? 0), 0)
 const rowSpent = (cat: string) => (realOf.value.get(cat) ?? []).reduce((a, v) => a + v, 0)
 const label = (cat: string) => cat || 'Total do mês'
+/** Passou do orçado (só com orçado definido): o realizado fica em vermelho. */
+const over = (cat: string, m: string, i: number) => {
+  const b = budget(cat, m)
+  return b !== null && spent(cat, i) > b
+}
+/** Dica da célula editável: o orçado (ou que não tem) e o realizado. */
+const cellTitle = (cat: string, m: string, i: number) => {
+  const b = budget(cat, m)
+  const s = spent(cat, i)
+  const parts = [b === null ? 'Sem orçado: clique para definir' : `Orçado: R$ ${centsPlain(b)}`]
+  if (s > 0) parts.push(`realizado: R$ ${centsPlain(s)}${over(cat, m, i) ? ' (acima do orçado)' : ''}`)
+  return parts.join('; ')
+}
 
 // ── Edição na célula ──
 const editing = ref<{ cat: string; month: string } | null>(null)
@@ -211,10 +230,10 @@ watch(
       <p class="fm-note fbv-hint">
         <PiggyBank :size="16" aria-hidden="true" />
         <span v-if="canEdit">
-          Clique na célula para definir o orçado (Enter grava, Esc desfaz, vazio tira). Embaixo vem o realizado do mês;
-          em vermelho, passou do orçado. "Total do mês" vale quando você prefere orçar o mês inteiro.
+          Clique na célula para definir o orçado (Enter grava, Esc desfaz, vazio tira). Embaixo, em cinza, vem o realizado
+          do mês; em vermelho, passou do orçado. "Total do mês" vale quando você prefere orçar o mês inteiro.
         </span>
-        <span v-else>Orçado e, embaixo, o realizado de cada mês. Só quem cuida do financeiro da empresa muda o orçado.</span>
+        <span v-else>Orçado e, embaixo em cinza, o realizado de cada mês. Só quem cuida do financeiro da empresa muda o orçado.</span>
       </p>
       <div ref="wrap" class="fm-table-wrap fbv-wrap" data-testid="budget-table-wrap">
         <table class="mk-table fin-table fbv-table">
@@ -226,14 +245,16 @@ watch(
             </tr>
           </thead>
           <tbody>
-            <tr v-for="cat in categories" :key="cat || '__total'" :class="{ 'fbv-month-total': !cat }">
+            <tr v-for="cat in categories" :key="cat || '__total'" :class="{ 'fbv-month-total': !cat }" :data-category="cat || undefined">
               <th class="fbv-first" scope="row">{{ label(cat) }}</th>
-              <td v-for="(m, i) in months" :key="m" class="fbv-cell">
+              <td v-for="(m, i) in months" :key="m" class="fbv-cell" :class="{ 'is-now': m === thisMonth }">
+                <!-- Orçado: em edição, botão (quem edita) ou texto. Vazio é vazio. -->
                 <MoneyInput
                   v-if="editing && editing.cat === cat && editing.month === m"
                   ref="input"
                   v-model="draft"
                   bare
+                  class="fbv-edit"
                   :label="`Orçado de ${label(cat)} em ${MONTH_SHORT[i]}`"
                   @enter="commit"
                   @escape="cancel"
@@ -242,23 +263,32 @@ watch(
                 <button
                   v-else-if="canEdit"
                   type="button"
-                  class="fbv-btn"
+                  class="fbv-v fbv-btn"
+                  :class="{ 'is-empty': budget(cat, m) === null }"
                   :aria-label="`Editar orçado de ${label(cat)} em ${MONTH_SHORT[i]}`"
+                  :title="cellTitle(cat, m, i)"
                   @click="startEdit(cat, m)"
                 >
-                  <span class="mk-num" :class="{ 'fin-muted': budget(cat, m) === null }">{{ budget(cat, m) === null ? '-' : centsPlain(budget(cat, m)) }}</span>
+                  <span v-if="budget(cat, m) !== null" class="mk-num">{{ centsPlain(budget(cat, m)) }}</span>
+                  <Plus v-else :size="13" class="fbv-plus" aria-hidden="true" />
                 </button>
-                <span v-else class="mk-num fbv-ro" :class="{ 'fin-muted': budget(cat, m) === null }">{{ budget(cat, m) === null ? '-' : centsPlain(budget(cat, m)) }}</span>
+                <span v-else class="fbv-v mk-num">{{ budget(cat, m) === null ? '' : centsPlain(budget(cat, m)) }}</span>
+                <!-- Realizado: só quando houve gasto, na mesma régua do orçado. -->
                 <span
-                  v-if="spent(cat, i)"
-                  class="fbv-real mk-num"
-                  :class="{ 'fin-neg': budget(cat, m) !== null && spent(cat, i) > budget(cat, m)! }"
-                  :title="`Realizado: R$ ${centsPlain(spent(cat, i))}`"
-                >{{ centsPlain(spent(cat, i)) }}</span>
+                  v-if="spent(cat, i) > 0"
+                  class="fbv-r fbv-real mk-num"
+                  :class="{ 'fin-neg': over(cat, m, i) }"
+                  :title="`Realizado: R$ ${centsPlain(spent(cat, i))}${over(cat, m, i) ? ' (acima do orçado)' : ''}`"
+                ><span class="fbv-sr">Realizado </span>{{ centsPlain(spent(cat, i)) }}</span>
               </td>
               <td class="fbv-cell fbv-total">
-                <span class="mk-num">{{ rowBudget(cat) ? centsPlain(rowBudget(cat)) : '-' }}</span>
-                <span v-if="rowSpent(cat)" class="fbv-real mk-num" :class="{ 'fin-neg': rowBudget(cat) > 0 && rowSpent(cat) > rowBudget(cat) }">{{ centsPlain(rowSpent(cat)) }}</span>
+                <span class="fbv-v mk-num">{{ rowBudget(cat) ? centsPlain(rowBudget(cat)) : '' }}</span>
+                <span
+                  v-if="rowSpent(cat) > 0"
+                  class="fbv-r fbv-real mk-num"
+                  :class="{ 'fin-neg': rowBudget(cat) > 0 && rowSpent(cat) > rowBudget(cat) }"
+                  :title="`Realizado no ano: R$ ${centsPlain(rowSpent(cat))}`"
+                ><span class="fbv-sr">Realizado </span>{{ centsPlain(rowSpent(cat)) }}</span>
               </td>
             </tr>
           </tbody>
@@ -394,17 +424,51 @@ th.is-now {
   vertical-align: top;
 }
 
-.fbv-btn {
+/*
+ * Uma régua só (spec central/15, C3): orçado (`fbv-v`) e realizado (`fbv-r`)
+ * com o MESMO recuo à direita, em todas as colunas e no Ano. O botão de editar
+ * tem borda de 1 px transparente, então o recuo de dentro dele é 1 px menor.
+ */
+.fbv-v,
+.fbv-r {
   display: block;
+  padding: 0 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fbv-v {
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.fbv-r {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+/* Passou do orçado: vermelho de texto pequeno com contraste (o `.fin-neg` solto perdia para o cinza). */
+.fbv-r.fin-neg {
+  color: var(--due-late);
+  font-weight: 700;
+}
+
+.fbv-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   width: 100%;
-  min-height: 26px;
-  padding: 2px 4px;
+  padding: 0 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-xs, 4px);
   background: none;
   color: var(--text);
   font: inherit;
-  text-align: right;
+  /* 22 + a borda = os 24 px da linha do orçado só de leitura: a régua não pula. */
+  line-height: 22px;
   cursor: text;
 }
 
@@ -418,16 +482,29 @@ th.is-now {
   outline-offset: -1px;
 }
 
-.fbv-ro {
-  display: block;
-  padding: 2px 4px;
+/* Célula vazia: em branco; o "+" só no hover e no foco (e sempre à mostra sem mouse). */
+.fbv-plus {
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
 }
 
-.fbv-real {
-  display: block;
-  padding: 0 4px;
-  color: var(--text-3);
-  font-size: 11.5px;
+.fbv-btn:hover .fbv-plus,
+.fbv-btn:focus-visible .fbv-plus {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .fbv-plus {
+    opacity: 0.55;
+  }
+}
+
+.fbv-edit :deep(.money__input) {
+  min-height: 24px;
+  padding: 0 5px;
+  font-size: 12.5px;
+  text-align: right;
 }
 
 .fbv-total {
@@ -435,16 +512,44 @@ th.is-now {
   font-weight: 700;
 }
 
+.fbv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* "Total do mês": a linha que manda no mês, destacada (fundo, peso e fio forte). */
 .fbv-month-total th,
 .fbv-month-total td {
-  background: var(--surface-2);
+  background: var(--surface-3);
   border-bottom: 1px solid var(--border-strong);
 }
 
-.fbv-cell :deep(.money__input) {
-  min-height: 26px;
-  padding: 2px 4px;
-  font-size: 12.5px;
+.fbv-month-total th.fbv-first {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.fbv-month-total .fbv-v {
+  font-weight: 700;
+}
+
+/* A coluna do mês corrente, levemente marcada no corpo também. */
+.fbv-cell.is-now:not(.fbv-total) {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+.fbv-month-total .fbv-cell.is-now {
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-3));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fbv-plus {
+    transition: none;
+  }
 }
 
 @media (max-width: 640px) {
