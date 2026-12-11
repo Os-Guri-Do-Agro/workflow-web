@@ -14,6 +14,7 @@ import FinancePage from '../components/FinancePage.vue'
 import ListEditor from '../components/ListEditor.vue'
 import LoadError from '../components/LoadError.vue'
 import SettingsTeam from '../components/SettingsTeam.vue'
+import SettingsTeamAll from '../components/SettingsTeamAll.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useFinanceInvalidate, useSettings } from '../composables/useFinanceQueries'
 import { useCompanyScope, useQueryPatch } from '../composables/useFinanceScope'
@@ -21,7 +22,10 @@ import { useCompanyScope, useQueryPatch } from '../composables/useFinanceScope'
 /**
  * Configurações do financeiro de UMA empresa (`/financeiro/configuracoes`,
  * spec central/02, tela 8): Equipe, Categorias, Centros de custo e Notas.
- * `?empresa=<id>&aba=equipe` é o link do aviso de mudança de equipe.
+ * `?empresa=<id>&aba=equipe` é o link do aviso de mudança de equipe. Quem mexe
+ * na equipe de 2 empresas ou mais ganha, no topo da Equipe, o seletor "Uma
+ * empresa | Todas as empresas" (`?visao=todas`; spec central/14, T1.5): a visão
+ * "Todas" é a tabela pessoas x empresas (`SettingsTeamAll`).
  * ADMIN da empresa sem ser Responsável (com ou sem alguém no financeiro): só a
  * Equipe, onde define os papéis, inclusive o próprio (10/12, caso EMMI).
  */
@@ -75,6 +79,15 @@ const tab = computed<Tab>(() => {
   const q = route.query.aba
   return typeof q === 'string' && TABS.some((t) => t.key === q) ? (q as Tab) : 'equipe'
 })
+
+// ── Equipe: uma empresa ou todas (T1.5) ──
+/** O seletor só aparece para quem mexe na equipe de 2 empresas ou mais. */
+const canSeeAll = computed(() => companies.value.length >= 2)
+/** A Equipe está à mostra (a aba, ou o Admin sem ser Responsável, que só tem ela). */
+const showingTeam = computed(() => tab.value === 'equipe' || restricted.value)
+const teamView = computed<'one' | 'all'>(() => (canSeeAll.value && route.query.visao === 'todas' ? 'all' : 'one'))
+/** Na visão "Todas" a escolha de empresa não vale: some da faixa de filtros. */
+const hideCompanyChips = computed(() => showingTeam.value && teamView.value === 'all')
 
 // ── Configurações (rascunho local, grava no botão) ──
 const settings = useSettings(companyId, () => fin.access.value.settings && !!companyId.value)
@@ -159,7 +172,7 @@ const noteCategoryItems = computed(() => selectItems(clean(draft.expenseCategori
 
 <template>
   <FinancePage title="Configurações" need="settings">
-    <template #filters>
+    <template v-if="!hideCompanyChips" #filters>
       <CompanyChips :companies="companies" :selected="scope.selected.value" single label="Empresa" @toggle="scope.only" />
     </template>
 
@@ -178,14 +191,23 @@ const noteCategoryItems = computed(() => selectItems(clean(draft.expenseCategori
       </button>
     </nav>
 
-    <SettingsTeam
-      v-if="tab === 'equipe' || restricted"
-      :key="companyId"
-      :company-id="companyId"
-      :company-name="companyName"
-      :access="teamAccess"
-      :note-due-day="settings.data.value?.noteDueDay ?? 5"
-    />
+    <template v-if="showingTeam">
+      <!-- Uma empresa | Todas as empresas: só com a equipe de 2 empresas ou mais. -->
+      <div v-if="canSeeAll" class="fm-seg fsv-view" role="group" aria-label="Ver a equipe de">
+        <button type="button" data-view="one" :aria-pressed="teamView === 'one'" @click="patch({ visao: null })">Uma empresa</button>
+        <button type="button" data-view="all" :aria-pressed="teamView === 'all'" @click="patch({ visao: 'todas' })">Todas as empresas</button>
+      </div>
+
+      <SettingsTeamAll v-if="teamView === 'all'" />
+      <SettingsTeam
+        v-else
+        :key="companyId"
+        :company-id="companyId"
+        :company-name="companyName"
+        :access="teamAccess"
+        :note-due-day="settings.data.value?.noteDueDay ?? 5"
+      />
+    </template>
 
     <template v-else>
       <Skeleton v-if="settings.isLoading.value" type="text" :lines="6" />
@@ -299,6 +321,10 @@ const noteCategoryItems = computed(() => selectItems(clean(draft.expenseCategori
 .fsv-tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+.fsv-view {
+  align-self: flex-start;
 }
 
 .fsv-form {

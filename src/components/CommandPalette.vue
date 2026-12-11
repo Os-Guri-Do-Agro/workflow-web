@@ -36,7 +36,7 @@ import { getInfoAuth } from '@/utils/authContent'
 import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useAssistant } from '@/composables/useAssistant'
 import { useOnboarding } from '@/composables/useOnboarding'
-import { availableTools, MODES, type NavTool } from '@/config/nav-catalog'
+import { MODES, searchableTools, type NavTool } from '@/config/nav-catalog'
 import { useAppMode } from '@/composables/useAppMode'
 import { hotkeyLabel } from '@/features/modes/mode-hotkeys'
 
@@ -192,7 +192,7 @@ function toolCommand(tool: NavTool): Command {
   }
 }
 
-const toolCommands = computed<Command[]>(() => availableTools(app.access.value).map(toolCommand))
+const toolCommands = computed<Command[]>(() => searchableTools(app.access.value).map(toolCommand))
 /** Paleta vazia: as ferramentas de sempre (a ala e o financeiro só na busca). */
 const baseToolCommands = computed(() => toolCommands.value.filter((c) => c.section === 'Navegação'))
 

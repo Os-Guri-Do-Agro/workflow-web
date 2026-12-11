@@ -7,6 +7,7 @@ import {
   getNote,
   getSettings,
   getSummary,
+  getTeamOverview,
   getYear,
   isStatus,
   listBudgets,
@@ -33,6 +34,7 @@ export const financeKeys = {
   budgets: (companyId: string, year: number) => ['finance', 'budgets', companyId, year] as const,
   settings: (companyId: string) => ['finance', 'settings', companyId] as const,
   members: (companyId: string) => ['finance', 'members', companyId] as const,
+  team: ['finance', 'team'] as const,
   myNotes: (year: number) => ['finance', 'my-notes', year] as const,
   notes: (ids: string[], competence: string, status: string) => ['finance', 'notes', ids, competence, status] as const,
   note: (id: string) => ['finance', 'note', id] as const,
@@ -62,6 +64,12 @@ export const financeQuery = {
   }),
   year: (ids: string[], year: number) => ({ queryKey: financeKeys.year(ids, year), queryFn: () => getYear(ids, year), retry, staleTime: 30_000 }),
   recurring: (ids: string[]) => ({ queryKey: financeKeys.recurring(ids), queryFn: () => listRecurring(ids), retry, staleTime: 15_000 }),
+  budgets: (companyId: string, year: number) => ({
+    queryKey: financeKeys.budgets(companyId, year),
+    queryFn: () => listBudgets(companyId, year),
+    retry,
+    staleTime: 30_000,
+  }),
   myNotes: (year: number) => ({ queryKey: financeKeys.myNotes(year), queryFn: () => getMyNotes(year), retry, staleTime: 15_000 }),
   teamNotes: (ids: string[], competence: string, status: NoteStatus | null) => ({
     queryKey: financeKeys.notes(ids, competence, status ?? 'all'),
@@ -152,6 +160,17 @@ export function useMembers(companyId: Getter<string>, enabled: Getter<boolean> =
     queryKey: computed(() => financeKeys.members(toValue(companyId))),
     queryFn: () => listMembers(toValue(companyId)),
     enabled: on(() => toValue(enabled) && !!toValue(companyId)),
+    retry,
+    staleTime: 30_000,
+  })
+}
+
+/** Equipe de todas as empresas em que a pessoa mexe (visão "Todas as empresas" de Configurações). */
+export function useTeamOverview(enabled: Getter<boolean> = true) {
+  return useQuery({
+    queryKey: financeKeys.team,
+    queryFn: getTeamOverview,
+    enabled: on(enabled),
     retry,
     staleTime: 30_000,
   })

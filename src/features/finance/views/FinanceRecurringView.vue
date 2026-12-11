@@ -9,17 +9,22 @@ import { deleteRecurring, restoreRecurring } from '@/service/finance/finance-ser
 import type { FinanceRecurring } from '@/service/finance/finance-types'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
+import FinanceTabs from '../components/FinanceTabs.vue'
 import LoadError from '../components/LoadError.vue'
 import RecurringDialog from '../components/RecurringDialog.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { financeKeys, useFinanceInvalidate, useRecurring } from '../composables/useFinanceQueries'
 import { useCompanyScope } from '../composables/useFinanceScope'
 import { formatCents, monthShort, signedCents } from '../finance-labels'
+import { LEDGER_TABS } from '../finance-tabs'
 
 /**
- * Recorrentes (`/financeiro/recorrentes`, spec central/02, tela 3): as regras
- * mensais de cada empresa. O lançamento do mês nasce sozinho (cron das 6h e na
- * criação da regra), como "a pagar" ou "a receber".
+ * Recorrentes (aba `?aba=recorrentes` de `/financeiro/lancamentos`; antes era
+ * `/financeiro/recorrentes`, que hoje redireciona; spec central/02, tela 3, e
+ * central/14, T1.1): as regras mensais de cada empresa. O lançamento do mês
+ * nasce sozinho (cron das 6h e na criação da regra), como "a pagar" ou "a
+ * receber". Quem monta esta aba é a `FinanceLedgerView`; o título da tela é o
+ * mesmo da outra aba ("Lançamentos").
  */
 /** Abaixo de 900 px (celular e tablet) a tabela vira lista de cartões: a coluna do valor nunca some na rolagem. */
 const compact = useCompactViewport()
@@ -101,7 +106,11 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
 </script>
 
 <template>
-  <FinancePage title="Recorrentes" need="ledger">
+  <FinancePage title="Lançamentos" need="ledger">
+    <!-- Abas da tela: Lançamentos | Recorrentes (a troca é a FinanceLedgerView). -->
+    <template #tabs>
+      <FinanceTabs :tabs="LEDGER_TABS" active="recorrentes" label="Lançamentos e recorrentes" />
+    </template>
     <template #actions>
       <button v-if="managerCompanies.length" type="button" class="mk-btn mk-btn--primary" data-testid="new-recurring" @click="openNew">
         <Plus :size="15" aria-hidden="true" /> Novo recorrente

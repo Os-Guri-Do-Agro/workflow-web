@@ -14,6 +14,7 @@ import type {
   FinanceRecurring,
   FinanceSettingsData,
   FinanceSummary,
+  FinanceTeamOverview,
   FinanceYear,
   FiscalNote,
   FiscalNoteDetail,
@@ -323,6 +324,15 @@ export async function putSettings(companyId: string, settings: FinanceSettingsDa
 export async function listMembers(companyId: string): Promise<FinanceMemberRow[]> {
   const { data } = await api.get<FinanceMemberRow[] | { items: FinanceMemberRow[] }>(`/finance/c/${companyId}/members`)
   return Array.isArray(data) ? data : (data?.items ?? [])
+}
+
+/** `GET /finance/team`: pessoas x empresas em que a pessoa mexe na equipe (a visão "Todas as empresas"). */
+export async function getTeamOverview(): Promise<FinanceTeamOverview> {
+  const { data } = await api.get<FinanceTeamOverview>('/finance/team')
+  return {
+    companies: Array.isArray(data?.companies) ? data.companies : [],
+    people: Array.isArray(data?.people) ? data.people : [],
+  }
 }
 
 export async function updateMember(companyId: string, userId: string, patch: MemberPatch): Promise<void> {

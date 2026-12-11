@@ -391,7 +391,12 @@ async function partLanc() {
 
 async function partRecor() {
   section('recor: Recorrentes')
-  const { ctx, page, bad, errors } = await open('nicolas', `/financeiro/recorrentes?empresas=${C.pet}`)
+  // Recorrentes é a aba `?aba=recorrentes` de Lançamentos (spec central/14); a rota antiga redireciona mantendo os parâmetros.
+  const old = await open('nicolas', `/financeiro/recorrentes?empresas=${C.pet}`)
+  await old.page.locator('[data-tab="recorrentes"].is-active').waitFor({ timeout: 10000 })
+  check('recor', old.page.url().includes('/financeiro/lancamentos') && old.page.url().includes('aba=recorrentes') && old.page.url().includes(`empresas=${C.pet}`), '/financeiro/recorrentes redireciona para a aba, mantendo ?empresas=', old.page.url())
+  await old.ctx.close()
+  const { ctx, page, bad, errors } = await open('nicolas', `/financeiro/lancamentos?aba=recorrentes&empresas=${C.pet}`)
   await page.locator('[data-testid="new-recurring"]').click()
   const dlg = page.locator('[data-testid="recurring-dialog"]')
   await dlg.waitFor()
@@ -440,7 +445,13 @@ async function partOrc() {
 async function partAno() {
   section('ano: Ano')
   const y = (await api('nicolas', 'GET', `/finance/year?companyIds=${C.pet}&year=${MONTH.slice(0, 4)}`)).data
-  const { ctx, page, bad, errors } = await open('nicolas', `/financeiro/ano?empresas=${C.pet}`)
+  // Ano é a aba `?aba=ano` de Orçamento (spec central/14); a rota antiga redireciona mantendo ?ano= e ?empresas=.
+  const old = await open('nicolas', `/financeiro/ano?empresas=${C.pet}&ano=${MONTH.slice(0, 4)}`)
+  await old.page.locator('[data-tab="ano"].is-active').waitFor({ timeout: 10000 })
+  const oldUrl = old.page.url()
+  check('ano', oldUrl.includes('/financeiro/orcamento') && oldUrl.includes('aba=ano') && oldUrl.includes(`ano=${MONTH.slice(0, 4)}`) && oldUrl.includes(`empresas=${C.pet}`), '/financeiro/ano redireciona para a aba, mantendo ?ano= e ?empresas=', oldUrl)
+  await old.ctx.close()
+  const { ctx, page, bad, errors } = await open('nicolas', `/financeiro/orcamento?aba=ano&empresas=${C.pet}`)
   await page.locator('.fyv-table').waitFor({ timeout: 10000 })
   check('ano', (await page.locator('.fyv-table thead th').count()) === 14, 'categoria + 12 meses + total')
   const bal = await txt(page.locator('.fyv-balance'))
@@ -617,7 +628,7 @@ async function partErro() {
 
 async function partCelular() {
   section('celular: 375 px')
-  for (const route of [`/financeiro?empresas=${C.pet}`, `/financeiro/lancamentos?empresas=${C.pet}`, `/financeiro/recorrentes`, `/financeiro/orcamento?empresas=${C.pet}`, `/financeiro/ano?empresas=${C.pet}`, `/financeiro/notas`, `/financeiro/configuracoes?empresas=${C.pet}`, '/financeiro/marketing']) {
+  for (const route of [`/financeiro?empresas=${C.pet}`, `/financeiro/lancamentos?empresas=${C.pet}`, `/financeiro/lancamentos?aba=recorrentes`, `/financeiro/orcamento?empresas=${C.pet}`, `/financeiro/orcamento?aba=ano&empresas=${C.pet}`, `/financeiro/notas`, `/financeiro/configuracoes?empresas=${C.pet}`, '/financeiro/marketing']) {
     const { ctx, page, bad, errors } = await open('nicolas', route, 'm375')
     await page.waitForTimeout(600)
     const sw = await sideScroll(page)
@@ -643,9 +654,9 @@ async function partPrints() {
   const screens = [
     ['visao', `/financeiro?empresas=${C.pet}`],
     ['lancamentos', `/financeiro/lancamentos?empresas=${C.pet}`],
-    ['recorrentes', '/financeiro/recorrentes'],
+    ['recorrentes', '/financeiro/lancamentos?aba=recorrentes'],
     ['orcamento', `/financeiro/orcamento?empresas=${C.pet}`],
-    ['ano', `/financeiro/ano?empresas=${C.pet}`],
+    ['ano', `/financeiro/orcamento?aba=ano&empresas=${C.pet}`],
     ['notas', `/financeiro/notas?empresas=${C.pet}`],
     ['marketing', '/financeiro/marketing'],
     ['configuracoes', `/financeiro/configuracoes?empresas=${C.pet}`],

@@ -1,5 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
 import type { RoutePrefetch } from '@/composables/ux/prefetch'
+import { redirectToTab } from './finance-tabs'
 
 /**
  * Rotas do módulo Financeiro (spec docs/specs/2026/q4/q4-3/central/02-financeiro-e-notas.md).
@@ -11,6 +12,11 @@ import type { RoutePrefetch } from '@/composables/ux/prefetch'
  * Sem layout pai: cada tela desenha o próprio cabeçalho (`FinancePage`), e a
  * escolha de empresas segue de uma tela para outra (`useCompanyScope`).
  * Nenhuma rota redireciona por papel: quem não tem acesso vê quem tem.
+ *
+ * Recorrentes e Ano são ABAS (spec central/14, U11): Lançamentos tem
+ * `?aba=recorrentes` e Orçamento tem `?aba=ano`. As rotas antigas
+ * `/financeiro/recorrentes` e `/financeiro/ano` só redirecionam, mantendo os
+ * outros parâmetros (`?ano=`, `?empresas=`...), e saíram do menu.
  *
  * `meta.prefetch` (spec central/09, X4): a consulta principal de cada tela sai
  * no hover de 80 ms do link, com a mesma chave da tela (`finance-prefetch.ts`,
@@ -35,22 +41,17 @@ export const financeRoutes: RouteRecordRaw[] = [
   {
     path: '/financeiro/lancamentos',
     name: 'finance-entries',
-    component: () => import('./views/FinanceEntriesView.vue'),
+    component: () => import('./views/FinanceLedgerView.vue'),
     meta: { prefetch: prefetch('prefetchEntries') },
   },
+  { path: '/financeiro/recorrentes', redirect: redirectToTab('/financeiro/lancamentos', 'recorrentes') },
   {
-    path: '/financeiro/recorrentes',
-    name: 'finance-recurring',
-    component: () => import('./views/FinanceRecurringView.vue'),
-    meta: { prefetch: prefetch('prefetchRecurring') },
+    path: '/financeiro/orcamento',
+    name: 'finance-budget',
+    component: () => import('./views/FinanceBudgetTabsView.vue'),
+    meta: { prefetch: prefetch('prefetchBudget') },
   },
-  { path: '/financeiro/orcamento', name: 'finance-budget', component: () => import('./views/FinanceBudgetView.vue') },
-  {
-    path: '/financeiro/ano',
-    name: 'finance-year',
-    component: () => import('./views/FinanceYearView.vue'),
-    meta: { prefetch: prefetch('prefetchYear') },
-  },
+  { path: '/financeiro/ano', redirect: redirectToTab('/financeiro/orcamento', 'ano') },
   {
     path: '/financeiro/horas',
     name: 'finance-hours',

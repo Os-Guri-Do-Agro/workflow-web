@@ -5,16 +5,20 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
+import FinanceTabs from '../components/FinanceTabs.vue'
 import LoadError from '../components/LoadError.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useYear } from '../composables/useFinanceQueries'
 import { useCompanyScope, useYearParam } from '../composables/useFinanceScope'
 import { centsPlain, currentYm, MONTH_SHORT } from '../finance-labels'
+import { BUDGET_TABS } from '../finance-tabs'
 
 /**
- * Ano (`/financeiro/ano`, spec central/02, tela 5): matriz meses x categorias
- * com os totais de entradas, saídas e o saldo de cada mês. Valores em R$ sem o
+ * Ano (aba `?aba=ano` de `/financeiro/orcamento`; antes era `/financeiro/ano`,
+ * que hoje redireciona; spec central/02, tela 5, e central/14, T1.2): matriz
+ * meses x categorias com os totais de entradas, saídas e o saldo de cada mês.
+ * Quem monta esta aba é a `FinanceBudgetTabsView`. Valores em R$ sem o
  * símbolo (cabe mais), números tabulares à direita; o mês abre os lançamentos.
  */
 const fin = useFinanceMe()
@@ -58,7 +62,11 @@ watch(
 </script>
 
 <template>
-  <FinancePage title="Ano" need="ledger">
+  <FinancePage title="Orçamento" need="ledger">
+    <!-- Abas da tela: Mês | Ano (a troca é a FinanceBudgetTabsView). -->
+    <template #tabs>
+      <FinanceTabs :tabs="BUDGET_TABS" active="ano" label="Orçamento do mês e do ano" />
+    </template>
     <template #filters>
       <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
       <PeriodNav

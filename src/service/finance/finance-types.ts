@@ -271,6 +271,34 @@ export interface FinanceMemberRow {
   expectedAmountCents: number | null
 }
 
+/**
+ * `GET /finance/team` (spec central/14, T1.4): a Equipe de todas as empresas em
+ * que a pessoa mexe, numa resposta só. Sem valor combinado (a visão "Todas as
+ * empresas" só mostra papéis). `access`: MANAGER em tudo, BOOTSTRAP (primeiro
+ * responsável) e ADMIN só nos papéis.
+ */
+export interface FinanceTeamCompany {
+  companyId: string
+  name: string
+  access: 'MANAGER' | 'BOOTSTRAP' | 'ADMIN'
+}
+
+export interface FinanceTeamPerson {
+  userId: string
+  name: string
+  email: string
+  avatarUrl: string | null
+  /** Só as empresas de `companies` de que a pessoa é membro (ausente = "não é da empresa"). */
+  roles: Record<string, { companyRole: string; financeRole: FinanceRole | null }>
+}
+
+export interface FinanceTeamOverview {
+  /** Por nome. */
+  companies: FinanceTeamCompany[]
+  /** Por nome. */
+  people: FinanceTeamPerson[]
+}
+
 export interface MemberPatch {
   financeRole?: FinanceRole | null
   sendsInvoice?: boolean

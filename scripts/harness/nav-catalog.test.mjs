@@ -86,7 +86,7 @@ function memoryStorage() {
 globalThis.window = { localStorage: memoryStorage(), sessionStorage: memoryStorage() }
 
 const cat = await loadModule('src/config/nav-catalog.ts')
-const { buildModeMenu, availableTools, toolForPath, isDefaultInMode, ownerModeOf, NAV_TOOLS, MODES } = cat
+const { buildModeMenu, availableTools, searchableTools, toolForPath, isDefaultInMode, ownerModeOf, NAV_TOOLS, MODES } = cat
 const hotkeys = await loadModule('src/features/modes/mode-hotkeys.ts')
 const welcome = await loadModule('src/features/modes/mode-welcome.ts')
 const tabMode = await loadModule('src/features/modes/tab-mode.ts')
@@ -235,19 +235,33 @@ test('Marketing sem ala: menu vazio (o modo nem fica disponível)', () => {
 })
 
 test('Financeiro: cada item com a regra de quem vê do épico', () => {
-  // "Horas por empresa" (papel no financeiro) entrou em 10/12, depois do Ano.
+  // Recorrentes e Ano viraram abas de Lançamentos e Orçamento (spec central/14, U11): fora do menu.
   assert.deepEqual(shape(buildModeMenu('finance', ADMIN_TUDO, opts)), [
-    ['Financeiro', ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano', 'Horas por empresa', 'Notas fiscais', 'Marketing', 'Configurações']],
+    ['Financeiro', ['Visão geral', 'Lançamentos', 'Orçamento', 'Horas por empresa', 'Notas fiscais', 'Marketing', 'Configurações']],
     ['Pessoal', ['Minhas notas fiscais']],
   ])
   const viewer = { ...WORKER, finance: finance({ manager: false, marketing: false }) }
-  assert.deepEqual(shape(buildModeMenu('finance', viewer, opts))[0][1], ['Visão geral', 'Lançamentos', 'Recorrentes', 'Orçamento', 'Ano', 'Horas por empresa'])
+  assert.deepEqual(shape(buildModeMenu('finance', viewer, opts))[0][1], ['Visão geral', 'Lançamentos', 'Orçamento', 'Horas por empresa'])
   // Só o financeiro da ala (sem papel em empresa): Visão geral e Marketing.
   const alaOnly = { ...WORKER, finance: finance({ hasRole: false, manager: false, marketing: true }) }
   assert.deepEqual(shape(buildModeMenu('finance', alaOnly, opts))[0][1], ['Visão geral', 'Marketing'])
   // ADMIN que pode definir o primeiro responsável vê Configurações.
   const boot = { ...WORKER, finance: finance({ available: false, hasRole: false, manager: false, marketing: false, bootstrap: true }) }
   assert.deepEqual(availableTools(boot).filter((t) => t.group === 'Financeiro').map((t) => t.id), ['fin-settings'])
+})
+
+test('Recorrentes e Ano: fora do menu e do lançador, mas o Ctrl K acha e leva à aba', () => {
+  const menu = shape(buildModeMenu('finance', ADMIN_TUDO, opts)).flatMap(([, items]) => items)
+  assert.ok(!menu.includes('Recorrentes') && !menu.includes('Ano'))
+  assert.ok(!availableTools(ADMIN_TUDO).some((t) => t.id === 'fin-recurring' || t.id === 'fin-year'))
+  const found = new Map(searchableTools(ADMIN_TUDO).map((t) => [t.id, t.to]))
+  assert.equal(found.get('fin-recurring'), '/financeiro/lancamentos?aba=recorrentes')
+  assert.equal(found.get('fin-year'), '/financeiro/orcamento?aba=ano')
+  // Quem não tem papel no financeiro não acha as abas.
+  assert.ok(!searchableTools(WORKER).some((t) => t.id === 'fin-recurring' || t.id === 'fin-year'))
+  // O breadcrumb segue o item de menu da tela, nunca o atalho da aba.
+  assert.equal(toolForPath('/financeiro/lancamentos')?.title, 'Lançamentos')
+  assert.equal(toolForPath('/financeiro/orcamento')?.title, 'Orçamento')
 })
 
 // ── Lançador, Ctrl K, breadcrumb, rota dona ─────────────────────────────────

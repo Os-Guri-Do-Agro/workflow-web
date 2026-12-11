@@ -33,6 +33,7 @@ import { asText, selectItems } from '../../marketing/select-items'
 import CompanyChips from '../components/CompanyChips.vue'
 import EntryDialog from '../components/EntryDialog.vue'
 import FinancePage from '../components/FinancePage.vue'
+import FinanceTabs from '../components/FinanceTabs.vue'
 import LoadError from '../components/LoadError.vue'
 import PayDialog from '../components/PayDialog.vue'
 import PeriodNav from '../components/PeriodNav.vue'
@@ -60,10 +61,14 @@ import {
   signedCents,
   todayYmd,
 } from '../finance-labels'
+import { LEDGER_TABS } from '../finance-tabs'
 
 /**
- * Lançamentos (`/financeiro/lancamentos`, spec central/02, tela 2). Filtros na
- * URL (`empresas`, `mes` ou `de`/`ate`, `tipo`, `situacao`, `categoria`,
+ * Lançamentos (`/financeiro/lancamentos`, spec central/02, tela 2). É a aba
+ * "Lançamentos" da tela; a aba "Recorrentes" (`?aba=recorrentes`) é a
+ * `FinanceRecurringView`, e quem escolhe entre as duas é a `FinanceLedgerView`
+ * (spec central/14, T1.1). Cada aba desenha o próprio `FinancePage` e põe a
+ * faixa `FinanceTabs` no slot `tabs`. Filtros na URL (`empresas`, `mes` ou `de`/`ate`, `tipo`, `situacao`, `categoria`,
  * `centro`, `q`, `vencidos`, `ordem`, `pagina`), seleção em lote, totais do
  * filtro, diálogo de criar e editar com anexos, lixeira e Excel.
  */
@@ -322,6 +327,10 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
 
 <template>
   <FinancePage title="Lançamentos" need="ledger">
+    <!-- Abas da tela: Lançamentos | Recorrentes (a troca é a FinanceLedgerView). -->
+    <template #tabs>
+      <FinanceTabs :tabs="LEDGER_TABS" active="lancamentos" label="Lançamentos e recorrentes" />
+    </template>
     <template #actions>
       <button type="button" class="mk-btn" data-testid="open-trash" @click="trashListOpen = true">
         <Trash2 :size="15" aria-hidden="true" /> Lixeira

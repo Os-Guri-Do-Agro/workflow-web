@@ -9,6 +9,7 @@ import { financeQuery } from './composables/useFinanceQueries'
 import { scopeApiIds, scopeSelection, storedScope, type ScopeCompany } from './composables/useFinanceScope'
 import { entriesFilterFrom, monthFrom, noteStatusFrom, yearFrom } from './entries-filter'
 import { currentYm, previousYm } from './finance-labels'
+import { BUDGET_TABS, LEDGER_TABS, tabFrom } from './finance-tabs'
 
 /**
  * Pré-carregamento das rotas do Financeiro (spec central/09, X4): no hover de
@@ -41,8 +42,13 @@ export const prefetchOverview: RoutePrefetch = async ({ route, queryClient }) =>
   await prefetchQuerySafely(queryClient, financeQuery.summary(ids, monthFrom(route.query, 'mes', currentYm)))
 }
 
-/** Lançamentos: a página do filtro da URL (padrão: mês corrente, página 1). */
-export const prefetchEntries: RoutePrefetch = async ({ route, queryClient }) => {
+/**
+ * Lançamentos (`/financeiro/lancamentos`): a página do filtro da URL (padrão:
+ * mês corrente, página 1) ou, na aba `?aba=recorrentes`, as regras recorrentes.
+ */
+export const prefetchEntries: RoutePrefetch = async (context) => {
+  if (tabFrom(context.route.query, LEDGER_TABS) === 'recorrentes') return prefetchRecurring(context)
+  const { route, queryClient } = context
   const me = await financeMe(queryClient)
   const ids = me ? idsFor(me.companies, route.query) : []
   if (!ids.length) return
@@ -63,6 +69,24 @@ export const prefetchYear: RoutePrefetch = async ({ route, queryClient }) => {
   const ids = me ? idsFor(me.companies, route.query) : []
   if (!ids.length) return
   await prefetchQuerySafely(queryClient, financeQuery.year(ids, yearFrom(route.query)))
+}
+
+/**
+ * Orçamento (`/financeiro/orcamento`): na aba `?aba=ano`, a matriz do ano; na
+ * aba Mês, o orçado e o realizado do ano de UMA empresa (a primeira da escolha).
+ */
+export const prefetchBudget: RoutePrefetch = async (context) => {
+  if (tabFrom(context.route.query, BUDGET_TABS) === 'ano') return prefetchYear(context)
+  const { route, queryClient } = context
+  const me = await financeMe(queryClient)
+  if (!me) return
+  const [companyId] = scopeSelection(me.companies, route.query.empresas, storedScope(), true)
+  if (!companyId) return
+  const year = yearFrom(route.query)
+  await Promise.all([
+    prefetchQuerySafely(queryClient, financeQuery.budgets(companyId, year)),
+    prefetchQuerySafely(queryClient, financeQuery.year([companyId], year)),
+  ])
 }
 
 /** Notas da equipe: empresas em que a pessoa é MANAGER, competência (padrão o mês anterior) e situação. */

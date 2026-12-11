@@ -8,15 +8,19 @@ import { DEFAULT_SETTINGS, deleteBudget, putBudget } from '@/service/finance/fin
 import MoneyInput from '../../marketing/finance/MoneyInput.vue'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
+import FinanceTabs from '../components/FinanceTabs.vue'
 import LoadError from '../components/LoadError.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { useBudgets, useFinanceInvalidate, useSettings, useYear } from '../composables/useFinanceQueries'
 import { useCompanyScope, useYearParam } from '../composables/useFinanceScope'
 import { centsPlain, currentYm, MONTH_SHORT } from '../finance-labels'
+import { BUDGET_TABS } from '../finance-tabs'
 
 /**
- * Orçamento (`/financeiro/orcamento`, spec central/02, tela 4): grade das
+ * Orçamento (`/financeiro/orcamento`, spec central/02, tela 4), aba "Mês" da
+ * tela (a aba "Ano", `?aba=ano`, é a `FinanceYearView`; quem escolhe é a
+ * `FinanceBudgetTabsView`, spec central/14, T1.2): grade das
  * categorias de saída x meses de UMA empresa. Quem cuida do financeiro edita
  * na célula (Enter grava, Esc desfaz, vazio tira o orçado); embaixo de cada
  * valor vem o realizado, em vermelho quando passou do orçado.
@@ -127,6 +131,10 @@ watch(
 
 <template>
   <FinancePage title="Orçamento" need="ledger">
+    <!-- Abas da tela: Mês | Ano (a troca é a FinanceBudgetTabsView). -->
+    <template #tabs>
+      <FinanceTabs :tabs="BUDGET_TABS" active="mes" label="Orçamento do mês e do ano" />
+    </template>
     <template #filters>
       <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" single label="Empresa" @toggle="scope.only" />
       <PeriodNav

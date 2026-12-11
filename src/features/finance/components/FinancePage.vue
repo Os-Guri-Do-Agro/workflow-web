@@ -76,6 +76,10 @@ const showMyNotesLink = computed(() => props.need !== 'myNotes' && fin.access.va
           <slot name="actions" />
         </div>
       </div>
+      <!-- Abas da tela (Lançamentos | Recorrentes, Mês | Ano): `FinanceTabs`, logo abaixo do título. -->
+      <div v-if="allowed && $slots.tabs" class="fm-head__tabs">
+        <slot name="tabs" />
+      </div>
       <div v-if="allowed && $slots.filters" class="fm-head__row">
         <slot name="filters" />
       </div>
@@ -113,6 +117,10 @@ const showMyNotesLink = computed(() => props.need !== 'myNotes' && fin.access.va
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.fm-head__tabs {
+  min-width: 0;
 }
 
 :deep(.mk-btn) {

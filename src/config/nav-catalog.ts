@@ -216,6 +216,12 @@ export interface NavTool {
   /** Rótulo do breadcrumb, quando difere do menu. */
   crumb?: string
   /**
+   * Só a busca (Ctrl K) acha: fica fora do menu, do lançador e do breadcrumb.
+   * É a aba de uma tela que já tem item de menu (Recorrentes e Ano, spec
+   * central/14, U11): o atalho existe, o item de menu não.
+   */
+  searchOnly?: boolean
+  /**
    * Acende só na própria tela. O Painel da ala é a rota filha vazia de
    * `/marketing`: sem isto o link dele acende em toda tela da ala.
    */
@@ -263,13 +269,22 @@ const CORE_TOOLS: NavTool[] = [
 const FINANCE_TOOLS: NavTool[] = [
   { id: 'fin-overview', title: 'Visão geral', icon: PieChart, to: '/financeiro', group: 'Financeiro', modes: ['finance'], can: (a) => !!a.finance?.available, hint: 'Financeiro', keywords: 'financeiro caixa saldo entradas saidas' },
   { id: 'fin-entries', title: 'Lançamentos', icon: ReceiptText, to: '/financeiro/lancamentos', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Financeiro', keywords: 'financeiro despesas receitas contas pagar receber' },
-  { id: 'fin-recurring', title: 'Recorrentes', icon: Repeat, to: '/financeiro/recorrentes', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Financeiro', keywords: 'financeiro mensal fixo assinatura' },
   { id: 'fin-budget', title: 'Orçamento', icon: PiggyBank, to: '/financeiro/orcamento', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Financeiro', keywords: 'financeiro orcamento meta categoria' },
-  { id: 'fin-year', title: 'Ano', icon: CalendarRange, to: '/financeiro/ano', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Financeiro', keywords: 'financeiro anual matriz meses' },
   { id: 'fin-hours', title: 'Horas por empresa', icon: Timer, to: '/financeiro/horas', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Quanto cada empresa consome do time', keywords: 'financeiro horas tempo cronometro rateio custo pessoas empresa time' },
   { id: 'fin-notes', title: 'Notas fiscais', icon: FileCheck2, to: '/financeiro/notas', group: 'Financeiro', modes: ['finance'], can: isManager, hint: 'Notas fiscais da equipe', keywords: 'financeiro nota fiscal nf conferir pagar equipe' },
   { id: 'fin-marketing', title: 'Marketing', icon: Megaphone, to: '/financeiro/marketing', group: 'Financeiro', modes: ['finance'], can: (a) => !!a.finance?.marketing, hint: 'Financeiro da ala Marketing', keywords: 'financeiro marketing despesas campanhas ala', crumb: 'Marketing' },
   { id: 'fin-settings', title: 'Configurações', icon: Settings2, to: '/financeiro/configuracoes', group: 'Financeiro', modes: ['finance'], can: (a) => isManager(a) || !!a.finance?.bootstrap, hint: 'Equipe e categorias do financeiro', keywords: 'financeiro configuracoes equipe categorias centro custo responsavel' },
+]
+
+/**
+ * Abas do Financeiro que a busca (Ctrl K) segue achando, sem item no menu
+ * (spec central/14, U11: Recorrentes é aba de Lançamentos e Ano é aba de
+ * Orçamento). `modes: []` e `searchOnly` as tiram do menu e do lançador; os
+ * ids antigos ficam, então um fixado de antes continua abrindo a aba.
+ */
+const FINANCE_TAB_SHORTCUTS: NavTool[] = [
+  { id: 'fin-recurring', title: 'Recorrentes', icon: Repeat, to: '/financeiro/lancamentos?aba=recorrentes', group: 'Financeiro', modes: [], searchOnly: true, can: hasRole, hint: 'Aba de Lançamentos', keywords: 'financeiro mensal fixo assinatura recorrente regra' },
+  { id: 'fin-year', title: 'Ano', icon: CalendarRange, to: '/financeiro/orcamento?aba=ano', group: 'Financeiro', modes: [], searchOnly: true, can: hasRole, hint: 'Aba de Orçamento', keywords: 'financeiro anual matriz meses ano' },
 ]
 
 /** Seções da ala que viram o menu do modo Marketing (o Financeiro saiu da ala, spec 02). */
@@ -304,7 +319,7 @@ function marketingTools(): NavTool[] {
   }))
 }
 
-export const NAV_TOOLS: readonly NavTool[] = [...CORE_TOOLS, ...marketingTools(), ...FINANCE_TOOLS]
+export const NAV_TOOLS: readonly NavTool[] = [...CORE_TOOLS, ...marketingTools(), ...FINANCE_TOOLS, ...FINANCE_TAB_SHORTCUTS]
 
 const BY_ID = new Map(NAV_TOOLS.map((t) => [t.id, t]))
 
@@ -318,8 +333,13 @@ export function canUseTool(tool: NavTool, access: NavAccess): boolean {
   return tool.can ? tool.can(access) : true
 }
 
-/** Todas as ferramentas que a pessoa pode abrir (lançador e Ctrl K), sem as entradas de modo. */
+/** Todas as ferramentas que a pessoa pode abrir (lançador), sem as entradas de modo e sem os atalhos só da busca. */
 export function availableTools(access: NavAccess): NavTool[] {
+  return NAV_TOOLS.filter((t) => !t.modeEntry && !t.searchOnly && canUseTool(t, access))
+}
+
+/** O que o Ctrl K acha: as ferramentas do lançador mais as abas só da busca (Recorrentes, Ano). */
+export function searchableTools(access: NavAccess): NavTool[] {
   return NAV_TOOLS.filter((t) => !t.modeEntry && canUseTool(t, access))
 }
 
@@ -502,7 +522,7 @@ export function toolForPath(path: string): NavTool | null {
   if (path.startsWith('/tasks/') || path.startsWith('/relatorio/')) return toolById('tasks') ?? null
   let best: NavTool | null = null
   for (const tool of NAV_TOOLS) {
-    if (tool.special || tool.modeEntry || tool.group === 'Marketing') continue
+    if (tool.special || tool.modeEntry || tool.searchOnly || tool.group === 'Marketing') continue
     if (path === tool.to || path.startsWith(`${tool.to}/`)) {
       if (!best || tool.to.length > best.to.length) best = tool
     }
