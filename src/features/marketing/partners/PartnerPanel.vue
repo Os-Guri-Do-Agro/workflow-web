@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ArrowLeft, Instagram, Mail, MapPin, MessageCircle, Pencil, Phone, Plus, Trash2, X } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import DateField from '@/components/ui/DateField.vue'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -325,7 +326,7 @@ const deleteMutation = useMutation({
         <template v-if="canEdit">
           <div class="pp__step">
             <input v-model="step.text" class="mk-input" maxlength="500" placeholder="O que fazer e com quem" aria-label="Próximo passo" autocomplete="off" />
-            <input v-model="step.date" type="date" class="mk-input pp__step-date" aria-label="Data do próximo passo" />
+            <DateField v-model="step.date" class="mk-input pp__step-date" aria-label="Data do próximo passo" />
           </div>
           <div v-if="stepDirty" class="pp__row-actions">
             <button type="button" class="mk-btn mk-btn--primary" :disabled="stepMutation.isPending.value" @click="stepMutation.mutate()">
@@ -438,7 +439,7 @@ const deleteMutation = useMutation({
         </div>
         <div class="mk-field">
           <label class="mk-label" for="pp-c-date">Dia</label>
-          <input id="pp-c-date" v-model="contact.date" type="date" class="mk-input" :max="todaySp()" />
+          <DateField id="pp-c-date" v-model="contact.date" class="mk-input" :max="todaySp()" />
         </div>
       </div>
       <div class="mk-field">

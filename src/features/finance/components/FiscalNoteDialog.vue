@@ -3,6 +3,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { CircleAlert, Info, ScanText, Send, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
+import MonthField from '@/components/ui/MonthField.vue'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
 import { createMyNote, myNoteUploadTicket, updateMyNote } from '@/service/finance/finance-service'
@@ -255,7 +257,7 @@ function openFile(key: string) {
 
           <label class="mk-field fnd-field" :class="{ 'is-fresh': autofill.isFresh('competence') }">
             <span class="mk-label">Mês do serviço (competência)<Transition name="fnd-tag"><ReadSourceTag v-if="tags.competence" v-bind="tags.competence" /></Transition></span>
-            <input v-model="form.competence" type="month" class="mk-input" required />
+            <MonthField v-model="form.competence" class="mk-input" required />
           </label>
           <div class="mk-field fnd-field" :class="{ 'is-fresh': autofill.isFresh('amountCents') }">
             <label class="mk-label" for="fnd-amount">Valor da nota<Transition name="fnd-tag"><ReadSourceTag v-if="tags.amountCents" v-bind="tags.amountCents" /></Transition></label>
@@ -277,7 +279,7 @@ function openFile(key: string) {
           </label>
           <label class="mk-field fnd-field" :class="{ 'is-fresh': autofill.isFresh('issueDate') }">
             <span class="mk-label">Data de emissão (opcional)<Transition name="fnd-tag"><ReadSourceTag v-if="tags.issueDate" v-bind="tags.issueDate" /></Transition></span>
-            <input v-model="form.issueDate" type="date" class="mk-input" data-testid="note-issue-date" />
+            <DateField v-model="form.issueDate" class="mk-input" data-testid="note-issue-date" />
           </label>
           <label class="mk-field fm-span fnd-field" :class="{ 'is-fresh': autofill.isFresh('description') }">
             <span class="mk-label">Descrição (opcional)<Transition name="fnd-tag"><ReadSourceTag v-if="tags.description" v-bind="tags.description" /></Transition></span>

@@ -2,6 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Maximize2, Megaphone, Plus } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
 import { optimisticErrorMessage, useOptimisticMutation } from '@/composables/ux'
 import { useToast } from '@/composables/useToast'
 import { createEntry, DEFAULT_SETTINGS } from '@/service/finance/finance-service'
@@ -282,7 +283,7 @@ function onEnter(event: KeyboardEvent) {
       <span v-if="target?.marketing" class="fm-origin feq__dest" :title="destTitle" data-testid="quick-marketing">
         <Megaphone :size="11" aria-hidden="true" /><span class="fm-origin__text">{{ destLabel }}</span>
       </span>
-      <input v-model="quick.date" type="date" class="mk-input feq__date" aria-label="Data do lançamento" data-quick="date" />
+      <DateField v-model="quick.date" class="mk-input feq__date" aria-label="Data do lançamento" data-quick="date" />
       <input
         ref="descEl"
         v-model="quick.description"

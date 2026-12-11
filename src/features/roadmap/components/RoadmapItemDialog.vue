@@ -10,6 +10,7 @@
 import { computed, ref, watch } from 'vue'
 import { CalendarCheck, Flag, Loader2, Trash2, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import DateField from '@/components/ui/DateField.vue'
 import type { RoadmapCategory, RoadmapEntry } from '@/service/roadmap/roadmap-monthly-service'
 import type { RoadmapMilestoneDto, RoadmapMilestoneType } from '@/service/roadmap/roadmap-milestones-service'
 import { ROADMAP_CATEGORIES, addDays, formatDayMonth, formatRange, testWindow } from '../roadmap-meta'
@@ -261,7 +262,7 @@ function remove() {
 
         <label class="rid-field rid-field--date">
           <span>{{ tab === 'milestone' ? 'Data do marco' : 'Data' }}</span>
-          <input v-model="date" class="rid-input" type="date" :readonly="readonly" :aria-invalid="Boolean(dateError)" />
+          <DateField v-model="date" class="rid-input" :readonly="readonly" :aria-invalid="Boolean(dateError)" />
           <small v-if="dateError" class="rid-err">{{ dateError }}</small>
         </label>
 
@@ -275,10 +276,9 @@ function remove() {
           </label>
           <label v-if="hasTestWindow" class="rid-field rid-field--date">
             <span>Teste começa em</span>
-            <input
+            <DateField
               v-model="testStart"
               class="rid-input"
-              type="date"
               :max="date || undefined"
               :readonly="readonly"
               :aria-invalid="Boolean(testError)"

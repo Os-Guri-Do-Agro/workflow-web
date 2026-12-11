@@ -1,0 +1,774 @@
+/*
+ * Campos de data, mês e hora do app (spec central/15, D6): DateField,
+ * MonthField, TimeField e DateTimeField, todos sobre o PickerField.
+ *
+ * GLOBAL de propósito: o popover e a folha do celular vão para o <body>
+ * (Portal/Teleport), onde estilo scoped não chega (a lição do AppSelect).
+ * Tudo com o prefixo `dtf`.
+ *
+ * Especificidade, de propósito:
+ * - `:where(.dtf)` é a aparência padrão (a do AppSelect) com peso ZERO. A classe
+ *   que a tela passa ao campo (.mk-input, .field-input, .tv-input...) cai na
+ *   raiz e ganha sempre: o campo fica do tamanho dos outros do formulário.
+ * - `.dtf.dtf.dtf` é o que a classe da tela não pode desfazer: posição (o
+ *   input e o botão ficam por cima da caixa), foco, erro, desabilitado e o
+ *   alvo de 44 px no celular.
+ *
+ * Como a caixa se desenha: a raiz é a caixa (borda, fundo, altura). Dentro, um
+ * texto invisível ("dd/mm/aaaa") dá a largura e a linha de base, como o nativo;
+ * o <input> fica por cima da caixa inteira (inclusive da borda), então a área
+ * de toque é o campo todo; o botão do ícone ocupa a ponta direita.
+ */
+
+/* ── Caixa ─────────────────────────────────────────────────────────────── */
+
+:where(.dtf) {
+  display: inline-block;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  /* Sem classe da tela, o tamanho da letra é o do formulário em volta. */
+  font-family: inherit;
+  font-size: inherit;
+  line-height: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  transition:
+    border-color var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+:where(.dtf:hover:not([data-disabled], [data-readonly], :focus-within)) {
+  border-color: var(--border-strong);
+}
+
+.dtf.dtf.dtf {
+  position: relative;
+  --dtf-btn: 30px;
+}
+
+.dtf.dtf.dtf[data-readonly] {
+  --dtf-btn: 0px;
+}
+
+.dtf.dtf.dtf:not(.dtf--bare):focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.dtf.dtf.dtf[data-invalid]:not(.dtf--bare) {
+  border-color: var(--err);
+}
+
+.dtf.dtf.dtf[data-invalid]:not(.dtf--bare):focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--err) 24%, transparent);
+}
+
+.dtf.dtf.dtf[data-disabled]:not(.dtf--bare) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Celular e toque: alvo de 44 px (spec central/09, X7). */
+@media (max-width: 640px), (pointer: coarse) {
+  .dtf.dtf.dtf {
+    --dtf-btn: 44px;
+  }
+
+  .dtf.dtf.dtf[data-readonly] {
+    --dtf-btn: 0px;
+  }
+
+  .dtf.dtf.dtf:not(.dtf--bare) {
+    min-height: 44px;
+  }
+}
+
+/* Texto invisível que dá a largura natural e a linha de base do campo. */
+.dtf .dtf__sizer {
+  padding-right: var(--dtf-btn);
+  white-space: pre;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.dtf .dtf__input {
+  position: absolute;
+  z-index: 0;
+  top: -1px;
+  left: 0;
+  width: 100%;
+  height: calc(100% + 2px);
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--dtf-btn) 0 0;
+  /* O recuo à esquerda é o da caixa (a classe da tela decide). */
+  padding-left: inherit;
+  border: 0;
+  border-radius: inherit;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  font-variant-numeric: inherit;
+  text-align: inherit;
+  cursor: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.dtf .dtf__input:focus-visible {
+  outline: none;
+}
+
+.dtf .dtf__input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.dtf .dtf__input:disabled {
+  opacity: 1;
+  -webkit-text-fill-color: currentColor;
+}
+
+.dtf .dtf__btn {
+  position: absolute;
+  z-index: 1;
+  top: -1px;
+  right: -1px;
+  width: var(--dtf-btn);
+  height: calc(100% + 2px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+
+.dtf .dtf__btn:hover:not(:disabled),
+.dtf[data-open] .dtf__btn {
+  color: var(--accent-ink);
+}
+
+.dtf .dtf__btn:disabled {
+  cursor: not-allowed;
+}
+
+/* Sem caixa própria: as duas partes do DateTimeField. */
+.dtf.dtf.dtf.dtf--bare {
+  align-self: stretch;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── Data e hora: uma caixa só com as duas partes ────────────────────────── */
+
+.dtf.dtf.dtf.dtf--datetime {
+  display: inline-flex;
+  align-items: stretch;
+  padding-top: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+  cursor: default;
+}
+
+.dtf--datetime > .dtf--date {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dtf--datetime > .dtf--time {
+  flex: none;
+}
+
+.dtf--datetime > .dtf__sep {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 1.3em;
+  margin: 0 8px 0 2px;
+  background: var(--border);
+}
+
+/* Leitor de tela: a região única de anúncios (fica no <body>). */
+.dtf-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Popover (computador) ────────────────────────────────────────────────── */
+
+.dtf-pop {
+  z-index: 10000;
+  box-sizing: border-box;
+  max-height: var(--reka-popover-content-available-height);
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+  font-family: var(--font-family);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  transform-origin: var(--reka-popover-content-transform-origin);
+  outline: none;
+}
+
+.dtf-pop[data-state='open'] {
+  animation: dtf-pop-in var(--motion) var(--motion-ease);
+}
+
+@keyframes dtf-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* ── Folha (celular) ─────────────────────────────────────────────────────
+ * O BottomSheet fica em z 5000/5001; o diálogo de evento do calendário está em
+ * 9999. A folha de um campo sobe acima de qualquer camada de onde ela abriu. */
+.bs.bs:has(.dtf-sheet) {
+  z-index: 10002;
+}
+
+.bs-scrim:has(+ .bs .dtf-sheet) {
+  z-index: 10001;
+}
+
+.dtf-sheet {
+  font-variant-numeric: tabular-nums;
+}
+
+.dtf-sheet__title {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.dtf-sheet__value {
+  margin: 2px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* ── Botões comuns do painel ─────────────────────────────────────────────── */
+
+.dtf-iconbtn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+.dtf-iconbtn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.dtf-iconbtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.dtf-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.dtf-head__title {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dtf-head__title:hover {
+  background: var(--surface-2);
+}
+
+.dtf-head__title--static {
+  cursor: default;
+}
+
+.dtf-head__title--static:hover {
+  background: transparent;
+}
+
+.dtf-head__title svg {
+  color: var(--text-3);
+}
+
+/* Atalho da coluna (computador). */
+.dtf-preset {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+.dtf-preset:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.dtf-preset.is-on {
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+
+.dtf-preset:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Atalho em ficha (folha do celular). */
+.dtf-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dtf-chip.is-on {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.dtf-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dtf-chip--clear {
+  margin-left: auto;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.dtf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+/* ── Calendário ──────────────────────────────────────────────────────────── */
+
+.dtf-cal {
+  display: flex;
+}
+
+.dtf-cal__presets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+}
+
+.dtf-cal__spacer {
+  flex: 1;
+  min-height: 8px;
+}
+
+.dtf-cal__main {
+  padding: 8px;
+}
+
+.dtf-grid {
+  border-collapse: collapse;
+  border-spacing: 0;
+  table-layout: fixed;
+  outline: none;
+}
+
+.dtf-grid th {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.dtf-grid td {
+  padding: 0;
+  text-align: center;
+}
+
+.dtf-day {
+  width: 34px;
+  height: 32px;
+  cursor: pointer;
+}
+
+.dtf-day__n {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 12.5px;
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+.dtf-day:hover .dtf-day__n {
+  background: var(--surface-2);
+}
+
+.dtf-day.is-outside .dtf-day__n {
+  color: var(--text-4);
+}
+
+.dtf-day.is-today .dtf-day__n {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.dtf-day.is-selected .dtf-day__n,
+.dtf-month.is-selected .dtf-month__n {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--accent-fg);
+  font-weight: 650;
+}
+
+.dtf-day.is-active .dtf-day__n,
+.dtf-month.is-active .dtf-month__n {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.dtf-day:active:not(.is-disabled) .dtf-day__n,
+.dtf-month:active:not(.is-disabled) .dtf-month__n {
+  transform: scale(0.94);
+}
+
+.dtf-day.is-disabled,
+.dtf-month.is-disabled {
+  cursor: not-allowed;
+}
+
+.dtf-day.is-disabled .dtf-day__n,
+.dtf-month.is-disabled .dtf-month__n {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-4);
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+/* Calendário na folha: a grade ocupa a largura e cada dia tem 44 px. */
+.dtf-cal--sheet {
+  flex-direction: column;
+}
+
+.dtf-cal--sheet .dtf-cal__main {
+  padding: 0;
+}
+
+.dtf-cal--sheet .dtf-grid,
+.dtf-months--sheet .dtf-grid {
+  width: 100%;
+}
+
+.dtf-cal--sheet .dtf-grid th {
+  width: auto;
+  height: 28px;
+  font-size: 12px;
+}
+
+.dtf-cal--sheet .dtf-day {
+  width: auto;
+  height: 46px;
+}
+
+.dtf-cal--sheet .dtf-day__n {
+  width: 42px;
+  height: 42px;
+  font-size: 15px;
+}
+
+.dtf-cal--sheet .dtf-iconbtn,
+.dtf-months--sheet .dtf-iconbtn {
+  width: 44px;
+  height: 44px;
+}
+
+.dtf-cal--sheet .dtf-head__title,
+.dtf-months--sheet .dtf-head__title {
+  height: 44px;
+  font-size: 15px;
+}
+
+/* ── Meses ───────────────────────────────────────────────────────────────── */
+
+.dtf-months--popover {
+  padding: 8px;
+}
+
+.dtf-month {
+  width: 72px;
+  height: 36px;
+  cursor: pointer;
+}
+
+.dtf-month__n {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  margin: 0 3px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 12.5px;
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+.dtf-month:hover .dtf-month__n {
+  background: var(--surface-2);
+}
+
+.dtf-month.is-current .dtf-month__n {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.dtf-months--sheet .dtf-month {
+  width: auto;
+  height: 52px;
+}
+
+.dtf-months--sheet .dtf-month__n {
+  height: 44px;
+  font-size: 15px;
+}
+
+.dtf-months__foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+/* ── Horários ────────────────────────────────────────────────────────────── */
+
+.dtf-times {
+  display: flex;
+  flex-direction: column;
+  width: max(132px, var(--reka-popover-trigger-width, 0px));
+}
+
+.dtf-times--sheet {
+  width: auto;
+}
+
+.dtf-times__now {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 4px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dtf-times__now:hover {
+  background: var(--surface-2);
+}
+
+.dtf-times__now svg {
+  color: var(--text-3);
+}
+
+.dtf-times__now-value {
+  margin-left: auto;
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.dtf-times__list {
+  /* Referência do `offsetTop` de cada horário (a lista rola até o do campo). */
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 240px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  list-style: none;
+  border-top: 1px solid var(--border);
+  outline: none;
+}
+
+.dtf-times__list:first-child {
+  border-top: 0;
+}
+
+.dtf-time {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.dtf-time:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.dtf-time.is-selected {
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+
+.dtf-time.is-active {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.dtf-times__foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.dtf-times--sheet .dtf-times__foot {
+  padding: 12px 0 0;
+  border-top: 0;
+}
+
+/* Na folha a grade e a lista recebem o foco: o dia em destaque já é o anel. */
+.dtf-grid:focus-visible,
+.dtf-times__list:focus-visible {
+  outline: none;
+}
+
+.dtf-times--sheet .dtf-times__now {
+  height: 44px;
+  margin: 0 0 8px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 14px;
+}
+
+.dtf-times--sheet .dtf-times__list {
+  max-height: min(52dvh, 420px);
+  padding: 0;
+  border-top: 0;
+}
+
+.dtf-times--sheet .dtf-time {
+  height: 44px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtf-pop[data-state='open'] {
+    animation: none;
+  }
+
+  :where(.dtf),
+  .dtf-day__n,
+  .dtf-month__n {
+    transition: none;
+  }
+}

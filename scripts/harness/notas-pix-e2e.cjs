@@ -427,8 +427,9 @@ async function partTelaAna(vp = 'd1440') {
   }, 8000)
   check('tela', amount === '8.000,00', 'soltar o XML preenche o valor', await dlg.locator('#fnd-amount').inputValue())
   check('tela', (await dlg.locator('[data-testid="note-number"]').inputValue()) === String(vp === 'd1440' ? 777 : 778), 'preenche o número')
-  check('tela', (await dlg.locator('[data-testid="note-issue-date"]').inputValue()) === ISSUE, 'preenche a data de emissão')
-  check('tela', (await dlg.locator('input[type="month"]').inputValue()) === PREV, 'preenche a competência')
+  // Os campos de data e de mês do app mostram dd/mm/aaaa e mm/aaaa (o valor gravado segue ISO).
+  check('tela', (await dlg.locator('[data-testid="note-issue-date"]').inputValue()) === brDate(ISSUE), 'preenche a data de emissão')
+  check('tela', (await dlg.locator('[data-month-field] input').inputValue()) === `${PREV.slice(5, 7)}/${PREV.slice(0, 4)}`, 'preenche a competência')
   const dest = await txt(dlg.locator('[data-testid="note-destination"]'))
   check('tela', dest.includes('PetJourney') && dest.includes('CNPJ') && dest.includes('Nicolas'), 'o envio mostra para qual empresa vai (CNPJ) e quem recebe', dest)
   const tags = await dlg.locator('[data-testid="read-tag"]').allInnerTexts()

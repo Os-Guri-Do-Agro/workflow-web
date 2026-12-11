@@ -14,6 +14,8 @@ import {
 import { useToast } from '@/composables/useToast'
 import { useMarketing } from '../composables/useMarketing'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
+import TimeField from '@/components/ui/TimeField.vue'
 import FormDialog from '../events/FormDialog.vue'
 import { asText, labelItems, selectItems } from '../select-items'
 import { usePartnersList } from '../partners/usePartners'
@@ -212,21 +214,21 @@ const mutation = useMutation({
     <div class="af__row">
       <div class="mk-field">
         <label class="mk-label" for="af-sd">Início</label>
-        <input id="af-sd" v-model="form.startDate" type="date" class="mk-input" />
+        <DateField id="af-sd" v-model="form.startDate" class="mk-input" />
       </div>
       <div class="mk-field">
         <label class="mk-label" for="af-st">Hora (opcional)</label>
-        <input id="af-st" v-model="form.startTime" type="time" class="mk-input" />
+        <TimeField id="af-st" v-model="form.startTime" class="mk-input" />
       </div>
     </div>
     <div class="af__row">
       <div class="mk-field">
         <label class="mk-label" for="af-ed">Fim (se durar mais de um dia)</label>
-        <input id="af-ed" v-model="form.endDate" type="date" class="mk-input" :min="form.startDate" />
+        <DateField id="af-ed" v-model="form.endDate" class="mk-input" :min="form.startDate" />
       </div>
       <div class="mk-field">
         <label class="mk-label" for="af-et">Hora do fim (opcional)</label>
-        <input id="af-et" v-model="form.endTime" type="time" class="mk-input" :disabled="!form.endDate" />
+        <TimeField id="af-et" v-model="form.endTime" class="mk-input" :disabled="!form.endDate" />
       </div>
     </div>
 

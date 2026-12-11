@@ -17,6 +17,7 @@
 import { computed, ref, watch } from 'vue'
 import { CheckCheck, Loader2, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import DateTimeField from '@/components/ui/DateTimeField.vue'
 import { getApiErrorMessage } from '@/service/api'
 import { recordCardDone, type MarketingCardDetail } from '@/service/marketing/marketing-cards'
 import { spLocalInput, spLocalInputToIso } from '../../calendar/calendar-time'
@@ -135,7 +136,7 @@ async function submit() {
         <template v-if="!isPrint">
           <label class="mk-field">
             <span class="mk-label">Quando saiu</span>
-            <input v-model="when" type="datetime-local" class="mk-input" name="at" :max="maxWhen" required />
+            <DateTimeField v-model="when" class="mk-input" name="at" :max="maxWhen" required />
             <span class="mk-hint">Hora de Brasília. É o dia em que o post aparece no calendário.</span>
           </label>
           <label class="mk-field">

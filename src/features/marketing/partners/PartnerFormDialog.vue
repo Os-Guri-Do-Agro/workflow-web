@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import axios from 'axios'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
 import {
@@ -205,7 +206,7 @@ const mutation = useMutation({
       </div>
       <div class="mk-field">
         <label class="mk-label" for="pf-step-at">Para quando</label>
-        <input id="pf-step-at" v-model="form.nextStepAt" type="date" class="mk-input" />
+        <DateField id="pf-step-at" v-model="form.nextStepAt" class="mk-input" />
       </div>
     </div>
 

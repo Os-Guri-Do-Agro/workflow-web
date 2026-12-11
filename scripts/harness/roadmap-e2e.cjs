@@ -20,6 +20,8 @@ const results = []
 const check = (name, ok, extra = '') => results.push(`${ok ? 'OK   ' : 'FALHA'} ${name}${extra ? ' :: ' + extra : ''}`)
 const pad = (n) => String(n).padStart(2, '0')
 const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+/** O dia como a pessoa digita no campo de data do app (DateField): dd/mm/aaaa. */
+const typed = (key) => key.split('-').reverse().join('/')
 
 // Token do cache só vale se a API ainda conhece a pessoa: o banco do harness é
 // recriado com ids novos e o token antigo (ainda no prazo) não é de ninguém.
@@ -104,7 +106,7 @@ async function tokenFor(email) {
   await p.locator('.rv-add').click()
   await p.locator('.rid-cat:has-text("Teste")').click()
   await p.locator('.rid input[type=text]').fill(TITLE)
-  await p.locator('.rid input[type=date]').first().fill(addDay)
+  await p.locator('.rid [data-date-field] input').first().fill(typed(addDay))
   await p.locator('.rid-btn--primary').click()
   await p.waitForTimeout(900)
   let row = (await db.query(`SELECT e.id, e.category, e.date, m.key FROM "RoadmapEntry" e JOIN "RoadmapMonth" m ON m.id=e."monthId" WHERE e.title=$1`, [TITLE])).rows[0]
@@ -113,7 +115,7 @@ async function tokenFor(email) {
 
   // 3. Editar: mudar a data para o mês seguinte leva o item junto
   await p.locator(`.rmv-item:has-text(${JSON.stringify(TITLE)})`).click()
-  await p.locator('.rid input[type=date]').first().fill(keyOf(next))
+  await p.locator('.rid [data-date-field] input').first().fill(typed(keyOf(next)))
   await p.locator('.rid-btn--primary').click()
   await p.waitForTimeout(1000)
   row = (await db.query(`SELECT e.id, e.date, m.key FROM "RoadmapEntry" e JOIN "RoadmapMonth" m ON m.id=e."monthId" WHERE e.title=$1`, [TITLE])).rows[0]
@@ -135,7 +137,7 @@ async function tokenFor(email) {
   const testStart = keyOf(new Date(new Date(ms.date + 'T12:00:00').getTime() - 7 * 864e5))
   await p.locator('.rv-next').click()
   await p.locator('.rid-check input').check()
-  await p.locator('.rid-test input[type=date]').fill(testStart)
+  await p.locator('.rid-test [data-date-field] input').fill(typed(testStart))
   await p.locator('.rid-btn--primary').click()
   await p.waitForTimeout(900)
   const msRow = (await db.query(`SELECT "testStart" FROM "RoadmapMilestone" WHERE id=$1`, [ms.id])).rows[0]
@@ -252,7 +254,7 @@ async function tokenFor(email) {
   await db.query(`DELETE FROM "RoadmapMilestone" WHERE title=$1`, [MS])
   await p.locator('.ryv-add').click()
   await p.locator('.rid input[type=text]').fill(MS)
-  await p.locator('.rid input[type=date]').first().fill(keyOf(new Date(now.getTime() + 10 * 864e5)))
+  await p.locator('.rid [data-date-field] input').first().fill(typed(keyOf(new Date(now.getTime() + 10 * 864e5))))
   await p.locator('.rid-btn--primary').click()
   await p.waitForTimeout(900)
   check('novo marco gravado', (await db.query(`SELECT 1 FROM "RoadmapMilestone" WHERE title=$1 AND "companyId"=$2`, [MS, company])).rowCount === 1)

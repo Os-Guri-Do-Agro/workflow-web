@@ -18,6 +18,7 @@ import {
   Loader2,
 } from 'lucide-vue-next'
 import TagInput from '@/components/ui/TagInput.vue'
+import DateField from '@/components/ui/DateField.vue'
 import { dateOnlyToUtcNoonIso } from '@/utils/date'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 // Boundary: a regra do repo é que componente compartilhado não importe TIPOS de
@@ -663,7 +664,7 @@ const submit = () => {
             <CalendarDays :size="12" />
             {{ isRecurring ? 'Começa em' : 'Entrega' }}
           </span>
-          <input v-model="dueDateModel" type="date" class="input" />
+          <DateField v-model="dueDateModel" class="input" :clearable="false" />
           <!-- O mês é consequência da data, não uma segunda escolha. -->
           <span class="month-target">
             <Sparkles :size="11" />

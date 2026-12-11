@@ -68,7 +68,10 @@ const addMonths = (ym, n) => {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7)
 }
 const PREV = addMonths(TODAY.slice(0, 7), -1)
-const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+/** Como os campos de data e de mês do app mostram (e aceitam digitado): dd/mm/aaaa e mm/aaaa. */
+const dateTyped = (ymdValue) => ymdValue.split('-').reverse().join('/')
+const monthTyped = (ym) => `${ym.slice(5, 7)}/${ym.slice(0, 4)}`
+const MONTHS =['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 const monthTitle = (ym) => {
   const s = `${MONTHS[Number(ym.slice(5, 7)) - 1]} de ${ym.slice(0, 4)}`
   return s[0].toUpperCase() + s.slice(1)
@@ -247,7 +250,7 @@ async function partEnvio() {
   await dlg.waitFor()
   const box = await page.locator('[role="dialog"]').boundingBox()
   check('envio', box && box.width >= 374 && box.height >= 800, 'no celular o diálogo vira folha cheia', JSON.stringify(box))
-  check('envio', (await dlg.locator('input[type="month"]').inputValue()) === PREV, 'competência já preenchida')
+  check('envio', (await dlg.locator('[data-month-field] input').inputValue()) === monthTyped(PREV), 'competência já preenchida')
   await dlg.locator('#fnd-amount').fill('3.800,00')
   await dlg.locator('input[inputmode="numeric"]').fill('2026/123')
   // Arquivo de verdade: sobe e fica pronto
@@ -404,7 +407,7 @@ async function partPagar() {
   const pd = page.locator('[data-testid="pay-dialog"]')
   await pd.waitFor()
   const paidAt = TODAY
-  await pd.locator('input[type=date]').fill(paidAt)
+  await pd.locator('[data-date-field] input').fill(dateTyped(paidAt))
   await pd.getByRole('button', { name: 'Marcar paga' }).click()
   await panel.locator('[data-testid="note-entry"]').waitFor({ timeout: 8000 })
   // A tela é otimista (spec central/09, X2): mostra Paga antes da API responder; espera o servidor.

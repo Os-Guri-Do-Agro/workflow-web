@@ -47,6 +47,7 @@ import Pill from '@/components/ui/Pill.vue'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
 import TagInput from '@/components/ui/TagInput.vue'
 import TaskAttachments from '@/features/tasks/components/TaskAttachments.vue'
 import TaskMarketingCards from '@/features/marketing/tasks/TaskMarketingCards.vue'
@@ -1253,11 +1254,10 @@ const onSubtaskFilePick = (e: Event) => {
         </div>
         <label class="field">
           <span class="view-label">Data de Entrega</span>
-          <input
-            :value="formActivity.dueDate"
+          <DateField
+            :model-value="formActivity.dueDate"
             class="field-input"
-            type="date"
-            @input="onFormDueDateChange(($event.target as HTMLInputElement).value)"
+            @update:model-value="onFormDueDateChange"
           />
         </label>
       </div>
@@ -1379,7 +1379,7 @@ const onSubtaskFilePick = (e: Event) => {
         </div>
         <label class="field">
           <span class="view-label">Data de Entrega</span>
-          <input v-model="formSubtask.dueDate" class="field-input" type="date" />
+          <DateField v-model="formSubtask.dueDate" class="field-input" />
         </label>
       </div>
 
@@ -1581,7 +1581,7 @@ const onSubtaskFilePick = (e: Event) => {
             </div>
             <label class="field">
               <span class="view-label">Data de Entrega</span>
-              <input v-model="formSubtask.dueDate" class="field-input" type="date" />
+              <DateField v-model="formSubtask.dueDate" class="field-input" />
             </label>
           </div>
 

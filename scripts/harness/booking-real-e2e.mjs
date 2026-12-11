@@ -107,7 +107,8 @@ try {
   await page.locator('.av__bar').waitFor()
   check('resumo muda com o sábado', (await page.locator('.av__total').innerText()).includes('48 h por semana · 6 dias'))
   const future = new Date(Date.now() + 10 * 86400e3).toISOString().slice(0, 10)
-  await page.locator('.av__date').fill(future)
+  // DateField (spec central/15): digita como a pessoa, dd/mm/aaaa.
+  await page.locator('.av__date input').fill(future.split('-').reverse().join('/'))
   await page.getByRole('radio', { name: 'Dia livre' }).click()
   await page.getByRole('button', { name: 'Adicionar', exact: true }).click()
   check('data específica na lista', (await page.locator('.av__override').count()) === 1)

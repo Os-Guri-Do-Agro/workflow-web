@@ -9,6 +9,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { CalendarPlus, Loader2, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
+import TimeField from '@/components/ui/TimeField.vue'
 import type { MarketingBrand } from '@/service/marketing/marketing-core'
 import type { QuickCreateInput } from '@/service/marketing/marketing-calendar-api'
 import {
@@ -146,11 +148,11 @@ async function onSubmit() {
         <div class="qc__row">
           <label class="mk-field">
             <span class="mk-label">Data</span>
-            <input v-model="form.day" type="date" class="mk-input" required data-field="day" />
+            <DateField v-model="form.day" class="mk-input" required data-field="day" />
           </label>
           <label class="mk-field">
             <span class="mk-label">Hora (Brasília)</span>
-            <input v-model="form.time" type="time" class="mk-input" required step="300" data-field="time" />
+            <TimeField v-model="form.time" class="mk-input" required step="300" data-field="time" />
           </label>
         </div>
 

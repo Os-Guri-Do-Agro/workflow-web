@@ -15,6 +15,7 @@
 import { computed, ref } from 'vue'
 import { AlarmClockOff, Check, Clock, Play, Trash2 } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import DateTimeField from '@/components/ui/DateTimeField.vue'
 import { useAbandonedEntry } from '@/composables/useAbandonedEntry'
 import { useToast } from '@/composables/useToast'
 import { formatDurationLong } from '@/utils/duration'
@@ -109,7 +110,7 @@ async function apply(action: 'activity' | 'now' | 'discard' | 'custom' | 'contin
         </span>
       </button>
       <div v-else class="ab-custom">
-        <input v-model="custom" class="ab-input" type="datetime-local" />
+        <DateTimeField v-model="custom" class="ab-input" />
         <button
           class="ab-opt-btn"
           type="button"

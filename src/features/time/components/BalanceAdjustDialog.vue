@@ -16,6 +16,7 @@
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { Loader2, X } from 'lucide-vue-next'
+import DateField from '@/components/ui/DateField.vue'
 import companiesService from '@/service/companies/companies-services'
 import { useAdjustmentMutations } from '@/features/time/composables/useBalance'
 import { localDay } from '@/features/time/composables/useBalance'
@@ -115,7 +116,7 @@ async function salvar() {
 
             <label class="adj-field">
               <span>Dia</span>
-              <input v-model="day" type="date" required />
+              <DateField v-model="day" required />
               <small>O ajuste entra no mês deste dia.</small>
             </label>
 

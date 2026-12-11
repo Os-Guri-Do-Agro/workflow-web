@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Loader2, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
 import type { MarketingBrand } from '@/service/marketing/marketing-core'
 import type { CampaignInput, MarketingCampaign } from '@/service/marketing/marketing-campaigns'
 import { parseMoneyToCents } from '../marketing-labels'
@@ -176,11 +177,11 @@ const heading = computed(() => (props.campaign ? 'Editar campanha' : 'Nova campa
         <div class="cd__row">
           <label class="mk-field">
             <span class="mk-label">Início</span>
-            <input v-model="startDate" type="date" class="mk-input" />
+            <DateField v-model="startDate" class="mk-input" />
           </label>
           <label class="mk-field">
             <span class="mk-label">Fim</span>
-            <input v-model="endDate" type="date" class="mk-input" :min="startDate || undefined" :aria-invalid="!!errors.endDate" />
+            <DateField v-model="endDate" class="mk-input" :min="startDate || undefined" :aria-invalid="!!errors.endDate" />
             <span v-if="errors.endDate" class="mk-error" role="alert">{{ errors.endDate }}</span>
           </label>
         </div>

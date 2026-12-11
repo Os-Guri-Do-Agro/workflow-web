@@ -721,7 +721,7 @@ function runDeadlineCron() {
     await page.waitForSelector('[role="dialog"][aria-label="Novo card no calendário"]', { timeout: 4000 }).catch(() => {})
     const dialog = page.locator('[role="dialog"][aria-label="Novo card no calendário"]')
     check((await dialog.count()) === 1, 'clicar no dia vazio abre a criação rápida')
-    check((await dialog.locator('[data-field="day"]').inputValue()) === day && (await dialog.locator('[data-field="time"]').inputValue()) === '10:00', 'diálogo já vem com o dia e 10:00', day)
+    check((await dialog.locator('[data-field="day"]').inputValue()) === day.split('-').reverse().join('/') && (await dialog.locator('[data-field="time"]').inputValue()) === '10:00', 'diálogo já vem com o dia e 10:00', day)
     const title = `E2E criado no dia ${STAMP}`
     await dialog.locator('[data-field="title"]').fill(title)
     await pickOption(page, dialog.locator('[data-field="brand"]'), 'Nevo Studio')

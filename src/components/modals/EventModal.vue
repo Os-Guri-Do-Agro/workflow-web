@@ -29,6 +29,8 @@ import {
   type LucideIcon,
 } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateField from '@/components/ui/DateField.vue'
+import TimeField from '@/components/ui/TimeField.vue'
 
 type EventType =
   | 'MEETING'
@@ -360,17 +362,15 @@ const canSave = computed(
                   Início
                 </span>
                 <div class="datetime-control">
-                  <input
+                  <DateField
                     v-model="startDate"
-                    type="date"
                     class="input date-input"
                     :class="{ 'input--error': dateError }"
                     aria-label="Data de início"
                     @change="dateError = ''"
                   />
-                  <input
+                  <TimeField
                     v-model="startTime"
-                    type="time"
                     class="input time-input"
                     :class="{ 'input--error': dateError }"
                     aria-label="Hora de início"
@@ -384,18 +384,16 @@ const canSave = computed(
                   Término (opcional)
                 </span>
                 <div class="datetime-control">
-                  <input
+                  <DateField
                     v-model="endDate"
-                    type="date"
                     class="input date-input"
                     :class="{ 'input--error': dateError }"
                     :min="startDate || undefined"
                     aria-label="Data de término"
                     @change="dateError = ''"
                   />
-                  <input
+                  <TimeField
                     v-model="endTime"
-                    type="time"
                     class="input time-input"
                     :class="{ 'input--error': dateError }"
                     aria-label="Hora de término"

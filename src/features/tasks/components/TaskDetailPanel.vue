@@ -76,6 +76,7 @@ import Skeleton from '@/components/ui/Skeleton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SaveStatus from '@/components/ui/SaveStatus.vue'
 import InlineEditText from '@/components/ui/InlineEditText.vue'
+import DateField from '@/components/ui/DateField.vue'
 import CommentsPanel from '@/components/collaboration/CommentsPanel.vue'
 import { useActivityDetail } from '../useActivityDetail'
 import {
@@ -1264,14 +1265,13 @@ onBeforeUnmount(() => {
 
               <dt>Prazo</dt>
               <dd>
-                <input
-                  type="date"
+                <DateField
                   class="date-input"
                   :class="due?.tone ? `date-input--${due.tone}` : null"
                   aria-label="Prazo"
-                  :value="dueDateInput"
+                  :model-value="dueDateInput"
                   :disabled="!canEdit"
-                  @change="saveDueDate(($event.target as HTMLInputElement).value)"
+                  @change="saveDueDate"
                 />
                 <span v-if="dueNote" class="due-note due-note--late">{{ dueNote }}</span>
                 <button

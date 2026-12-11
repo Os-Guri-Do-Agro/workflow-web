@@ -13,6 +13,7 @@ import {
   Undo2,
   X,
 } from 'lucide-vue-next'
+import DateField from '@/components/ui/DateField.vue'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import SaveStatus from '@/components/ui/SaveStatus.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
@@ -459,7 +460,7 @@ onBeforeUnmount(() => {
           </div>
           <label class="mk-field">
             <span class="mk-label">Previsão de pagamento</span>
-            <input v-model="due" type="date" class="mk-input ndp-date" @change="saveInternal" />
+            <DateField v-model="due" class="mk-input ndp-date" @change="saveInternal" />
           </label>
           <label class="mk-field">
             <span class="mk-label">Observação interna (a pessoa não vê)</span>

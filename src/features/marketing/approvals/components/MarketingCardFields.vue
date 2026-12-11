@@ -9,6 +9,7 @@
 import { computed, ref, watch } from 'vue'
 import { CalendarClock, ExternalLink, Info, Send } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateTimeField from '@/components/ui/DateTimeField.vue'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import { hasMarketingRole, type MarketingBrand, type MarketingMember } from '@/service/marketing/marketing-core'
 import type { MarketingCardDetail, UpdateCardInput } from '@/service/marketing/marketing-cards'
@@ -259,11 +260,10 @@ const captionNetworks = computed(() => props.card.networks)
 
       <dt><label for="mkf-due">Prazo</label></dt>
       <dd>
-        <input
+        <DateTimeField
           v-if="canEdit"
           id="mkf-due"
           v-model="dueAt"
-          type="datetime-local"
           class="mk-input mkf__date"
           :class="{ 'mk-late': card.overdue }"
           @change="saveDate('dueAt', dueAt)"
@@ -275,11 +275,10 @@ const captionNetworks = computed(() => props.card.networks)
 
       <dt><label for="mkf-pub">Publicação</label></dt>
       <dd>
-        <input
+        <DateTimeField
           v-if="canEdit && card.status !== 'PUBLISHED'"
           id="mkf-pub"
           v-model="publishAt"
-          type="datetime-local"
           class="mk-input mkf__date"
           @change="saveDate('publishAt', publishAt)"
         />

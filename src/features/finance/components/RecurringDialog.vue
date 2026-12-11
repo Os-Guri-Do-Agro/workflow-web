@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ArrowDownRight, ArrowUpRight, Megaphone, Repeat, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import MonthField from '@/components/ui/MonthField.vue'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
 import { createRecurring, DEFAULT_SETTINGS, updateRecurring } from '@/service/finance/finance-service'
@@ -270,11 +271,11 @@ async function save() {
           </label>
           <label class="mk-field">
             <span class="mk-label">Primeiro mês</span>
-            <input v-model="form.startMonth" type="month" class="mk-input" required />
+            <MonthField v-model="form.startMonth" class="mk-input" required />
           </label>
           <label class="mk-field">
             <span class="mk-label">Último mês (opcional)</span>
-            <input v-model="form.endMonth" type="month" class="mk-input" />
+            <MonthField v-model="form.endMonth" class="mk-input" />
           </label>
           <label class="fm-checkline fm-span">
             <input v-model="form.active" type="checkbox" />

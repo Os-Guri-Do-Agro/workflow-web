@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { Banknote, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import DateField from '@/components/ui/DateField.vue'
 import { todayYmd } from '../finance-labels'
 
 /** Data do pagamento (nota ou lançamento, um ou vários). */
@@ -43,7 +44,7 @@ function submit() {
         <p v-if="message" class="fm-sub pd-msg">{{ message }}</p>
         <label class="mk-field">
           <span class="mk-label">Pago em</span>
-          <input v-model="paidAt" type="date" class="mk-input" :max="todayYmd()" required />
+          <DateField v-model="paidAt" class="mk-input" :max="todayYmd()" required />
         </label>
         <p v-if="local || error" class="mk-error" role="alert">{{ local || error }}</p>
       </div>

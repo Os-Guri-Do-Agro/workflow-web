@@ -344,11 +344,11 @@ async function main() {
         await cp.locator('[role="menu"] [data-move-to="PUBLISHED"]').click()
         await waitFor(() => dialogOpen(cp), 4000)
         // Data no futuro: o diálogo recusa antes de chamar a API.
-        await cp.locator('[data-testid="record-done-dialog"] input[name="at"]').fill(`${ymdOffset(5)}T10:00`)
+        await cp.locator('[data-testid="record-done-dialog"] [data-date-field] input').fill(`${ymdOffset(5)}T10:00`)
         await cp.locator('[data-action="confirm-record-done"]').click()
         const futErr = await waitFor(() => cp.evaluate(() => document.querySelector('[data-testid="record-error"]')?.textContent?.trim()), 3000)
         check('card', /futuro/.test(futErr ?? '') && (await detail(ids.page)).status === 'IN_PRODUCTION', 'data no futuro: o diálogo diz e nada muda', futErr)
-        await cp.locator('[data-testid="record-done-dialog"] input[name="at"]').fill(`${past}T09:30`)
+        await cp.locator('[data-testid="record-done-dialog"] [data-date-field] input').fill(`${past}T09:30`)
         await cp.locator('[data-testid="record-done-dialog"] input[name="url"]').fill('https://instagram.com/p/e2e-pagina')
         await cp.locator('[data-action="confirm-record-done"]').click()
         const head = await waitFor(() => cp.evaluate(() => (document.querySelector('[data-testid="head-status"]')?.textContent?.trim() === 'Publicado' ? 'Publicado' : null)), 6000)

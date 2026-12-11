@@ -53,6 +53,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateTimeField from '@/components/ui/DateTimeField.vue'
 import TaskPicker from '@/components/ui/TaskPicker.vue'
 import TimeInsightsRail from '@/features/time/components/TimeInsightsRail.vue'
 import BalanceCard from '@/features/time/components/BalanceCard.vue'
@@ -1085,11 +1086,11 @@ async function submitManual() {
           </div>
           <label class="tv-field">
             <span class="tv-label">Início</span>
-            <input v-model="manualForm.startedAt" class="tv-input" type="datetime-local" />
+            <DateTimeField v-model="manualForm.startedAt" class="tv-input" />
           </label>
           <label class="tv-field">
             <span class="tv-label">Fim</span>
-            <input v-model="manualForm.endedAt" class="tv-input" type="datetime-local" />
+            <DateTimeField v-model="manualForm.endedAt" class="tv-input" />
           </label>
           <label class="tv-field tv-field--wide tv-toggle-field">
             <input v-model="manualForm.billable" type="checkbox" class="tv-toggle-input" />
@@ -1235,8 +1236,8 @@ async function submitManual() {
                     density="compact"
                     @update:model-value="applyActivityChange(editForm, $event)"
                   />
-                  <input v-model="editForm.startedAt" class="tv-input" type="datetime-local" />
-                  <input v-model="editForm.endedAt" class="tv-input" type="datetime-local" />
+                  <DateTimeField v-model="editForm.startedAt" class="tv-input" />
+                  <DateTimeField v-model="editForm.endedAt" class="tv-input" />
                 </div>
                 <label class="tv-toggle-field">
                   <input v-model="editForm.billable" type="checkbox" class="tv-toggle-input" />

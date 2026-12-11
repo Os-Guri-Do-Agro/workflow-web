@@ -15,6 +15,7 @@
 import { computed } from 'vue'
 import { CalendarClock, CalendarDays, CalendarRange, Repeat, Sparkles } from 'lucide-vue-next'
 import type { LucideIcon } from 'lucide-vue-next'
+import DateField from '@/components/ui/DateField.vue'
 import type { MonthDay, RecurrenceFrequency, RecurrenceRule } from '../recurrence-types'
 import { WEEKDAYS, dayLabel, describeRule, monthLabel, monthKeyOf, nextOccurrences } from '../recurrence-engine'
 
@@ -220,11 +221,11 @@ function toggleEnd(): void {
           <CalendarDays :size="12" />
           {{ rule.frequency === 'once' ? 'Prazo' : 'Começa em' }}
         </span>
-        <input
-          type="date"
+        <DateField
           class="input"
-          :value="rule.startDate"
-          @input="patch({ startDate: ($event.target as HTMLInputElement).value || rule.startDate })"
+          :model-value="rule.startDate"
+          :clearable="false"
+          @update:model-value="patch({ startDate: $event || rule.startDate })"
         />
         <!-- O mês não é um campo: ele é consequência da data. -->
         <span class="month-target">
@@ -244,14 +245,13 @@ function toggleEnd(): void {
           >
             Sem fim
           </button>
-          <input
+          <DateField
             v-if="hasEnd"
-            type="date"
             class="input"
-            :value="rule.endDate ?? ''"
+            :model-value="rule.endDate ?? ''"
             :min="rule.startDate"
             aria-label="Data final da recorrência"
-            @input="patch({ endDate: ($event.target as HTMLInputElement).value || null })"
+            @update:model-value="patch({ endDate: $event || null })"
           />
           <button v-else type="button" class="ghost-toggle press" @click="toggleEnd()">
             Definir data

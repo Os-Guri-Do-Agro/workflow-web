@@ -68,6 +68,8 @@ function dateOnly(offset) {
 }
 /** Como a API grava: meio-dia UTC. */
 const due = (offset) => (offset === null ? null : `${dateOnly(offset)}T12:00:00.000Z`)
+/** O mesmo dia como a pessoa digita no campo de data do app (DateField): dd/mm/aaaa. */
+const dateTyped = (offset) => dateOnly(offset).split('-').reverse().join('/')
 const monthNumber = Number(todayBr.slice(5, 7))
 
 // ── Oráculo (regra reescrita aqui, sem importar o front) ────────────────────
@@ -411,7 +413,7 @@ const pressed = (page, order) => page.locator(`.group-by [data-order="${order}"]
       const dlg = page.locator('[role="dialog"]')
       await dlg.locator('[placeholder="O que precisa ser feito?"]').fill(`${PREFIX} Criada amanha Alta`)
       await dlg.locator('.prio-chip', { hasText: 'Alta' }).click()
-      await dlg.locator('input[type="date"]').fill(dateOnly(1))
+      await dlg.locator('[data-date-field] input').fill(dateTyped(1))
       await dlg.locator('button', { hasText: 'Criar tarefa' }).click()
       const createdRes = await postWait
       const newId = (await createdRes.json()).id

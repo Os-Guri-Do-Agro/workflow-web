@@ -7,6 +7,7 @@
  */
 import { computed } from 'vue'
 import { Plus, X } from 'lucide-vue-next'
+import TimeField from '@/components/ui/TimeField.vue'
 import type { ClockInterval } from '@/service/booking/booking-service'
 import { intervalsProblem, toClock, toMinutes } from '../../availability'
 
@@ -33,22 +34,20 @@ function remove(index: number) {
 <template>
   <div class="ie">
     <div v-for="(interval, index) in model" :key="index" class="ie__row">
-      <input
+      <TimeField
         class="bk-input ie__time"
-        type="time"
         step="300"
-        :value="interval.start"
+        :model-value="interval.start"
         :aria-label="`${dayLabel}: início do intervalo ${index + 1}`"
-        @change="update(index, 'start', ($event.target as HTMLInputElement).value)"
+        @change="update(index, 'start', $event)"
       />
       <span class="ie__dash">–</span>
-      <input
+      <TimeField
         class="bk-input ie__time"
-        type="time"
         step="300"
-        :value="interval.end"
+        :model-value="interval.end"
         :aria-label="`${dayLabel}: fim do intervalo ${index + 1}`"
-        @change="update(index, 'end', ($event.target as HTMLInputElement).value)"
+        @change="update(index, 'end', $event)"
       />
       <button
         type="button"

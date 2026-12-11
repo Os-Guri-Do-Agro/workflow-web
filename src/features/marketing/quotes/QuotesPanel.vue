@@ -5,6 +5,7 @@ import axios from 'axios'
 import { Check, FileText, Paperclip, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import DateField from '@/components/ui/DateField.vue'
 import FileViewer, { type ViewerFile } from '@/components/ui/FileViewer.vue'
 import { useToast } from '@/composables/useToast'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -524,7 +525,7 @@ function linkOf(q: Quote) {
         </div>
         <div class="mk-field">
           <label class="mk-label" for="qp-valid">Válido até</label>
-          <input id="qp-valid" v-model="form.validUntil" type="date" class="mk-input" />
+          <DateField id="qp-valid" v-model="form.validUntil" class="mk-input" />
         </div>
       </div>
       <div v-if="needsBrand && !form.id" class="mk-field">
@@ -569,7 +570,7 @@ function linkOf(q: Quote) {
       <div v-if="choose.createExpense" class="qp__row">
         <div class="mk-field">
           <label class="mk-label" for="qp-exp-date">Data do lançamento</label>
-          <input id="qp-exp-date" v-model="choose.date" type="date" class="mk-input" />
+          <DateField id="qp-exp-date" v-model="choose.date" class="mk-input" />
         </div>
         <div class="mk-field">
           <span class="mk-label">Categoria</span>

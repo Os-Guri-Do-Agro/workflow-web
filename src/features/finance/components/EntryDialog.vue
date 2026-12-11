@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import DateField from '@/components/ui/DateField.vue'
 import { useToast } from '@/composables/useToast'
 import { undoToast } from '@/composables/ux'
 import { getApiErrorMessage } from '@/service/api'
@@ -514,7 +515,7 @@ const statusItems = computed(() =>
             </div>
             <label class="mk-field">
               <span class="mk-label">Data (competência)</span>
-              <input v-model="form.date" type="date" class="mk-input" :disabled="readonly || fromNote || fromMeta" required />
+              <DateField v-model="form.date" class="mk-input" :disabled="readonly || fromNote || fromMeta" required />
             </label>
 
             <div class="mk-field">
@@ -535,11 +536,11 @@ const statusItems = computed(() =>
             </div>
             <label v-if="form.status === 'PAID'" class="mk-field">
               <span class="mk-label">{{ form.kind === 'INCOME' ? 'Recebido em' : 'Pago em' }}</span>
-              <input v-model="form.paidAt" type="date" class="mk-input" :disabled="readonly || fromNote" />
+              <DateField v-model="form.paidAt" class="mk-input" :disabled="readonly || fromNote" />
             </label>
             <label v-else class="mk-field">
               <span class="mk-label">Vencimento</span>
-              <input v-model="form.dueDate" type="date" class="mk-input" :disabled="readonly || fromNote" />
+              <DateField v-model="form.dueDate" class="mk-input" :disabled="readonly || fromNote" />
             </label>
 
             <div class="mk-field">

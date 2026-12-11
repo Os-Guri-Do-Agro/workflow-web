@@ -84,6 +84,8 @@ async function api(who, method, route, body) {
 const ymd = (d) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
 const addDays = (n) => ymd(new Date(Date.now() + n * 86_400_000))
+/** O dia como a pessoa digita no campo de data do app (DateField): dd/mm/aaaa. */
+const addDaysTyped = (n) => addDays(n).split('-').reverse().join('/')
 
 // ── Banco ──────────────────────────────────────────────────────────────────
 let db
@@ -606,9 +608,9 @@ async function smallTargets(page, scope) {
     check('Campanhas 1440: criar sem nome mostra o erro', (await page.locator('[role=dialog] .mk-error').count()) >= 1)
     await page.locator('[role=dialog] input[placeholder^="Ex.:"]').fill('Black Friday dos Pets')
     await pickOption(page, page.locator('[role=dialog] [data-field="brand"]'), 'PetJourney')
-    const dates = page.locator('[role=dialog] input[type=date]')
-    await dates.nth(0).fill(addDays(20))
-    await dates.nth(1).fill(addDays(30))
+    const dates = page.locator('[role=dialog] [data-date-field] input')
+    await dates.nth(0).fill(addDaysTyped(20))
+    await dates.nth(1).fill(addDaysTyped(30))
     await page.locator('[role=dialog] input[placeholder="0,00"]').first().fill('1.500,00')
     await page.locator('[role=dialog] .cd__channel', { hasText: 'Instagram' }).click()
     await shot(page, 'campanhas-nova-d1440.png')

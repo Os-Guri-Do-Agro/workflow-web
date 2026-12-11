@@ -10,6 +10,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { Loader2, Plus, X } from 'lucide-vue-next'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
+import DateTimeField from '@/components/ui/DateTimeField.vue'
 import { getApiErrorMessage } from '@/service/api'
 import { hasMarketingRole } from '@/service/marketing/marketing-core'
 import { createCard, type MarketingCardDetail } from '@/service/marketing/marketing-cards'
@@ -209,11 +210,11 @@ async function submit() {
         <div class="mkcd__row">
           <label class="mk-field">
             <span class="mk-label">Prazo da produção</span>
-            <input v-model="dueAt" type="datetime-local" class="mk-input" name="dueAt" />
+            <DateTimeField v-model="dueAt" class="mk-input" name="dueAt" />
           </label>
           <label class="mk-field">
             <span class="mk-label">Publicação</span>
-            <input v-model="publishAt" type="datetime-local" class="mk-input" name="publishAt" />
+            <DateTimeField v-model="publishAt" class="mk-input" name="publishAt" />
           </label>
         </div>
 

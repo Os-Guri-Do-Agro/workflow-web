@@ -675,7 +675,7 @@ async function uiPart() {
     const dlg = page.locator('[data-testid="entry-dialog"]')
     await dlg.waitFor()
     check((await dlg.locator('[data-testid="entry-meta"]').count()) === 1, 'lançamento da Meta mostra a origem')
-    check((await dlg.locator('#fed-amount').isDisabled()) && (await dlg.locator('input[type="date"]').first().isDisabled()), 'valor e data da Meta travados no diálogo')
+    check((await dlg.locator('#fed-amount').isDisabled()) && (await dlg.locator('[data-date-field] input').first().isDisabled()), 'valor e data da Meta travados no diálogo')
     check((await dlg.locator('[data-testid="entry-ala-invoices"] li').count()) === 1, 'a nota que a ala anexou aparece nos anexos')
     const [dlRes] = await Promise.all([
       page.waitForResponse((res) => res.url().includes(`/finance/entries/${E.meta.id}/invoices/`) && res.url().includes('/download'), { timeout: 10000 }),

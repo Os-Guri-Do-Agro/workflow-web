@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateField from '@/components/ui/DateField.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
@@ -653,9 +654,9 @@ const emptyDescription = computed(() => {
               <div class="fm-pmenu__range" role="group" aria-label="Período personalizado">
                 <span class="fm-pmenu__title">Outro período</span>
                 <div class="fm-pmenu__dates">
-                  <input :value="customRange?.from ?? ''" type="date" class="mk-input" aria-label="De" @change="setRangeFrom(($event.target as HTMLInputElement).value)" />
+                  <DateField :model-value="customRange?.from ?? ''" class="mk-input" aria-label="De" @change="setRangeFrom" />
                   <span class="fm-sub">a</span>
-                  <input :value="customRange?.to ?? ''" type="date" class="mk-input" aria-label="Até" @change="setRangeTo(($event.target as HTMLInputElement).value)" />
+                  <DateField :model-value="customRange?.to ?? ''" class="mk-input" aria-label="Até" @change="setRangeTo" />
                 </div>
               </div>
               <button v-if="customRange" type="button" class="fm-pmenu__item" @click="clearRange(); close()">

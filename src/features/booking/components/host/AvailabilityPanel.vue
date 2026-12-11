@@ -10,6 +10,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { CalendarPlus, CopyCheck, Loader2, Plane, Trash2 } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
+import DateField from '@/components/ui/DateField.vue'
 import { getApiErrorMessage } from '@/service/api'
 import type { BookingPage, ClockInterval, DateOverride } from '@/service/booking/booking-service'
 import IntervalsEditor from './IntervalsEditor.vue'
@@ -229,7 +230,7 @@ async function save() {
         </header>
 
         <div class="av__add">
-          <input v-model="newDate" class="bk-input av__date" type="date" :min="today" aria-label="Data" />
+          <DateField v-model="newDate" class="bk-input av__date" :min="today" aria-label="Data" />
           <div class="bk-seg av__mode" role="radiogroup" aria-label="O que muda nesse dia">
             <button
               type="button"

@@ -143,6 +143,10 @@ function ymdOffset(days) {
   d.setDate(d.getDate() + days)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
+/** O dia como a pessoa digita no campo de data do app (DateField): dd/mm/aaaa. */
+function ymdTyped(days) {
+  return ymdOffset(days).split('-').reverse().join('/')
+}
 function isoAt(days, hour = 9) {
   const d = new Date()
   d.setDate(d.getDate() + days)
@@ -720,7 +724,7 @@ async function pagination(browser) {
 
       // Fim antes do início: a tela avisa antes de chamar a API
       await page.getByRole('button', { name: 'Editar dados' }).click()
-      await page.fill('#af-ed', ymdOffset(2))
+      await page.fill('#af-ed', ymdTyped(2))
       await page.getByRole('dialog').getByRole('button', { name: 'Salvar' }).click()
       await page.waitForTimeout(400)
       check(/antes do início/.test(await page.getByRole('dialog').innerText()), 'tela: fim antes do início mostra o aviso no formulário')
@@ -731,7 +735,7 @@ async function pagination(browser) {
       await page.getByRole('button', { name: 'Nova ativação' }).first().click()
       await page.fill('#af-title', 'E2E Palestra pela tela')
       await pickOption(page, page.getByRole('dialog').getByRole('combobox', { name: 'Tipo', exact: true }), 'Palestra')
-      await page.fill('#af-sd', ymdOffset(14))
+      await page.fill('#af-sd', ymdTyped(14))
       await page.fill('#af-st', '19:30')
       await page.fill('#af-loc', 'Auditório da clínica')
       await page.getByRole('dialog').getByRole('button', { name: 'Salvar' }).click()
@@ -840,7 +844,7 @@ async function pagination(browser) {
       check(await page.locator('.pp a[href="https://instagram.com/petshop.amigo"]').count() === 1, 'link do Instagram')
       check(await page.locator('.pp a[href="mailto:contato@petshopamigo.com.br"]').count() === 1, 'link do e-mail')
       check(await page.locator('.pp__contact').count() === 1, 'histórico mostra o contato lançado')
-      check((await page.locator('.pp__step input:not([type=date])').inputValue()) === 'E2E Enviar proposta de folders'.replace('E2E ', ''), 'painel: o próximo passo vem preenchido')
+      check((await page.locator('.pp__step > input').inputValue()) ==='E2E Enviar proposta de folders'.replace('E2E ', ''), 'painel: o próximo passo vem preenchido')
       check(await page.locator('.pp__act', { hasText: 'E2E Ação de adoção no shopping' }).count() === 1, 'ativações ligadas aparecem no painel do parceiro')
 
       // P2 pela tela
@@ -860,8 +864,9 @@ async function pagination(browser) {
       check(/há 12 dias/.test(await lastFact()), 'P2: apagar o mais recente pela tela volta para "há 12 dias"', (await lastFact()).replace(/\n/g, ' '))
 
       // Próximo passo pela tela
-      await page.fill('.pp__step input:not([type=date])', 'E2E Visitar a loja na sexta')
-      await page.fill('.pp__step input[type=date]', ymdOffset(2))
+      // O texto é o <input> filho direto; a data é o campo do app (DateField).
+      await page.fill('.pp__step > input', 'E2E Visitar a loja na sexta')
+      await page.fill('.pp__step [data-date-field] input', ymdTyped(2))
       await page.getByRole('button', { name: 'Salvar próximo passo' }).click()
       await page.waitForTimeout(700)
       check(await page.locator('.pp__flag').count() === 0, 'próximo passo no futuro tira o aviso de vencido')

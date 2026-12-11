@@ -13,6 +13,7 @@
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { CalendarClock, RotateCcw } from 'lucide-vue-next'
+import TimeField from '@/components/ui/TimeField.vue'
 import timeService from '@/service/time/time-service'
 import { useToast } from '@/composables/useToast'
 import { timeKeys } from '@/composables/useTimeTracking'
@@ -162,11 +163,11 @@ function restaurarPadrao() {
         <div class="ws-days">
           <label v-for="dia in DIAS" :key="dia.key" class="ws-day">
             <span class="ws-day-label">{{ dia.label }}</span>
-            <input
+            <TimeField
               v-model="form[dia.key]"
               class="ws-day-input"
-              type="time"
               step="60"
+              :show-now="false"
               :aria-label="`Meta de ${dia.label}`"
             />
           </label>
