@@ -420,6 +420,9 @@ th.is-now {
 
 .fbv-cell {
   min-width: 92px;
+  /* Toda linha com a altura de orçado + realizado: a grade não fica com linhas
+     de alturas diferentes só porque um mês teve gasto (td: altura = mínima). */
+  height: 46px;
   text-align: right;
   vertical-align: top;
 }

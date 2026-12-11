@@ -1269,6 +1269,7 @@ onBeforeUnmount(() => {
                   class="date-input"
                   :class="due?.tone ? `date-input--${due.tone}` : null"
                   aria-label="Prazo"
+                  placeholder="Sem prazo"
                   :model-value="dueDateInput"
                   :disabled="!canEdit"
                   @change="saveDueDate"
