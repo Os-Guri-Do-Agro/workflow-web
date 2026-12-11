@@ -13,6 +13,7 @@ import { hasSession } from '@/composables/useSession'
 import { getApiErrorMessage } from '@/service/api'
 import { getMarketingLog } from '@/service/marketing/marketing-core'
 import type { CampaignResults, CampaignResultsInput, CampaignStatus } from '@/service/marketing/marketing-campaigns'
+import { marketingEntriesLink } from '@/features/finance/finance-tabs'
 import { useMarketing } from '../composables/useMarketing'
 import {
   brandTone,
@@ -533,7 +534,16 @@ const notFound = computed(() => {
           </section>
 
           <section v-if="c.expenses" class="cp__block" aria-label="Lançamentos">
-            <h3>Lançamentos do financeiro</h3>
+            <h3 class="cp__exp-head">
+              Lançamentos do financeiro
+              <!-- Livro único (spec central/14): o gasto da campanha é lançamento do Financeiro. -->
+              <RouterLink
+                v-if="groupId"
+                class="cp__exp-link"
+                data-action="open-finance"
+                :to="marketingEntriesLink({ groupId, companyId: c.companyId, campaignId: c.id, dates: c.expenses.map((e) => e.date) })"
+              >{{ c.expenses.length ? 'Abrir no Financeiro' : 'Lançar no Financeiro' }}</RouterLink>
+            </h3>
             <p v-if="!c.expenses.length" class="mk-hint">Nenhum lançamento ligado a esta campanha. Quem lança é o Financeiro.</p>
             <table v-else class="mk-table cp__table">
               <thead>
@@ -917,6 +927,21 @@ const notFound = computed(() => {
   margin: 0 0 8px;
   font-size: 13px;
   font-weight: 700;
+}
+
+.cp__exp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cp__exp-link {
+  margin-left: auto;
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .cp__spend {

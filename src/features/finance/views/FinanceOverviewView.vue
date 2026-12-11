@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
-import { useQueries } from '@tanstack/vue-query'
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CalendarClock, CircleCheck, Megaphone, Receipt } from 'lucide-vue-next'
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CalendarClock, CircleCheck, Megaphone } from 'lucide-vue-next'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
-import { hasSession } from '@/composables/useSession'
-import { getFinanceSummary } from '@/service/marketing/marketing-finance'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
 import LoadError from '../components/LoadError.vue'
@@ -25,44 +21,72 @@ import {
   signedCents,
   todayYmd,
 } from '../finance-labels'
+import { ledgerCompanies, onlyMarketing } from '../ledger-scope'
 
 /**
  * Visão geral do Financeiro (`/financeiro`, spec central/02, tela 1): o mês
  * das empresas escolhidas em 4 números, o que pede ação (vencidas, vencem
- * hoje, notas), 12 meses de entradas x saídas, orçamento x realizado, notas
- * do mês (quem cuida do financeiro) e o total da ala Marketing.
- * Quem só vê o financeiro da ala tem aqui só o quadro de Marketing.
+ * hoje, notas), 12 meses de entradas x saídas, orçamento x realizado e notas
+ * do mês (quem cuida do financeiro).
+ *
+ * Livro único (spec central/14, T2.6 e T2.8): o gasto da ala Marketing já está
+ * nas saídas do mês (é lançamento da empresa da marca). O quadro "Marketing no
+ * mês por marca" é o RECORTE dele (`summary.marketing`), nunca somado de novo,
+ * com o caminho para os lançamentos de origem Marketing. Quem só tem a ala vê
+ * esta mesma tela, com as marcas dele e os números do Marketing.
  */
-const router = useRouter()
 const fin = useFinanceMe()
-const ledger = computed(() => fin.access.value.ledger)
-const scope = useCompanyScope(() => fin.me.value.companies)
+const book = computed(() => ledgerCompanies(fin.me.value))
+const scope = useCompanyScope(book)
 const { month, isDefault, shift, setMonth } = useMonthParam()
+/** Nenhuma empresa da tela com papel: são os números do Marketing das marcas. */
+const marketingOnly = computed(() => onlyMarketing(book.value, scope.companyIds.value))
 
-const summary = useSummary(scope.companyIds, month, ledger)
+const summary = useSummary(scope.companyIds, month, () => fin.access.value.book)
 const s = computed(() => summary.data.value ?? null)
 const today = todayYmd()
 
-/** Quem tem papel no financeiro recebe o total da ala por marca no próprio resumo. */
+/** "Marketing no mês por marca": recorte do total (já está nas saídas). */
 const mkRows = computed(() => s.value?.marketing ?? [])
-const mkTotal = computed(() => mkRows.value.reduce((a, r) => a + r.expense, 0))
+const mkTotals = computed(() =>
+  mkRows.value.reduce((a, r) => ({ paid: a.paid + r.paid, planned: a.planned + r.planned, expense: a.expense + r.expense }), {
+    paid: 0,
+    planned: 0,
+    expense: 0,
+  }),
+)
+const mkMultiGroup = computed(() => new Set(mkRows.value.map((r) => r.groupId)).size > 1)
+const showMarketing = computed(() => mkRows.value.length > 0 || fin.access.value.marketing)
 
 const kpis = computed(() => {
   const v = s.value
   if (!v) return []
+  if (marketingOnly.value) {
+    const late = v.overdue.length
+    return [
+      { key: 'out', label: 'Pago no mês', value: formatCents(v.expense), sub: '' },
+      { key: 'due', label: 'A pagar no mês', value: formatCents(v.plannedExpense), sub: '' },
+      { key: 'total', label: 'Total do mês', value: formatCents(v.expense + v.plannedExpense), sub: 'pago e a pagar' },
+      { key: 'late', label: 'Vencidos', value: late >= 10 ? '10 ou mais' : String(late), sub: late ? 'a pagar com a data passada' : '', neg: late > 0 },
+    ]
+  }
+  // O Marketing já está nas saídas (livro único): o sub só diz quanto dele é.
+  const mk = mkTotals.value.paid
   return [
     { key: 'in', label: 'Entradas', value: formatCents(v.income), sub: v.plannedIncome ? `+ ${formatCents(v.plannedIncome)} a receber` : '' },
-    // O financeiro da ala é outro caixa (épico D8): soma à parte, para quem vê os dois.
-    { key: 'out', label: 'Saídas', value: formatCents(v.expense), sub: mkTotal.value ? `+ ${formatCents(mkTotal.value)} na ala Marketing` : '' },
+    { key: 'out', label: 'Saídas', value: formatCents(v.expense), sub: mk ? `inclui ${formatCents(mk)} do Marketing` : '' },
     { key: 'bal', label: 'Saldo', value: formatCents(v.balance), sub: '', neg: v.balance < 0 },
     { key: 'due', label: 'A pagar no mês', value: formatCents(v.plannedExpense), sub: '' },
   ]
 })
 
-const entriesLink = (query: Record<string, string>) => ({
-  name: 'finance-entries',
-  query: { ...query, ...(scope.isAll.value ? {} : { empresas: scope.selected.value.join(',') }) },
-})
+const scopeQuery = () => (scope.isAll.value ? {} : { empresas: scope.selected.value.join(',') })
+const entriesLink = (query: Record<string, string>) => ({ name: 'finance-entries', query: { ...query, ...scopeQuery() } })
+const marketingLink = computed(() => entriesLink({ origem: 'marketing', ...(isDefault.value ? {} : { mes: month.value }) }))
+const marketingBudgetLink = computed(() => ({
+  name: 'finance-budget',
+  query: { ...(isDefault.value ? {} : { mes: month.value }), ...(scope.selected.value.length === 1 ? { empresas: scope.selected.value[0] } : {}) },
+}))
 
 const alerts = computed(() => {
   const v = s.value
@@ -127,21 +151,6 @@ const budgetUse = computed(() => {
   return { pct: Math.round((v.expense / v.budgetTotal) * 100), over: v.expense > v.budgetTotal }
 })
 
-// ── Marketing ──
-/** Quem só vê o financeiro da ala: o resumo do mês de cada grupo, pela API da ala. */
-const mkGroups = computed(() => (ledger.value ? [] : fin.me.value.marketing))
-const mkQueries = useQueries({
-  queries: computed(() =>
-    mkGroups.value.map((g) => ({
-      queryKey: ['marketing', g.groupId, 'finance', 'summary', month.value, 'all'] as const,
-      queryFn: () => getFinanceSummary(g.groupId, month.value, null),
-      enabled: hasSession.value,
-      staleTime: 15_000,
-    })),
-  ),
-})
-const showMarketing = computed(() => fin.access.value.marketing)
-
 const daysLabel = (ymd: string) => {
   const n = daysFromToday(ymd)
   return n === 0 ? 'hoje' : n === 1 ? 'amanhã' : `em ${n} dias`
@@ -154,8 +163,11 @@ function openMonth(m: string) {
 
 <template>
   <FinancePage title="Visão geral" need="module">
-    <template v-if="ledger" #filters>
-      <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
+    <template v-if="marketingOnly" #meta>
+      <span class="fm-head__meta fov-scope" data-testid="overview-marketing-only"><Megaphone :size="13" aria-hidden="true" /> Marketing</span>
+    </template>
+    <template #filters>
+      <CompanyChips :companies="book" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
       <PeriodNav
         :label="monthTitle(month)"
         :current="isDefault"
@@ -164,200 +176,179 @@ function openMonth(m: string) {
         @today="setMonth(null)"
       />
     </template>
-    <template v-else #filters>
-      <PeriodNav :label="monthTitle(month)" :current="isDefault" @prev="shift(-1)" @next="shift(1)" @today="setMonth(null)" />
-    </template>
 
-    <template v-if="ledger">
-      <div v-if="summary.isLoading.value" class="fov-loading" aria-busy="true">
-        <Skeleton type="block" height="74px" />
-        <Skeleton type="block" height="220px" />
-      </div>
-      <LoadError
-        v-else-if="summary.isError.value && !s"
-        :error="summary.error.value"
-        fallback="Não foi possível carregar o resumo do mês."
-        :busy="summary.isFetching.value"
-        @retry="summary.refetch()"
-      />
-      <template v-else-if="s">
-        <!-- 4 números -->
-        <dl class="fm-kpis" data-testid="kpis">
-          <div v-for="k in kpis" :key="k.key" :data-kpi="k.key">
-            <dt>{{ k.label }}</dt>
-            <dd :class="{ 'fin-neg': k.neg }">{{ k.value }}</dd>
-            <span v-if="k.sub" class="fm-kpi-sub">{{ k.sub }}</span>
+    <div v-if="summary.isLoading.value" class="fov-loading" aria-busy="true">
+      <Skeleton type="block" height="74px" />
+      <Skeleton type="block" height="220px" />
+    </div>
+    <LoadError
+      v-else-if="summary.isError.value && !s"
+      :error="summary.error.value"
+      fallback="Não foi possível carregar o resumo do mês."
+      :busy="summary.isFetching.value"
+      @retry="summary.refetch()"
+    />
+    <template v-else-if="s">
+      <!-- 4 números -->
+      <dl class="fm-kpis" data-testid="kpis">
+        <div v-for="k in kpis" :key="k.key" :data-kpi="k.key">
+          <dt>{{ k.label }}</dt>
+          <dd :class="{ 'fin-neg': k.neg }">{{ k.value }}</dd>
+          <span v-if="k.sub" class="fm-kpi-sub">{{ k.sub }}</span>
+        </div>
+      </dl>
+
+      <!-- O que pede ação -->
+      <ul v-if="alerts.length" class="fov-alerts" aria-label="Pede ação" data-testid="alerts">
+        <li v-for="a in alerts" :key="a.key" :class="`is-${a.tone}`" :data-alert="a.key">
+          <AlertTriangle :size="15" aria-hidden="true" />
+          <RouterLink :to="a.to" class="fov-alert-link">{{ a.text }}</RouterLink>
+        </li>
+      </ul>
+      <p v-else class="fm-note fov-calm" data-testid="alerts-none">
+        <CircleCheck :size="16" aria-hidden="true" />
+        <span>{{ marketingOnly ? 'Nada vencido no Marketing.' : 'Nada vencido nem esperando conferência.' }}</span>
+      </p>
+
+      <div class="fov-grid">
+        <!-- 12 meses -->
+        <section class="mk-panel fov-wide" aria-labelledby="fov-bars">
+          <header class="mk-panel__head">
+            <h2 id="fov-bars" class="fm-section-title">Últimos 12 meses</h2>
+          </header>
+          <div class="mk-panel__body">
+            <MonthBars v-if="s.series.length" :series="s.series" :current="month" @select="openMonth" />
+            <p v-else class="fm-sub">Sem lançamentos nos últimos 12 meses.</p>
           </div>
-        </dl>
+        </section>
 
-        <!-- O que pede ação -->
-        <ul v-if="alerts.length" class="fov-alerts" aria-label="Pede ação" data-testid="alerts">
-          <li v-for="a in alerts" :key="a.key" :class="`is-${a.tone}`" :data-alert="a.key">
-            <AlertTriangle :size="15" aria-hidden="true" />
-            <RouterLink :to="a.to" class="fov-alert-link">{{ a.text }}</RouterLink>
-          </li>
-        </ul>
-        <p v-else class="fm-note fov-calm" data-testid="alerts-none">
-          <CircleCheck :size="16" aria-hidden="true" />
-          <span>Nada vencido nem esperando conferência.</span>
-        </p>
-
-        <div class="fov-grid">
-          <!-- 12 meses -->
-          <section class="mk-panel fov-wide" aria-labelledby="fov-bars">
-            <header class="mk-panel__head">
-              <h2 id="fov-bars" class="fm-section-title">Últimos 12 meses</h2>
-            </header>
-            <div class="mk-panel__body">
-              <MonthBars v-if="s.series.length" :series="s.series" :current="month" @select="openMonth" />
-              <p v-else class="fm-sub">Sem lançamentos nos últimos 12 meses.</p>
-            </div>
-          </section>
-
-          <!-- Próximos vencimentos -->
-          <section class="mk-panel" aria-labelledby="fov-soon">
-            <header class="mk-panel__head">
-              <h2 id="fov-soon" class="fm-section-title">Vencem nos próximos 7 dias</h2>
-            </header>
-            <p v-if="!soon.length" class="mk-panel__body fm-sub">Nada vencendo nos próximos dias.</p>
-            <ul v-else class="fov-list">
-              <li v-for="e in soon" :key="e.id">
-                <span class="fov-list__main">
-                  <span class="fov-list__title">{{ e.description }}</span>
-                  <span class="fm-sub">
-                    <CalendarClock :size="12" aria-hidden="true" />
-                    {{ dayBr(e.dueDate ?? e.date) }} ({{ daysLabel(e.dueDate ?? e.date) }})<template v-if="scope.multi.value && e.companyName"> · {{ e.companyName }}</template>
-                  </span>
-                </span>
-                <span class="fm-amount" :class="e.kind === 'INCOME' ? 'is-in' : 'is-out'">
-                  <component :is="e.kind === 'INCOME' ? ArrowUpRight : ArrowDownRight" :size="13" aria-hidden="true" />
-                  {{ signedCents(e.kind, e.amountCents) }}
-                </span>
-              </li>
-            </ul>
-          </section>
-
-          <!-- Orçamento x realizado -->
-          <section class="mk-panel" aria-labelledby="fov-budget">
-            <header class="mk-panel__head">
-              <h2 id="fov-budget" class="fm-section-title">Orçamento x realizado</h2>
-              <span v-if="budgetUse" class="fov-head-meta" :class="{ 'fin-neg': budgetUse.over }">{{ budgetUse.pct }}% do total</span>
-            </header>
-            <p v-if="!budgetRows.length" class="mk-panel__body fm-sub">
-              Sem orçamento nem gasto em {{ monthLabel(month) }}.
-              <RouterLink v-if="fin.access.value.manager" class="fm-link" :to="{ name: 'finance-budget' }">Definir orçamento</RouterLink>
-            </p>
-            <table v-else class="mk-table fin-table fov-budget">
+        <!-- Marketing no mês por marca (recorte do total, livro único) -->
+        <section v-if="showMarketing" class="mk-panel" :class="{ 'fov-wide': marketingOnly }" aria-labelledby="fov-mkt" data-testid="marketing-board">
+          <header class="mk-panel__head">
+            <Megaphone :size="14" aria-hidden="true" class="fov-mkt-icon" />
+            <h2 id="fov-mkt" class="fm-section-title">Marketing no mês por marca</h2>
+            <RouterLink class="fm-link fov-head-link" :to="marketingLink" data-testid="marketing-board-open">Ver os lançamentos</RouterLink>
+          </header>
+          <p v-if="!mkRows.length" class="mk-panel__body fm-sub">Nenhum gasto do Marketing em {{ monthLabel(month) }}.</p>
+          <template v-else>
+            <table class="mk-table fin-table fov-mkt">
               <thead>
                 <tr>
-                  <th>Categoria</th>
-                  <th class="mk-num">Realizado</th>
-                  <th class="mk-num">Orçado</th>
+                  <th>Marca</th>
+                  <th class="mk-num">Pago</th>
+                  <th class="mk-num">A pagar</th>
+                  <th class="mk-num">Total</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="c in budgetRows" :key="c.category" class="is-static">
+                <tr v-for="r in mkRows" :key="`${r.groupId}-${r.companyId}`" class="is-static" :data-brand="r.companyId">
                   <td>
-                    <span class="fov-cat">{{ c.category }}</span>
-                    <span v-if="c.budget" class="fin-bar" :class="{ 'is-over': c.over }" role="img" :aria-label="`${c.pct}% do orçado`">
-                      <span class="fin-bar__paid" :style="{ width: `${Math.min(100, c.pct ?? 0)}%` }" />
-                    </span>
+                    {{ r.companyName }}
+                    <span v-if="mkMultiGroup && r.groupName" class="fm-sub"> · {{ r.groupName }}</span>
                   </td>
-                  <td class="mk-num" :class="{ 'fin-neg': c.over }">{{ formatCents(c.expense) }}</td>
-                  <td class="mk-num fin-muted">{{ c.budget ? formatCents(c.budget) : '-' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </section>
-
-          <!-- Notas do mês (quem cuida do financeiro) -->
-          <section v-if="s.notes" class="mk-panel" aria-labelledby="fov-notes" data-testid="notes-board">
-            <header class="mk-panel__head">
-              <h2 id="fov-notes" class="fm-section-title">Notas de {{ monthLabel(s.month) }}</h2>
-              <RouterLink class="fm-link fov-head-link" :to="{ name: 'finance-notes', query: { competencia: s.month } }">Abrir</RouterLink>
-            </header>
-            <div class="mk-panel__body">
-              <dl class="fov-notes">
-                <div><dt>Esperadas</dt><dd class="mk-num">{{ s.notes.expected }}</dd></div>
-                <div><dt>Recebidas</dt><dd class="mk-num">{{ s.notes.received ?? s.notes.sent + s.notes.approved + s.notes.paid + s.notes.rejected }}</dd></div>
-                <div><dt>Para conferir</dt><dd class="mk-num">{{ s.notes.sent }}</dd></div>
-                <div><dt>Pagas</dt><dd class="mk-num">{{ s.notes.paid }}</dd></div>
-              </dl>
-              <div v-if="s.notes.missing.length" class="fov-missing">
-                <span class="fm-sub">Falta enviar:</span>
-                <ul>
-                  <li v-for="m in s.notes.missing" :key="`${m.userId}-${m.companyId}`" :title="m.name">
-                    <PersonAvatar :id="m.userId" :name="m.name" :avatar-url="m.avatarUrl ?? null" :size="24" ring />
-                    <span>{{ m.name.split(' ')[0] }}</span>
-                  </li>
-                </ul>
-              </div>
-              <p v-else-if="s.notes.expected" class="fm-sub fov-ok">Todo mundo mandou a nota.</p>
-            </div>
-          </section>
-
-          <!-- Marketing -->
-          <section v-if="showMarketing" class="mk-panel" aria-labelledby="fov-mkt" data-testid="marketing-board">
-            <header class="mk-panel__head">
-              <Megaphone :size="14" aria-hidden="true" />
-              <h2 id="fov-mkt" class="fm-section-title">Marketing em {{ monthLabel(month) }}</h2>
-              <RouterLink class="fm-link fov-head-link" :to="{ name: 'finance-marketing', query: { mes: month } }">Abrir</RouterLink>
-            </header>
-            <p v-if="!mkRows.length" class="mk-panel__body fm-sub">Nenhum gasto da ala neste mês.</p>
-            <table v-else class="mk-table fin-table">
-              <tbody>
-                <tr v-for="r in mkRows" :key="`${r.groupId}-${r.companyId}`" class="is-static">
-                  <td>{{ r.companyName }}</td>
+                  <td class="mk-num">{{ formatCents(r.paid) }}</td>
+                  <td class="mk-num fin-muted">{{ formatCents(r.planned) }}</td>
                   <td class="mk-num">{{ formatCents(r.expense) }}</td>
                 </tr>
               </tbody>
               <tfoot v-if="mkRows.length > 1">
                 <tr>
                   <td>Total</td>
-                  <td class="mk-num">{{ formatCents(mkTotal) }}</td>
+                  <td class="mk-num">{{ formatCents(mkTotals.paid) }}</td>
+                  <td class="mk-num">{{ formatCents(mkTotals.planned) }}</td>
+                  <td class="mk-num">{{ formatCents(mkTotals.expense) }}</td>
                 </tr>
               </tfoot>
             </table>
-          </section>
-        </div>
-      </template>
-    </template>
+            <p class="fm-sub fov-mkt-note">
+              <template v-if="!marketingOnly">Já está nas saídas do mês: é o mesmo lançamento, aqui separado por marca. </template>
+              <RouterLink class="fm-link" :to="marketingBudgetLink">Orçamento do Marketing</RouterLink>
+            </p>
+          </template>
+        </section>
 
-    <!-- Só o financeiro da ala -->
-    <template v-else>
-      <p class="fm-note">
-        <Receipt :size="16" aria-hidden="true" />
-        <span>Você vê o financeiro da ala Marketing. O resto do financeiro das empresas é de quem tem papel nele.</span>
-      </p>
-      <div class="fov-groups">
-        <section v-for="(g, i) in mkGroups" :key="g.groupId" class="mk-panel" data-testid="marketing-board">
+        <!-- Próximos vencimentos -->
+        <section class="mk-panel" aria-labelledby="fov-soon">
           <header class="mk-panel__head">
-            <Megaphone :size="14" aria-hidden="true" />
-            <h2 class="fm-section-title">{{ g.name }}: {{ monthLabel(month) }}</h2>
-            <RouterLink class="fm-link fov-head-link" :to="{ name: 'finance-marketing', query: { mes: month, grupo: g.groupId } }">Abrir</RouterLink>
+            <h2 id="fov-soon" class="fm-section-title">Vencem nos próximos 7 dias</h2>
+          </header>
+          <p v-if="!soon.length" class="mk-panel__body fm-sub">Nada vencendo nos próximos dias.</p>
+          <ul v-else class="fov-list">
+            <li v-for="e in soon" :key="e.id">
+              <span class="fov-list__main">
+                <span class="fov-list__title">{{ e.description }}</span>
+                <span class="fm-sub">
+                  <CalendarClock :size="12" aria-hidden="true" />
+                  {{ dayBr(e.dueDate ?? e.date) }} ({{ daysLabel(e.dueDate ?? e.date) }})<template v-if="scope.multi.value && e.companyName"> · {{ e.companyName }}</template>
+                </span>
+              </span>
+              <span class="fm-amount" :class="e.kind === 'INCOME' ? 'is-in' : 'is-out'">
+                <component :is="e.kind === 'INCOME' ? ArrowUpRight : ArrowDownRight" :size="13" aria-hidden="true" />
+                {{ signedCents(e.kind, e.amountCents) }}
+              </span>
+            </li>
+          </ul>
+        </section>
+
+        <!-- Orçamento x realizado (o da empresa; quem só tem a ala vê o gasto por categoria) -->
+        <section class="mk-panel" aria-labelledby="fov-budget">
+          <header class="mk-panel__head">
+            <h2 id="fov-budget" class="fm-section-title">{{ marketingOnly ? 'Gasto por categoria' : 'Orçamento x realizado' }}</h2>
+            <span v-if="budgetUse && !marketingOnly" class="fov-head-meta" :class="{ 'fin-neg': budgetUse.over }">{{ budgetUse.pct }}% do total</span>
+          </header>
+          <p v-if="!budgetRows.length" class="mk-panel__body fm-sub">
+            {{ marketingOnly ? `Sem gasto em ${monthLabel(month)}.` : `Sem orçamento nem gasto em ${monthLabel(month)}.` }}
+            <RouterLink v-if="fin.access.value.manager && !marketingOnly" class="fm-link" :to="{ name: 'finance-budget' }">Definir orçamento</RouterLink>
+          </p>
+          <table v-else class="mk-table fin-table fov-budget">
+            <thead>
+              <tr>
+                <th>Categoria</th>
+                <th class="mk-num">Realizado</th>
+                <th v-if="!marketingOnly" class="mk-num">Orçado</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in budgetRows" :key="c.category" class="is-static">
+                <td>
+                  <span class="fov-cat">{{ c.category }}</span>
+                  <span v-if="c.budget && !marketingOnly" class="fin-bar" :class="{ 'is-over': c.over }" role="img" :aria-label="`${c.pct}% do orçado`">
+                    <span class="fin-bar__paid" :style="{ width: `${Math.min(100, c.pct ?? 0)}%` }" />
+                  </span>
+                </td>
+                <td class="mk-num" :class="{ 'fin-neg': c.over && !marketingOnly }">{{ formatCents(c.expense) }}</td>
+                <td v-if="!marketingOnly" class="mk-num fin-muted">{{ c.budget ? formatCents(c.budget) : '-' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- Notas do mês (quem cuida do financeiro) -->
+        <section v-if="s.notes" class="mk-panel" aria-labelledby="fov-notes" data-testid="notes-board">
+          <header class="mk-panel__head">
+            <h2 id="fov-notes" class="fm-section-title">Notas de {{ monthLabel(s.month) }}</h2>
+            <RouterLink class="fm-link fov-head-link" :to="{ name: 'finance-notes', query: { competencia: s.month } }">Abrir</RouterLink>
           </header>
           <div class="mk-panel__body">
-            <Skeleton v-if="mkQueries[i]?.isLoading" type="row" />
-            <LoadError
-              v-else-if="mkQueries[i]?.isError"
-              :error="mkQueries[i]?.error"
-              fallback="Não foi possível carregar o financeiro da ala."
-              @retry="mkQueries[i]?.refetch()"
-            />
-            <dl v-else-if="mkQueries[i]?.data" class="fov-notes">
-              <div><dt>Pago</dt><dd class="mk-num">{{ formatCents(mkQueries[i]!.data!.total.paidCents) }}</dd></div>
-              <div><dt>Previsto</dt><dd class="mk-num">{{ formatCents(mkQueries[i]!.data!.total.plannedCents) }}</dd></div>
-              <div>
-                <dt>Orçado</dt>
-                <dd class="mk-num">{{ mkQueries[i]!.data!.total.budgetCents === null ? '-' : formatCents(mkQueries[i]!.data!.total.budgetCents) }}</dd>
-              </div>
+            <dl class="fov-notes">
+              <div><dt>Esperadas</dt><dd class="mk-num">{{ s.notes.expected }}</dd></div>
+              <div><dt>Recebidas</dt><dd class="mk-num">{{ s.notes.received ?? s.notes.sent + s.notes.approved + s.notes.paid + s.notes.rejected }}</dd></div>
+              <div><dt>Para conferir</dt><dd class="mk-num">{{ s.notes.sent }}</dd></div>
+              <div><dt>Pagas</dt><dd class="mk-num">{{ s.notes.paid }}</dd></div>
             </dl>
+            <div v-if="s.notes.missing.length" class="fov-missing">
+              <span class="fm-sub">Falta enviar:</span>
+              <ul>
+                <li v-for="m in s.notes.missing" :key="`${m.userId}-${m.companyId}`" :title="m.name">
+                  <PersonAvatar :id="m.userId" :name="m.name" :avatar-url="m.avatarUrl ?? null" :size="24" ring />
+                  <span>{{ m.name.split(' ')[0] }}</span>
+                </li>
+              </ul>
+            </div>
+            <p v-else-if="s.notes.expected" class="fm-sub fov-ok">Todo mundo mandou a nota.</p>
           </div>
         </section>
       </div>
-      <button type="button" class="mk-btn fov-mkt-open" @click="router.push({ name: 'finance-marketing' })">
-        <Megaphone :size="15" aria-hidden="true" /> Abrir o financeiro da ala
-      </button>
     </template>
   </FinancePage>
 </template>
@@ -542,15 +533,24 @@ function openMonth(m: string) {
   margin: 10px 0 0;
 }
 
-.fov-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 14px;
+.fov-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
-.fov-mkt-open {
-  align-self: flex-start;
-  text-decoration: none;
+.fov-scope svg,
+.fov-mkt-icon {
+  color: var(--tag-orange, var(--text-3));
+}
+
+.fov-mkt td:first-child {
+  min-width: 140px;
+}
+
+.fov-mkt-note {
+  margin: 0;
+  padding: 8px 14px 10px;
 }
 
 @media (max-width: 900px) {
@@ -567,14 +567,6 @@ function openMonth(m: string) {
 
   .fov-head-link {
     min-height: 32px;
-  }
-
-  .fov-groups {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .fov-mkt-open {
-    width: 100%;
   }
 }
 </style>

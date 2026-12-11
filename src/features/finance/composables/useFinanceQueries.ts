@@ -214,8 +214,17 @@ export function useNoteDetail(id: Getter<string | null>) {
   })
 }
 
-/** Depois de qualquer escrita: o módulo inteiro (e os contadores do menu). */
+/**
+ * Chave que lê o livro único: o módulo inteiro (`['finance', ...]`) e o que a
+ * ala lê do mesmo livro (`['marketing', grupo, 'finance', ...]`: o bloco
+ * Marketing do Orçamento, as opções do diálogo). Spec central/14.
+ */
+export function isBookKey(key: readonly unknown[]): boolean {
+  return key[0] === 'finance' || (key[0] === 'marketing' && key[2] === 'finance')
+}
+
+/** Depois de qualquer escrita: o módulo inteiro (e os contadores do menu) e o financeiro da ala. */
 export function useFinanceInvalidate() {
   const queryClient = useQueryClient()
-  return () => queryClient.invalidateQueries({ queryKey: financeKeys.all })
+  return () => queryClient.invalidateQueries({ predicate: (q) => isBookKey(q.queryKey) })
 }

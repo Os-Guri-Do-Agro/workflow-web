@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowDownRight, ArrowUpRight, Plus, Repeat, Trash2 } from 'lucide-vue-next'
+import { useRoute } from 'vue-router'
+import { ArrowDownRight, ArrowUpRight, Megaphone, Plus, Repeat, Trash2 } from 'lucide-vue-next'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCompactViewport } from '@/composables/useCompactViewport'
@@ -15,8 +16,10 @@ import RecurringDialog from '../components/RecurringDialog.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
 import { financeKeys, useFinanceInvalidate, useRecurring } from '../composables/useFinanceQueries'
 import { useCompanyScope } from '../composables/useFinanceScope'
+import { entriesOrigin } from '../entries-filter'
 import { formatCents, monthShort, signedCents } from '../finance-labels'
 import { LEDGER_TABS } from '../finance-tabs'
+import { canCreateIn, ledgerCompanies, onlyMarketing } from '../ledger-scope'
 
 /**
  * Recorrentes (aba `?aba=recorrentes` de `/financeiro/lancamentos`; antes era
@@ -25,24 +28,36 @@ import { LEDGER_TABS } from '../finance-tabs'
  * nasce sozinho (cron das 6h e na criação da regra), como "a pagar" ou "a
  * receber". Quem monta esta aba é a `FinanceLedgerView`; o título da tela é o
  * mesmo da outra aba ("Lançamentos").
+ *
+ * Livro único (spec central/14, U2): a regra da ala é regra daqui, com o grupo
+ * (`marketing`), e gera lançamento de marketing. As empresas da tela são as
+ * com papel mais as marcas da ala; o que a pessoa pode em cada regra vem da
+ * linha (`canEdit`, `canDelete`). Com `?origem=marketing` a lista fica só nas
+ * regras do Marketing (a mesma URL da aba Lançamentos).
  */
 /** Abaixo de 900 px (celular e tablet) a tabela vira lista de cartões: a coluna do valor nunca some na rolagem. */
 const compact = useCompactViewport()
 const fin = useFinanceMe()
 const invalidate = useFinanceInvalidate()
-const scope = useCompanyScope(() => fin.me.value.companies)
+const route = useRoute()
+/** Empresas com papel e marcas da ala (a mesma lista do pré-carregamento da rota). */
+const book = computed(() => ledgerCompanies(fin.me.value))
+const scope = useCompanyScope(book)
 
-const roleOf = (companyId: string) => fin.me.value.companies.find((c) => c.companyId === companyId)?.role ?? null
-const managerCompanies = computed(() =>
-  fin.me.value.companies.filter((c) => c.role === 'MANAGER' && scope.companyIds.value.includes(c.companyId)),
-)
-const list = useRecurring(scope.companyIds, () => fin.access.value.ledger)
+const roleOf = (companyId: string) => book.value.find((c) => c.companyId === companyId)?.role ?? null
+/** Empresas da tela em que a pessoa cria regra (Responsável, ou Editor da ala na marca). */
+const creatable = computed(() => book.value.filter((c) => scope.companyIds.value.includes(c.companyId) && canCreateIn(c)))
+const marketingOnly = computed(() => onlyMarketing(book.value, scope.companyIds.value))
+const onlyMarketingRules = computed(() => marketingOnly.value || entriesOrigin(route.query) === 'marketing')
+const ruleCanEdit = (r: FinanceRecurring) => r.canEdit ?? roleOf(r.companyId) === 'MANAGER'
+const ruleCanDelete = (r: FinanceRecurring) => r.canDelete ?? roleOf(r.companyId) === 'MANAGER'
+const list = useRecurring(scope.companyIds, () => fin.access.value.book)
 /** Trocar de empresa mantém a lista anterior; só o fio discreto no topo. */
 const refreshing = useDelayedFlag(isRefreshingList(list), { delay: 150, minDuration: 300 })
-const nameOf = (id: string) => fin.me.value.companies.find((c) => c.companyId === id)?.name ?? ''
+const nameOf = (id: string) => book.value.find((c) => c.companyId === id)?.name ?? ''
 
 const rules = computed(() =>
-  [...(list.data.value ?? [])].sort(
+  [...(list.data.value ?? [])].filter((r) => !onlyMarketingRules.value || !!r.marketing).sort(
     (a, b) => Number(b.active) - Number(a.active) || a.kind.localeCompare(b.kind) || a.dayOfMonth - b.dayOfMonth,
   ),
 )
@@ -106,18 +121,18 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
 </script>
 
 <template>
-  <FinancePage title="Lançamentos" need="ledger">
+  <FinancePage title="Lançamentos" need="book">
     <!-- Abas da tela: Lançamentos | Recorrentes (a troca é a FinanceLedgerView). -->
     <template #tabs>
       <FinanceTabs :tabs="LEDGER_TABS" active="recorrentes" label="Lançamentos e recorrentes" />
     </template>
     <template #actions>
-      <button v-if="managerCompanies.length" type="button" class="mk-btn mk-btn--primary" data-testid="new-recurring" @click="openNew">
+      <button v-if="creatable.length" type="button" class="mk-btn mk-btn--primary" data-testid="new-recurring" @click="openNew">
         <Plus :size="15" aria-hidden="true" /> Novo recorrente
       </button>
     </template>
     <template #filters>
-      <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
+      <CompanyChips :companies="book" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
     </template>
 
     <div v-if="refreshing" class="fm-refresh" role="progressbar" aria-label="Atualizando a lista" />
@@ -137,9 +152,9 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
       v-else-if="!rules.length"
       :icon="Repeat"
       title="Nenhum recorrente"
-      :description="managerCompanies.length ? 'Cadastre o que se repete todo mês (aluguel, assinatura, mensalidade) e o lançamento nasce sozinho.' : 'Quando quem cuida do financeiro cadastrar, aparece aqui.'"
+      :description="creatable.length ? 'Cadastre o que se repete todo mês (aluguel, assinatura, mensalidade) e o lançamento nasce sozinho.' : 'Quando quem cuida do financeiro cadastrar, aparece aqui.'"
     >
-      <template v-if="managerCompanies.length" #action>
+      <template v-if="creatable.length" #action>
         <button type="button" class="mk-btn mk-btn--primary" @click="openNew"><Plus :size="15" aria-hidden="true" /> Novo recorrente</button>
       </template>
     </EmptyState>
@@ -163,6 +178,9 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
               <span v-if="scope.multi.value">{{ nameOf(r.companyId) }}</span>
               <span>{{ period(r) }}</span>
               <span v-if="monthStateLabel(r)">{{ monthStateLabel(r) }}</span>
+              <span v-if="r.marketing" class="fm-origin" :title="`Marketing (${r.marketing.groupName})`" data-origin="marketing">
+                <Megaphone :size="11" aria-hidden="true" /><span class="fm-origin__text">Marketing</span>
+              </span>
               <span v-if="!r.active">desligada</span>
             </span>
           </button>
@@ -198,6 +216,9 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
                 <span class="frv-desc">
                   <component :is="r.kind === 'INCOME' ? ArrowUpRight : ArrowDownRight" :size="13" class="fin-muted" :aria-label="r.kind === 'INCOME' ? 'Entrada' : 'Saída'" />
                   {{ r.description }}
+                  <span v-if="r.marketing" class="fm-origin" :title="`Marketing (${r.marketing.groupName})`" data-origin="marketing">
+                    <Megaphone :size="11" aria-hidden="true" /><span class="fm-origin__text">Marketing</span>
+                  </span>
                 </span>
                 <span v-if="r.counterparty" class="fin-sub">{{ r.counterparty }}</span>
               </td>
@@ -210,7 +231,7 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
               <td class="mk-num"><strong>{{ signedCents(r.kind, r.amountCents) }}</strong></td>
               <td class="frv-actions" @click.stop>
                 <button
-                  v-if="roleOf(r.companyId) === 'MANAGER'"
+                  v-if="ruleCanDelete(r)"
                   type="button"
                   class="mk-icon-btn"
                   :aria-label="`Apagar ${r.description}`"
@@ -229,8 +250,10 @@ const period = (r: FinanceRecurring) => (r.endMonth ? `${monthShort(r.startMonth
     <RecurringDialog
       v-model="dialogOpen"
       :rule="editing"
-      :companies="editing ? fin.me.value.companies : managerCompanies"
-      :can-edit="editing ? roleOf(editing.companyId) === 'MANAGER' : managerCompanies.length > 0"
+      :companies="creatable"
+      :book="book"
+      :can-edit="editing ? ruleCanEdit(editing) : creatable.length > 0"
+      :default-marketing="onlyMarketingRules"
       :default-company-id="scope.selected.value.length === 1 ? scope.selected.value[0] : null"
     />
   </FinancePage>

@@ -10,6 +10,7 @@ import type {
   FinanceEntry,
   FinanceFileRef,
   FinanceMe,
+  FinanceMeMarketing,
   FinanceMemberRow,
   FinanceRecurring,
   FinanceSettingsData,
@@ -65,12 +66,30 @@ function clean(params: Record<string, unknown>): Record<string, string | number>
   return out
 }
 
+/**
+ * Grupos da ala do `/finance/me`. A API de antes da spec central/14 não mandava
+ * `brands`: vira lista vazia (a pessoa só não ganha as marcas no seletor).
+ */
+function normalizeMarketing(raw: unknown): FinanceMeMarketing[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((g): g is Partial<FinanceMeMarketing> & { groupId: string } => !!g && typeof g === 'object' && typeof g.groupId === 'string')
+    .map((g) => ({
+      groupId: g.groupId,
+      name: typeof g.name === 'string' ? g.name : '',
+      canEdit: g.canEdit === true,
+      brands: Array.isArray(g.brands)
+        ? g.brands.filter((b): b is { companyId: string; name: string } => !!b && typeof b.companyId === 'string').map((b) => ({ companyId: b.companyId, name: typeof b.name === 'string' ? b.name : '' }))
+        : [],
+    }))
+}
+
 function normalizeMe(raw: Partial<FinanceMe> | null | undefined): FinanceMe {
   if (!raw || typeof raw !== 'object') return EMPTY_FINANCE_ME
   return {
     available: !!raw.available,
     companies: Array.isArray(raw.companies) ? raw.companies : [],
-    marketing: Array.isArray(raw.marketing) ? raw.marketing : [],
+    marketing: normalizeMarketing(raw.marketing),
     noteCompanies: Array.isArray(raw.noteCompanies) ? raw.noteCompanies : [],
     bootstrap: Array.isArray(raw.bootstrap) ? raw.bootstrap : [],
     adminTeam: Array.isArray(raw.adminTeam) ? raw.adminTeam : [],
@@ -111,6 +130,11 @@ export async function listEntries(filter: EntryFilter): Promise<EntriesPage> {
       page: filter.page ?? 1,
       pageSize: filter.pageSize ?? 50,
       sort: filter.sort,
+      origin: filter.origin,
+      marketingGroupId: filter.marketingGroupId,
+      campaignId: filter.campaignId,
+      activationId: filter.activationId,
+      missingInvoice: filter.missingInvoice,
     }),
   })
   const sums = data?.sums
@@ -188,6 +212,19 @@ export async function deleteFile(fileId: string): Promise<void> {
   await api.delete(`/finance/files/${fileId}`)
 }
 
+/**
+ * Nota fiscal da ala de um lançamento de marketing (`MarketingAsset`), pela rota
+ * do Financeiro (spec central/14, T2.7): abre para quem lê o lançamento, mesmo o
+ * Responsável que não é da ala. `inline`: a URL que abre no navegador.
+ */
+export async function marketingInvoiceUrl(entryId: string, assetId: string, inline = true): Promise<string> {
+  const { data } = await api.get<{ url: string }>(
+    `/finance/entries/${encodeURIComponent(entryId)}/invoices/${encodeURIComponent(assetId)}/download`,
+    { params: inline ? { inline: 1 } : undefined },
+  )
+  return data.url
+}
+
 // ── Recorrentes, orçamento, resumo, ano, export ───────────────────────────────
 
 export async function listRecurring(companyIds: string[]): Promise<FinanceRecurring[]> {
@@ -239,7 +276,16 @@ export async function getSummary(companyIds: string[], month: string): Promise<F
     byCategory: data?.byCategory ?? [],
     byCostCenter: data?.byCostCenter ?? [],
     series: data?.series ?? [],
-    marketing: data?.marketing ?? [],
+    // Recorte do total (spec central/14, T2.6): nunca somar de novo.
+    marketing: (data?.marketing ?? []).map((l) => ({
+      groupId: l.groupId,
+      groupName: l.groupName ?? '',
+      companyId: l.companyId,
+      companyName: l.companyName ?? '',
+      expense: l.expense ?? 0,
+      paid: l.paid ?? 0,
+      planned: l.planned ?? 0,
+    })),
     notes: data?.notes ?? null,
   }
 }

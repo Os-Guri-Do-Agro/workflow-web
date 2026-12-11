@@ -20,8 +20,14 @@ export const financeMeKey = ['finance', 'me'] as const
 export interface FinanceAccess {
   /** Tem o modo Financeiro. */
   available: boolean
-  /** Lê lançamentos, recorrentes, orçamento e ano (papel em alguma empresa). */
+  /** Papel no financeiro de alguma empresa (MANAGER ou VIEWER): Horas por empresa e o orçamento da empresa. */
   ledger: boolean
+  /**
+   * Lê o livro único (spec central/14, T2.8): Visão geral, Lançamentos e
+   * Orçamento. Papel em alguma empresa OU o financeiro da ala (quem só tem a
+   * ala vê as mesmas telas já filtradas no Marketing das marcas dele).
+   */
+  book: boolean
   /** MANAGER em alguma empresa (notas fiscais da equipe, configurações, editar). */
   manager: boolean
   /** Vê o financeiro da ala Marketing em algum grupo. */
@@ -39,6 +45,7 @@ export function financeAccessOf(me: FinanceMe | null | undefined): FinanceAccess
   return {
     available: m.available,
     ledger: m.companies.length > 0,
+    book: m.companies.length > 0 || m.marketing.length > 0,
     manager,
     marketing: m.marketing.length > 0,
     settings: manager || m.bootstrap.length > 0 || m.adminTeam.length > 0,

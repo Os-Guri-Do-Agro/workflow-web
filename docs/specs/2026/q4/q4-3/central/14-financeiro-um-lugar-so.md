@@ -92,6 +92,7 @@ O dado prova que fundir é o modelo certo: todo `MarketingExpense` já tem `comp
   - Orçamento com o bloco Marketing nas marcas (U3);
   - `/financeiro/marketing` redireciona (U11) e `FinanceMarketingView.vue` sai.
 - **T2.8** Quem só tem a ala: o modo Financeiro mostra Visão geral, Lançamentos e Orçamento já filtrados no Marketing (mesmas telas, sem Notas nem Configurações).
+- **Front de T2.7 e T2.8 feito em 10/12** (LIVRO-FRONT): `ledger-scope.ts` (empresas com papel + marcas da ala), filtro Origem e chips da ala em Lançamentos, selo na linha, ações pelo `canEdit`/`canDelete` da linha, `EntryMarketingFields.vue` no `EntryDialog` e o interruptor no `RecurringDialog`, notas da ala nos anexos, `BudgetMarketingBlock.vue` no Orçamento, "Marketing no mês por marca" na Visão geral, redirecionamento (`marketingAreaRedirect`) e "Abrir no Financeiro" na campanha e na ativação. Saíram `FinanceMarketingView.vue` e as abas da ala que só ela usava (`FinanceExpensesTab`, `FinanceExpenseDialog`, `FinanceRecurringTab`, `FinanceRecurringDialog`, `FinanceYearTab`); `FinanceBudgetTab` ficou (é o bloco Marketing).
 
 ### Parte 3 (spec separada, depois de 1 semana estável): contrair
 
@@ -111,17 +112,17 @@ Apagar `MarketingExpense`, `MarketingRecurringExpense` e o código morto. Pôr a
 ## Acceptance Criteria
 
 ### Parte 1
-- [ ] O menu do Financeiro tem 6 itens. Recorrentes e Ano abrem como abas, e os links antigos levam para as abas.
+- [x] O menu do Financeiro tem 6 itens. Recorrentes e Ano abrem como abas, e os links antigos levam para as abas. _(menu: `nav-catalog.test.mjs`)_
 - [ ] Em Configurações > Equipe > Todas as empresas, quem cuida de várias empresas muda o papel de qualquer pessoa em qualquer empresa sem trocar de tela. O último Responsável não sai, e a célula explica o porquê.
 - [ ] Admin sem ser Responsável vê só os papéis (sem valores) nas empresas dele, inclusive na visão "Todas".
 
 ### Parte 2
 - [ ] Depois da cópia, a contagem e a soma por grupo, marca e mês em `FinanceEntry` (marketing) batem com as de `MarketingExpense`. Conferido por SQL de leitura em produção.
-- [ ] Um gasto lançado pela ala aparece em Lançamentos do Financeiro da empresa da marca, com o selo da campanha. Um lançamento com campanha feito no Financeiro aparece na campanha, na ala.
-- [ ] O Visualizador da ala não vê lançamento da empresa sem `marketingGroupId` (404 na API, ausente na lista).
+- [ ] Um gasto lançado pela ala aparece em Lançamentos do Financeiro da empresa da marca, com o selo da campanha. Um lançamento com campanha feito no Financeiro aparece na campanha, na ala. _(tela feita; prova em `marketing-finance-e2e.cjs`, falta rodar)_
+- [ ] O Visualizador da ala não vê lançamento da empresa sem `marketingGroupId` (404 na API, ausente na lista). _(API e tela em `marketing-finance-e2e.cjs`, falta rodar)_
 - [ ] A importação da Meta rodada duas vezes não duplica.
-- [ ] A Visão geral soma o mês uma vez só (sem o bloco da ala somado de novo).
-- [ ] `/financeiro/marketing?mes=2026-11&grupo=X` abre Lançamentos de novembro filtrado em Marketing do grupo X.
+- [ ] A Visão geral soma o mês uma vez só (sem o bloco da ala somado de novo). _(tela: o quadro é recorte de `summary.marketing`; prova em `finance-e2e.cjs` e `marketing-finance-e2e.cjs`, falta rodar)_
+- [x] `/financeiro/marketing?mes=2026-11&grupo=X` abre Lançamentos de novembro filtrado em Marketing do grupo X. _(`financeiro-lancamentos.test.mjs`; tela em `marketing-finance-e2e.cjs`)_
 - [ ] API: `npm test` e `tsc --noEmit` limpos. Front: `vue-tsc --build` e `vite build` limpos. Roteiros `finance-e2e`, `finance-api-e2e` e `marketing-finance-e2e` (reescrito) verdes.
 
 ## Estratégia de Testes
@@ -146,3 +147,4 @@ Apagar `MarketingExpense`, `MarketingRecurringExpense` e o código morto. Pôr a
 ## Change Log
 
 - 2026-12-10, v1.0: criada a partir da conversa com o Nicolas (fusão, menu, equipe por pessoa, checkbox). Revoga a F13 da spec 02.
+- 2026-12-10, v1.1: front da Parte 2 (T2.7 e T2.8): tela única com origem, selo, seção Marketing no diálogo, bloco Marketing no Orçamento, quem só tem a ala nas mesmas telas; `/financeiro/marketing` só redireciona e o menu ficou com 6. `marketing-finance-e2e.cjs` reescrito para a tela única.

@@ -38,7 +38,12 @@ const DENIED: Record<FinanceNeed, { title: string; description: string }> = {
   ledger: {
     title: 'Esta área é de quem tem papel no financeiro',
     description:
-      'Lançamentos, recorrentes, orçamento e ano abrem para quem cuida do financeiro de uma empresa ou tem acesso só de leitura. Peça a quem cuida do financeiro.',
+      'Abre para quem cuida do financeiro de uma empresa ou tem acesso só de leitura. Peça a quem cuida do financeiro.',
+  },
+  book: {
+    title: 'Esta área é de quem tem papel no financeiro',
+    description:
+      'Lançamentos e orçamento abrem para quem cuida do financeiro de uma empresa, para quem tem acesso só de leitura e para quem vê o financeiro da ala Marketing. Peça a quem cuida do financeiro.',
   },
   manager: {
     title: 'Só quem cuida do financeiro abre as notas da equipe',
@@ -85,7 +90,7 @@ const showMyNotesLink = computed(() => props.need !== 'myNotes' && fin.access.va
       </div>
     </header>
 
-    <!-- need="none": a tela se guarda sozinha (Marketing usa só a API da ala). -->
+    <!-- need="none": a tela se guarda sozinha. -->
     <slot v-if="need === 'none'" />
 
     <div v-else-if="fin.isLoading.value" class="fm-loading" aria-busy="true" aria-label="Carregando">

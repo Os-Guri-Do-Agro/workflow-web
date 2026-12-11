@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { marketingAreaRedirect } from '@/features/finance/finance-tabs'
 
 /**
  * Rotas da ala Marketing (filhas do MarketingLayout). Cada fase substitui a
@@ -28,12 +29,13 @@ export const marketingRoutes: RouteRecordRaw[] = [
       { path: 'dados', name: 'marketing-app-data', component: () => import('./views/MarketingAppDataView.vue') },
       { path: 'ativacoes', name: 'marketing-activations', component: () => import('./views/MarketingActivationsView.vue') },
       { path: 'parceiros', name: 'marketing-partners', component: () => import('./views/MarketingPartnersView.vue') },
-      // O Financeiro da ala saiu daqui (spec central/02): link antigo, aviso e
-      // favorito caem em /financeiro/marketing com o mês, a aba e os filtros.
+      // O Financeiro da ala saiu daqui (spec central/02) e virou o livro único
+      // (spec central/14): link antigo, aviso e favorito caem em Lançamentos com
+      // a origem Marketing (ou no Orçamento), com o mês, a aba e os filtros.
       {
         path: 'financeiro',
         name: 'marketing-finance',
-        redirect: (to) => ({ path: '/financeiro/marketing', query: to.query, hash: to.hash }),
+        redirect: marketingAreaRedirect,
       },
       { path: 'configuracoes', name: 'marketing-settings', component: () => import('./views/MarketingSettingsView.vue') },
       // R1: Acervo (biblioteca de mídia por marca e Geral do grupo).

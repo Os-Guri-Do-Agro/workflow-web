@@ -9,7 +9,11 @@ import {
   ArrowUp,
   ArrowUpRight,
   Banknote,
+  FileArchive,
   FileSpreadsheet,
+  FileText,
+  FileWarning,
+  Megaphone,
   Paperclip,
   Plus,
   Receipt,
@@ -29,6 +33,8 @@ import { isRefreshingList, useDelayedFlag, useOptimisticMutation } from '@/compo
 import { getApiErrorMessage } from '@/service/api'
 import { blobErrorMessage, bulkEntries, DEFAULT_SETTINGS, downloadEntriesXlsx, restoreEntry } from '@/service/finance/finance-service'
 import type { EntriesPage, EntryFilter, EntryKind, EntrySort, EntryStatus, FinanceEntry } from '@/service/finance/finance-types'
+import { downloadFinanceFile, type FinanceFileKind } from '@/service/marketing/marketing-finance'
+import { useFinanceOptions } from '../../marketing/finance/useFinance'
 import { asText, selectItems } from '../../marketing/select-items'
 import CompanyChips from '../components/CompanyChips.vue'
 import EntryDialog from '../components/EntryDialog.vue'
@@ -46,9 +52,12 @@ import {
   entriesCustomRange,
   entriesFilterFrom,
   entriesKind,
+  entriesMarketingFilter,
+  entriesOrigin,
   entriesPage,
   entriesSort,
   entriesStatus,
+  originParam,
 } from '../entries-filter'
 import { restoreOutcome, splitTrashable, trashKeptNote, trashMessage, withoutEntries } from '../entries-trash'
 import {
@@ -62,6 +71,7 @@ import {
   todayYmd,
 } from '../finance-labels'
 import { LEDGER_TABS } from '../finance-tabs'
+import { canCreateIn, ledgerCompanies, onlyMarketing, trashCompanyIds } from '../ledger-scope'
 
 /**
  * Lançamentos (`/financeiro/lancamentos`, spec central/02, tela 2). É a aba
@@ -71,6 +81,17 @@ import { LEDGER_TABS } from '../finance-tabs'
  * faixa `FinanceTabs` no slot `tabs`. Filtros na URL (`empresas`, `mes` ou `de`/`ate`, `tipo`, `situacao`, `categoria`,
  * `centro`, `q`, `vencidos`, `ordem`, `pagina`), seleção em lote, totais do
  * filtro, diálogo de criar e editar com anexos, lixeira e Excel.
+ *
+ * Livro único (spec central/14, T2.7 e T2.8): o gasto da ala Marketing é
+ * lançamento da empresa da marca. Aqui ele ganha:
+ * - o filtro "Origem" (`?origem=marketing|notas|manual`) e os filtros que
+ *   vieram da ala (`grupo`, `campanha`, `ativacao`, `semNota`), em chips;
+ * - o selo na linha (campanha ou "Marketing", e "Meta" no que veio dos anúncios);
+ * - as ações pela permissão da LINHA (`canEdit`, `canDelete`), não pelo papel;
+ * - as empresas da tela são as com papel MAIS as marcas da ala: quem só tem a
+ *   ala abre esta mesma tela, já no Marketing das marcas dele;
+ * - PDF e "Notas (.zip)" da ala quando a tela está no Marketing de um grupo.
+ * Contagem e somas vêm da API, do mesmo livro: nada é somado duas vezes.
  */
 const route = useRoute()
 const patch = useQueryPatch()
@@ -81,15 +102,24 @@ const compact = useCompactViewport()
 const fin = useFinanceMe()
 const invalidate = useFinanceInvalidate()
 
-const scope = useCompanyScope(() => fin.me.value.companies)
+/** Empresas com papel e marcas da ala (a mesma lista do pré-carregamento da rota). */
+const book = computed(() => ledgerCompanies(fin.me.value))
+const scope = useCompanyScope(book)
 const { month, isDefault, shift } = useMonthParam()
 const q = (key: string) => (typeof route.query[key] === 'string' ? (route.query[key] as string) : '')
 
-const roleOf = (companyId: string) => fin.me.value.companies.find((c) => c.companyId === companyId)?.role ?? null
-const managerCompanies = computed(() =>
-  fin.me.value.companies.filter((c) => c.role === 'MANAGER' && scope.companyIds.value.includes(c.companyId)),
-)
-const canCreate = computed(() => managerCompanies.value.length > 0)
+const roleOf = (companyId: string) => book.value.find((c) => c.companyId === companyId)?.role ?? null
+/** Empresas da tela em que a pessoa lança (Responsável, ou Editor da ala na marca). */
+const creatable = computed(() => book.value.filter((c) => scope.companyIds.value.includes(c.companyId) && canCreateIn(c)))
+const canCreate = computed(() => creatable.value.length > 0)
+/** Nenhuma empresa da tela com papel: é o Marketing das marcas (quem só tem a ala). */
+const marketingOnly = computed(() => onlyMarketing(book.value, scope.companyIds.value))
+/** Empresas cuja lixeira a pessoa abre (sem as em que só lê). */
+const trashIds = computed(() => trashCompanyIds(book.value, scope.companyIds.value))
+
+/** O que a pessoa pode na LINHA (a API manda; sem o campo, a regra antiga do papel). */
+const rowCanEdit = (e: FinanceEntry) => e.canEdit ?? roleOf(e.companyId) === 'MANAGER'
+const rowCanDelete = (e: FinanceEntry) => !e.fiscalNoteId && (e.canDelete ?? roleOf(e.companyId) === 'MANAGER')
 
 // ── Período ──
 const customRange = computed(() => entriesCustomRange(route.query))
@@ -124,19 +154,45 @@ const kind = computed<EntryKind | null>(() => entriesKind(route.query))
 const status = computed<EntryStatus | null>(() => entriesStatus(route.query))
 const sort = computed<EntrySort>(() => entriesSort(route.query))
 const page = computed(() => entriesPage(route.query))
+const origin = computed(() => entriesOrigin(route.query))
+const mf = computed(() => entriesMarketingFilter(route.query))
 const PAGE_SIZE = ENTRIES_PAGE_SIZE
+/** A tela está no Marketing (origem, filtro da ala ou quem só tem a ala). */
+const inMarketing = computed(
+  () => marketingOnly.value || origin.value === 'marketing' || !!(mf.value.marketingGroupId || mf.value.campaignId || mf.value.activationId || mf.value.missingInvoice),
+)
 
 // Mesma função do pré-carregamento da rota (finance-prefetch.ts): a chave sai igual.
 const filter = computed<EntryFilter>(() => entriesFilterFrom(route.query, scope.companyIds.value))
 const hasFilter = computed(
-  () => !!(kind.value || status.value || q('categoria') || q('centro') || q('q') || overdueOnly.value || customRange.value),
+  () =>
+    !!(kind.value || status.value || q('categoria') || q('centro') || q('q') || overdueOnly.value || customRange.value) ||
+    !!(origin.value || mf.value.marketingGroupId || mf.value.campaignId || mf.value.activationId || mf.value.missingInvoice),
 )
+const CLEAR_ALL = {
+  tipo: null,
+  situacao: null,
+  categoria: null,
+  centro: null,
+  q: null,
+  vencidos: null,
+  de: null,
+  ate: null,
+  pagina: null,
+  origem: null,
+  grupo: null,
+  campanha: null,
+  ativacao: null,
+  semNota: null,
+}
 function clearFilters() {
   search.value = ''
   rangeOpen.value = false
-  void patch({ tipo: null, situacao: null, categoria: null, centro: null, q: null, vencidos: null, de: null, ate: null, pagina: null })
+  void patch(CLEAR_ALL)
 }
-const selectFilterCount = computed(() => [status.value, q('categoria'), q('centro'), customRange.value].filter(Boolean).length)
+const selectFilterCount = computed(
+  () => [status.value, q('categoria'), q('centro'), customRange.value, marketingOnly.value ? null : origin.value].filter(Boolean).length,
+)
 const filtersOpen = ref(selectFilterCount.value > 0)
 /** De/até à mão fica atrás de "Outro período" (abre sozinho com um período na URL). */
 const rangeOpen = ref(!!customRange.value)
@@ -144,19 +200,40 @@ watch(customRange, (r) => {
   if (r) rangeOpen.value = true
 })
 
-const list = useEntries(filter, () => fin.access.value.ledger)
+const list = useEntries(filter, () => fin.access.value.book)
 /** Lista do filtro anterior na tela enquanto a nova chega: só o fio discreto no topo, nada pisca. */
 const refreshing = useDelayedFlag(isRefreshingList(list), { delay: 150, minDuration: 300 })
 const items = computed(() => list.data.value?.items ?? [])
 const total = computed(() => list.data.value?.total ?? 0)
 const sums = computed(() => list.data.value?.sums)
 
-// Categorias e centros de custo das empresas na tela (configuração de uma delas, mais o que aparece na lista).
-const firstCompany = computed(() => scope.companyIds.value[0] ?? '')
-const settings = useSettings(firstCompany, () => fin.access.value.ledger && !!firstCompany.value)
+// ── Grupo da ala na tela (opções, exportações da ala) ──
+/** Grupos da ala das empresas da tela que a pessoa vê. */
+const screenGroups = computed(() => {
+  const seen = new Map<string, string>()
+  for (const c of book.value) {
+    if (!scope.companyIds.value.includes(c.companyId)) continue
+    for (const g of c.groups) seen.set(g.groupId, g.name)
+  }
+  return [...seen.entries()].map(([groupId, name]) => ({ groupId, name }))
+})
+/** O grupo da tela quando ela está no Marketing de UM grupo (o do filtro, ou o único). */
+const alaGroupId = computed<string | null>(() => {
+  if (!inMarketing.value) return null
+  const wanted = mf.value.marketingGroupId
+  if (wanted) return screenGroups.value.some((g) => g.groupId === wanted) ? wanted : null
+  return screenGroups.value.length === 1 ? screenGroups.value[0]!.groupId : null
+})
+const alaOptions = useFinanceOptions(() => alaGroupId.value ?? '', () => !!alaGroupId.value)
+
+// Categorias e centros de custo: os da empresa (uma das com papel), os do Marketing e o que aparece na lista (U14).
+const firstRoleCompany = computed(() => scope.companyIds.value.find((id) => !!roleOf(id)) ?? '')
+const settings = useSettings(firstRoleCompany, () => fin.access.value.ledger && !!firstRoleCompany.value)
 const categoryOptions = computed(() => {
-  const s = settings.data.value ?? DEFAULT_SETTINGS
-  const base = kind.value === 'INCOME' ? s.incomeCategories : kind.value === 'EXPENSE' ? s.expenseCategories : [...s.expenseCategories, ...s.incomeCategories]
+  const s = firstRoleCompany.value ? (settings.data.value ?? DEFAULT_SETTINGS) : null
+  const company = !s ? [] : kind.value === 'INCOME' ? s.incomeCategories : kind.value === 'EXPENSE' ? s.expenseCategories : [...s.expenseCategories, ...s.incomeCategories]
+  const marketing = kind.value === 'INCOME' ? [] : (alaOptions.data.value?.categories ?? [])
+  const base = origin.value === 'marketing' || marketingOnly.value ? marketing : [...company, ...marketing]
   const set = new Set([...base, ...items.value.map((e) => e.category)])
   if (q('categoria')) set.add(q('categoria'))
   return [...set]
@@ -166,7 +243,7 @@ const costCenterOptions = computed(() => {
   if (q('centro')) set.add(q('centro'))
   return [...set]
 })
-const showCostCenter = computed(() => costCenterOptions.value.length > 0)
+const showCostCenter = computed(() => !marketingOnly.value && costCenterOptions.value.length > 0)
 const categoryItems = computed(() => selectItems(categoryOptions.value, (c) => c, (c) => c, 'Todas as categorias'))
 const costCenterItems = computed(() => selectItems(costCenterOptions.value, (c) => c, (c) => c, 'Todos os centros'))
 const statusItems = [
@@ -174,6 +251,41 @@ const statusItems = [
   { label: 'Só pagos ou recebidos', value: 'PAID' },
   { label: 'Só a pagar ou a receber', value: 'PLANNED' },
 ]
+/** Origem (spec central/14): o mesmo livro, recortado. Valor da URL em português. */
+const originItems = [
+  { label: 'Todas as origens', value: '' },
+  { label: 'Marketing', value: 'marketing' },
+  { label: 'Notas fiscais', value: 'notas' },
+  { label: 'Manual', value: 'manual' },
+]
+function setOrigin(value: string) {
+  // Sair do Marketing leva junto os filtros que só valem lá.
+  const leaving = value !== 'marketing'
+  void patch({ origem: value || null, pagina: null, ...(leaving ? { grupo: null, campanha: null, ativacao: null, semNota: null } : {}) })
+}
+
+/** Filtros da ala na URL, em chips que se tiram (o nome sai da linha ou do grupo). */
+const marketingChips = computed(() => {
+  const out: { key: 'grupo' | 'campanha' | 'ativacao'; label: string }[] = []
+  const m = mf.value
+  if (m.marketingGroupId) {
+    const name = fin.me.value.marketing.find((g) => g.groupId === m.marketingGroupId)?.name
+    out.push({ key: 'grupo', label: name ? `Grupo ${name}` : 'Grupo da ala' })
+  }
+  if (m.campaignId) {
+    const name =
+      items.value.find((e) => e.marketing?.campaign?.id === m.campaignId)?.marketing?.campaign?.name ??
+      alaOptions.data.value?.campaigns.find((c) => c.id === m.campaignId)?.name
+    out.push({ key: 'campanha', label: name ? `Campanha ${name}` : 'Uma campanha' })
+  }
+  if (m.activationId) {
+    const name =
+      items.value.find((e) => e.marketing?.activation?.id === m.activationId)?.marketing?.activation?.title ??
+      alaOptions.data.value?.activations.find((a) => a.id === m.activationId)?.title
+    out.push({ key: 'ativacao', label: name ? `Ativação ${name}` : 'Uma ativação' })
+  }
+  return out
+})
 
 function toggleSort(col: 'date' | 'amount' | 'dueDate') {
   const cur = sort.value
@@ -188,10 +300,23 @@ const ariaSort = (col: string) => {
   return d === 'asc' ? 'ascending' : d === 'desc' ? 'descending' : 'none'
 }
 
+// ── Selo de origem da linha ──
+const originLabel = (e: FinanceEntry) => e.marketing?.campaign?.name ?? 'Marketing'
+const originTitle = (e: FinanceEntry) => {
+  const m = e.marketing
+  if (!m) return ''
+  const parts = [m.groupName ? `Marketing (${m.groupName})` : 'Marketing']
+  if (m.campaign) parts.push(`campanha ${m.campaign.name}`)
+  if (m.activation) parts.push(`ativação ${m.activation.title}`)
+  return parts.join(', ')
+}
+const fileCount = (e: FinanceEntry) => e.files.length + (e.marketing?.invoices.length ?? 0)
+
 // ── Seleção e lote ──
 const selected = ref<Set<string>>(new Set())
 watch(filter, () => (selected.value = new Set()), { deep: true })
-const selectable = computed(() => items.value.filter((e) => roleOf(e.companyId) === 'MANAGER'))
+const canSelect = (e: FinanceEntry) => rowCanEdit(e) || rowCanDelete(e)
+const selectable = computed(() => items.value.filter(canSelect))
 const allChecked = computed(() => selectable.value.length > 0 && selectable.value.every((e) => selected.value.has(e.id)))
 const someChecked = computed(() => selected.value.size > 0 && !allChecked.value)
 function toggleAll() {
@@ -204,8 +329,8 @@ function toggle(id: string) {
   selected.value = next
 }
 const selectedEntries = computed(() => items.value.filter((e) => selected.value.has(e.id)))
-const canPaySel = computed(() => selectedEntries.value.some((e) => e.status === 'PLANNED'))
-const canTrashSel = computed(() => selectedEntries.value.some((e) => !e.fiscalNoteId))
+const canPaySel = computed(() => selectedEntries.value.some((e) => e.status === 'PLANNED' && rowCanEdit(e)))
+const canTrashSel = computed(() => selectedEntries.value.some(rowCanDelete))
 const bulkBusy = ref<string | null>(null)
 const payOpen = ref(false)
 const payError = ref('')
@@ -214,7 +339,7 @@ async function bulkPay(paidAt: string) {
   payError.value = ''
   bulkBusy.value = 'pay'
   try {
-    const r = await bulkEntries([...selected.value], 'pay', paidAt)
+    const r = await bulkEntries(selectedEntries.value.filter(rowCanEdit).map((e) => e.id), 'pay', paidAt)
     const skipped = Array.isArray(r.skipped) ? r.skipped.length : r.skipped
     toast.success(`${plural(r.done, 'lançamento marcado', 'lançamentos marcados')} como pago${skipped ? `; ${skipped} já estava${skipped === 1 ? '' : 'm'} pago${skipped === 1 ? '' : 's'} ou não pode${skipped === 1 ? '' : 'm'} mudar` : ''}.`)
     payOpen.value = false
@@ -230,7 +355,8 @@ async function bulkPay(paidAt: string) {
  * Lixeira em lote (spec 09, X3): volta pela Lixeira, então não pergunta antes.
  * Some da lista (linhas, total e somas) na hora e o toast oferece "Desfazer"
  * por 6 s, que restaura cada um. Pagamento de nota fiscal fica de fora (regra da
- * API, repetida em `splitTrashable`). Pagar em lote segue com confirmação.
+ * API, repetida em `splitTrashable`), e o que a pessoa não pode apagar também.
+ * Pagar em lote segue com confirmação.
  */
 const trashMutation = useOptimisticMutation({
   mutationFn: (v: { ids: string[]; kept: number }) => bulkEntries(v.ids, 'delete'),
@@ -270,14 +396,17 @@ async function restoreTrashed(ids: string[]) {
 
 function bulkTrash() {
   const { trash, kept } = splitTrashable(selectedEntries.value)
-  if (!trash.length) return
+  const allowed = trash.filter(rowCanDelete)
+  const blocked = trash.length - allowed.length
+  if (!allowed.length) return
   selected.value = new Set()
-  const ids = trash.map((e) => e.id)
-  const sent = trashMutation.mutateAsync({ ids, kept: kept.length }).catch(() => undefined)
+  const ids = allowed.map((e) => e.id)
+  const sent = trashMutation.mutateAsync({ ids, kept: kept.length + blocked }).catch(() => undefined)
   inFlight.set(ids, sent)
   void sent.finally(() => setTimeout(() => inFlight.delete(ids), 10_000))
   const note = trashKeptNote(kept.length)
   if (note) toast.info(note)
+  if (blocked) toast.info(`${plural(blocked, 'lançamento ficou', 'lançamentos ficaram')} de fora: só quem lançou ou um Admin da ala apaga.`)
 }
 
 // ── Diálogo ──
@@ -299,18 +428,43 @@ const defaultDate = computed(() => {
 
 const trashListOpen = ref(false)
 
-// ── Excel ──
-const exporting = ref(false)
+// ── Exportar ──
+const exporting = ref<'xlsx' | FinanceFileKind | null>(null)
 async function exportXlsx() {
   if (exporting.value) return
-  exporting.value = true
+  exporting.value = 'xlsx'
   try {
     const name = await downloadEntriesXlsx(scope.companyIds.value, period.value.from, period.value.to)
     toast.success(`${name} baixado.`)
   } catch (e) {
     toast.error(await blobErrorMessage(e, 'Não foi possível gerar o Excel.'))
   } finally {
-    exporting.value = false
+    exporting.value = null
+  }
+}
+
+/**
+ * PDF e notas do mês da ala (as que a ala sempre teve): só no Marketing de UM
+ * grupo, num mês inteiro, com todas as marcas ou uma só (a API da ala não
+ * recorta duas de três).
+ */
+const alaExport = computed(() => {
+  const groupId = alaGroupId.value
+  if (!groupId || customRange.value || overdueOnly.value) return null
+  if (!scope.isAll.value && scope.selected.value.length !== 1) return null
+  return { groupId, companyId: scope.selected.value.length === 1 ? scope.selected.value[0]! : null }
+})
+async function exportAla(kind: 'pdf' | 'zip') {
+  const target = alaExport.value
+  if (exporting.value || !target) return
+  exporting.value = kind
+  try {
+    const name = await downloadFinanceFile(target.groupId, kind, { month: month.value, companyId: target.companyId })
+    toast.success(`${name} baixado.`)
+  } catch (e) {
+    toast.error(await blobErrorMessage(e, kind === 'zip' ? 'Não foi possível juntar as notas.' : 'Não foi possível gerar o PDF.'))
+  } finally {
+    exporting.value = null
   }
 }
 
@@ -323,27 +477,43 @@ const rangeText = computed(() => {
 const lastPage = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const balance = computed(() => (sums.value ? sums.value.income - sums.value.expense : 0))
 const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && e.dueDate && e.dueDate < todayYmd()) ? 'fm-late' : '')
+const emptyDescription = computed(() => {
+  if (hasFilter.value) return 'Tire um filtro ou troque o período.'
+  if (canCreate.value) return marketingOnly.value ? 'Lance o primeiro gasto do Marketing no mês.' : 'Lance a primeira entrada ou saída do mês.'
+  return marketingOnly.value ? 'Quando a ala lançar um gasto, aparece aqui.' : 'Quando quem cuida do financeiro lançar, aparece aqui.'
+})
 </script>
 
 <template>
-  <FinancePage title="Lançamentos" need="ledger">
+  <FinancePage title="Lançamentos" need="book">
+    <template v-if="marketingOnly" #meta>
+      <span class="fm-head__meta fen-scope" data-testid="entries-marketing-only"><Megaphone :size="13" aria-hidden="true" /> Marketing</span>
+    </template>
     <!-- Abas da tela: Lançamentos | Recorrentes (a troca é a FinanceLedgerView). -->
     <template #tabs>
       <FinanceTabs :tabs="LEDGER_TABS" active="lancamentos" label="Lançamentos e recorrentes" />
     </template>
     <template #actions>
-      <button type="button" class="mk-btn" data-testid="open-trash" @click="trashListOpen = true">
+      <button v-if="trashIds.length" type="button" class="mk-btn" data-testid="open-trash" @click="trashListOpen = true">
         <Trash2 :size="15" aria-hidden="true" /> Lixeira
       </button>
-      <button type="button" class="mk-btn" :disabled="exporting || overdueOnly" :title="overdueOnly ? 'Escolha um período para exportar' : 'Lançamentos do período em Excel'" @click="exportXlsx">
-        <FileSpreadsheet :size="15" aria-hidden="true" /> {{ exporting ? 'Gerando...' : 'Excel' }}
+      <button type="button" class="mk-btn" :disabled="!!exporting || overdueOnly" :title="overdueOnly ? 'Escolha um período para exportar' : 'Lançamentos do período em Excel'" @click="exportXlsx">
+        <FileSpreadsheet :size="15" aria-hidden="true" /> {{ exporting === 'xlsx' ? 'Gerando...' : 'Excel' }}
       </button>
+      <template v-if="alaExport">
+        <button type="button" class="mk-btn" :disabled="!!exporting" title="Gastos do Marketing no mês em PDF" data-testid="export-ala-pdf" @click="exportAla('pdf')">
+          <FileText :size="15" aria-hidden="true" /> {{ exporting === 'pdf' ? 'Gerando...' : 'PDF' }}
+        </button>
+        <button type="button" class="mk-btn" :disabled="!!exporting" title="Todas as notas do Marketing no mês num zip" data-testid="export-ala-zip" @click="exportAla('zip')">
+          <FileArchive :size="15" aria-hidden="true" /> {{ exporting === 'zip' ? 'Gerando...' : 'Notas (.zip)' }}
+        </button>
+      </template>
       <button v-if="canCreate" type="button" class="mk-btn mk-btn--primary" data-testid="new-entry" @click="openNew">
         <Plus :size="15" aria-hidden="true" /> Novo lançamento
       </button>
     </template>
     <template #filters>
-      <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
+      <CompanyChips :companies="book" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
       <PeriodNav
         :label="periodLabel"
         :current="isDefault && !customRange && !overdueOnly"
@@ -359,7 +529,7 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
         <Search :size="15" aria-hidden="true" />
         <input v-model="search" class="mk-input" type="search" placeholder="Buscar descrição, fornecedor, documento" aria-label="Buscar lançamento" />
       </label>
-      <div class="fm-seg" role="group" aria-label="Tipo">
+      <div v-if="!marketingOnly" class="fm-seg" role="group" aria-label="Tipo">
         <button type="button" :aria-pressed="!kind" @click="patch({ tipo: null, categoria: null, pagina: null })">Todos</button>
         <button type="button" :aria-pressed="kind === 'EXPENSE'" @click="patch({ tipo: 'EXPENSE', categoria: null, pagina: null })">Saídas</button>
         <button type="button" :aria-pressed="kind === 'INCOME'" @click="patch({ tipo: 'INCOME', categoria: null, pagina: null })">Entradas</button>
@@ -373,10 +543,25 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
       >
         <AlertTriangle :size="14" aria-hidden="true" /> Vencidos
       </button>
+      <button
+        v-if="inMarketing"
+        type="button"
+        class="mk-btn fen-overdue fen-missing"
+        :class="{ 'is-on': mf.missingInvoice }"
+        :aria-pressed="mf.missingInvoice"
+        title="Gastos do Marketing pagos sem nota fiscal"
+        data-testid="filter-missing-invoice"
+        @click="patch({ semNota: mf.missingInvoice ? null : '1', pagina: null })"
+      >
+        <FileWarning :size="14" aria-hidden="true" /> Sem nota
+      </button>
       <button v-if="isPhone" type="button" class="mk-btn" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
         <SlidersHorizontal :size="15" aria-hidden="true" /> Filtros<template v-if="selectFilterCount"> ({{ selectFilterCount }})</template>
       </button>
       <template v-if="!isPhone || filtersOpen">
+        <div v-if="!marketingOnly" class="fen-filter" data-filter="origem">
+          <AppSelect :model-value="originParam(origin) ?? ''" :items="originItems" label="Origem" density="compact" @update:model-value="setOrigin(asText($event))" />
+        </div>
         <div class="fen-filter" data-filter="situacao">
           <AppSelect :model-value="status ?? ''" :items="statusItems" label="Situação" density="compact" @update:model-value="patch({ situacao: asText($event) || null, pagina: null })" />
         </div>
@@ -403,6 +588,16 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
       </template>
       <button v-if="hasFilter" type="button" class="mk-btn mk-btn--ghost" @click="clearFilters">Limpar filtros</button>
     </div>
+
+    <!-- Filtros que vieram da ala (link de campanha, aviso, área antiga) -->
+    <ul v-if="marketingChips.length" class="fen-chips" aria-label="Filtros do Marketing" data-testid="marketing-filter-chips">
+      <li v-for="c in marketingChips" :key="c.key">
+        <span class="fm-origin"><Megaphone :size="12" aria-hidden="true" /><span class="fm-origin__text">{{ c.label }}</span></span>
+        <button type="button" class="mk-icon-btn fen-chip-x" :aria-label="`Tirar o filtro ${c.label}`" @click="patch({ [c.key]: null, pagina: null })">
+          <X :size="13" aria-hidden="true" />
+        </button>
+      </li>
+    </ul>
 
     <!-- Lote -->
     <div v-if="selected.size" class="fm-bulk" role="region" aria-label="Ações em lote" data-testid="entries-bulk">
@@ -436,7 +631,7 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
       v-else-if="!items.length"
       :icon="hasFilter ? Search : Receipt"
       :title="hasFilter ? 'Nada com esses filtros' : `Nenhum lançamento em ${periodLabel.toLowerCase()}`"
-      :description="hasFilter ? 'Tire um filtro ou troque o período.' : canCreate ? 'Lance a primeira entrada ou saída do mês.' : 'Quando quem cuida do financeiro lançar, aparece aqui.'"
+      :description="emptyDescription"
     >
       <template v-if="hasFilter" #action>
         <button type="button" class="mk-btn" @click="clearFilters">Limpar filtros</button>
@@ -449,7 +644,7 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
     <!-- Celular: lista -->
     <ul v-else-if="compact" class="fm-cards" data-testid="entries-cards">
       <li v-for="e in items" :key="e.id">
-        <button type="button" class="fm-card" @click="openEntry(e)">
+        <button type="button" class="fm-card" :data-entry="e.id" @click="openEntry(e)">
           <span class="fm-card__line">
             <span class="fm-card__title">{{ e.description }}</span>
             <span class="fm-amount" :class="e.kind === 'INCOME' ? 'is-in' : 'is-out'">
@@ -464,14 +659,18 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
             <span :class="lateClass(e) || (e.status === 'PLANNED' ? 'fin-muted' : '')">
               {{ entryStatusLabel(e.kind, e.status) }}<template v-if="e.status === 'PLANNED' && e.dueDate"> até {{ dayBr(e.dueDate) }}</template>
             </span>
-            <span v-if="e.files.length"><Paperclip :size="11" aria-hidden="true" /> {{ e.files.length }}</span>
+            <span v-if="fileCount(e)"><Paperclip :size="11" aria-hidden="true" /> {{ fileCount(e) }}</span>
+            <span v-if="e.marketing" class="fm-origin" :title="originTitle(e)" data-origin="marketing">
+              <Megaphone :size="11" aria-hidden="true" /><span class="fm-origin__text">{{ originLabel(e) }}</span>
+            </span>
+            <span v-if="e.marketing?.fromMeta" class="fm-origin" title="Veio dos anúncios da Meta" data-origin="meta">Meta</span>
           </span>
         </button>
       </li>
       <li class="fm-card__total" data-testid="entries-sums">
         <span>{{ plural(total, 'lançamento', 'lançamentos') }}</span>
-        <span class="mk-num">Entrou {{ formatCents(sums?.income) }}</span>
-        <span class="mk-num">Saiu {{ formatCents(sums?.expense) }}</span>
+        <span v-if="!marketingOnly" class="mk-num">Entrou {{ formatCents(sums?.income) }}</span>
+        <span class="mk-num">{{ marketingOnly ? 'Pago' : 'Saiu' }} {{ formatCents(sums?.expense) }}</span>
         <span class="mk-num fin-muted">A pagar {{ formatCents(sums?.plannedExpense) }}</span>
       </li>
     </ul>
@@ -528,12 +727,13 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
               tabindex="0"
               :aria-label="`${e.description}, ${signedCents(e.kind, e.amountCents)}`"
               :data-entry="e.id"
+              :data-origin="e.marketing ? 'marketing' : e.fiscalNoteId ? 'notas' : 'manual'"
               @click="openEntry(e)"
               @keydown.enter.self="openEntry(e)"
             >
               <td class="fm-col-check" @click.stop>
                 <input
-                  v-if="roleOf(e.companyId) === 'MANAGER'"
+                  v-if="canSelect(e)"
                   type="checkbox"
                   class="fm-check"
                   :checked="selected.has(e.id)"
@@ -544,13 +744,20 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
               <td class="mk-num fen-left">{{ dayBr(e.date) }}</td>
               <td class="fen-desc">
                 <span class="fen-desc__title">
-                  <Repeat v-if="e.recurringId" :size="12" class="fin-muted" aria-label="Recorrente" />
-                  {{ e.description }}
+                  <Repeat v-if="e.recurringId" :size="12" class="fin-muted fen-desc__icon" aria-label="Recorrente" />
+                  <span class="fen-desc__text">{{ e.description }}</span>
+                  <span v-if="e.marketing" class="fm-origin" :title="originTitle(e)" data-origin="marketing">
+                    <Megaphone :size="11" aria-hidden="true" /><span class="fm-origin__text">{{ originLabel(e) }}</span>
+                  </span>
+                  <span v-if="e.marketing?.fromMeta" class="fm-origin" title="Veio dos anúncios da Meta: valor e data seguem a Meta" data-origin="meta">Meta</span>
                 </span>
-                <span v-if="e.counterparty || e.documentNumber || e.fiscalNote" class="fin-sub">
+                <span v-if="e.counterparty || e.documentNumber || e.fiscalNote || e.marketing?.missingInvoice" class="fin-sub">
                   <template v-if="e.fiscalNote">Nota de {{ e.fiscalNote.userName }}</template>
                   <template v-if="e.fiscalNote && (e.counterparty || e.documentNumber)"> · </template>
                   {{ [e.counterparty, e.documentNumber].filter(Boolean).join(' · ') }}
+                  <span v-if="e.marketing?.missingInvoice" class="fen-missing-note">
+                    <template v-if="e.counterparty || e.documentNumber"> · </template>sem nota
+                  </span>
                 </span>
               </td>
               <td class="fen-cat" :title="e.category">{{ e.category }}</td>
@@ -560,7 +767,7 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
               <td>
                 <span class="mk-chip" :class="{ 'fen-chip-late': !!lateClass(e) }">{{ entryStatusLabel(e.kind, e.status) }}</span>
               </td>
-              <td class="fen-col-files fin-muted">{{ e.files.length || '' }}</td>
+              <td class="fen-col-files fin-muted">{{ fileCount(e) || '' }}</td>
               <td class="mk-num">
                 <span class="fm-amount" :class="e.kind === 'INCOME' ? 'is-in' : 'is-out'">
                   <component :is="e.kind === 'INCOME' ? ArrowUpRight : ArrowDownRight" :size="13" aria-hidden="true" />
@@ -571,13 +778,20 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
           </tbody>
         </table>
       </div>
-      <!-- Totais do filtro (todas as páginas) -->
+      <!-- Totais do filtro (todas as páginas), do mesmo livro: nada somado duas vezes -->
       <dl class="fen-sums" data-testid="entries-sums">
-        <div><dt>Entrou</dt><dd class="mk-num">{{ formatCents(sums?.income) }}</dd></div>
-        <div><dt>Saiu</dt><dd class="mk-num">{{ formatCents(sums?.expense) }}</dd></div>
-        <div><dt>Saldo</dt><dd class="mk-num" :class="{ 'fin-neg': balance < 0 }">{{ formatCents(balance) }}</dd></div>
-        <div><dt>A receber</dt><dd class="mk-num fin-muted">{{ formatCents(sums?.plannedIncome) }}</dd></div>
-        <div><dt>A pagar</dt><dd class="mk-num fin-muted">{{ formatCents(sums?.plannedExpense) }}</dd></div>
+        <template v-if="marketingOnly">
+          <div><dt>Pago</dt><dd class="mk-num">{{ formatCents(sums?.expense) }}</dd></div>
+          <div><dt>A pagar</dt><dd class="mk-num fin-muted">{{ formatCents(sums?.plannedExpense) }}</dd></div>
+          <div><dt>Total</dt><dd class="mk-num">{{ formatCents((sums?.expense ?? 0) + (sums?.plannedExpense ?? 0)) }}</dd></div>
+        </template>
+        <template v-else>
+          <div><dt>Entrou</dt><dd class="mk-num">{{ formatCents(sums?.income) }}</dd></div>
+          <div><dt>Saiu</dt><dd class="mk-num">{{ formatCents(sums?.expense) }}</dd></div>
+          <div><dt>Saldo</dt><dd class="mk-num" :class="{ 'fin-neg': balance < 0 }">{{ formatCents(balance) }}</dd></div>
+          <div><dt>A receber</dt><dd class="mk-num fin-muted">{{ formatCents(sums?.plannedIncome) }}</dd></div>
+          <div><dt>A pagar</dt><dd class="mk-num fin-muted">{{ formatCents(sums?.plannedExpense) }}</dd></div>
+        </template>
       </dl>
     </template>
 
@@ -590,12 +804,16 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
     <EntryDialog
       v-model="dialogOpen"
       :entry="current"
-      :companies="managerCompanies.length ? managerCompanies : []"
-      :can-edit="current ? roleOf(current.companyId) === 'MANAGER' : canCreate"
+      :companies="creatable"
+      :book="book"
+      :can-edit="current ? rowCanEdit(current) : canCreate"
+      :can-delete="current ? rowCanDelete(current) : false"
       :default-company-id="scope.selected.value.length === 1 ? scope.selected.value[0] : null"
       :default-date="defaultDate"
+      :default-marketing="inMarketing"
+      :default-group-id="mf.marketingGroupId"
     />
-    <TrashDialog v-model="trashListOpen" :company-ids="scope.companyIds.value" :multi="scope.multi.value" />
+    <TrashDialog v-model="trashListOpen" :company-ids="trashIds" :multi="trashIds.length > 1" />
     <PayDialog
       v-model="payOpen"
       title="Marcar como pago"
@@ -654,6 +872,42 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
   color: var(--err);
 }
 
+.fen-missing.is-on {
+  border-color: var(--warn);
+  color: var(--text);
+}
+
+.fen-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fen-scope svg {
+  color: var(--tag-orange, var(--text-3));
+}
+
+.fen-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fen-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.fen-chip-x {
+  width: 24px;
+  height: 24px;
+}
+
 .fen-loading {
   display: flex;
   flex-direction: column;
@@ -669,17 +923,31 @@ const lateClass = (e: FinanceEntry) => (e.overdue || (e.status === 'PLANNED' && 
 }
 
 .fen-desc {
-  max-width: 420px;
+  max-width: 460px;
 }
 
 .fen-desc__title {
   display: flex;
   align-items: center;
-  gap: 5px;
-  overflow: hidden;
+  gap: 6px;
+  min-width: 0;
   font-weight: 600;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.fen-desc__icon {
+  flex-shrink: 0;
+}
+
+.fen-desc__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fen-missing-note {
+  color: var(--warn);
+  font-weight: 600;
 }
 
 .fen-cat {
@@ -795,6 +1063,11 @@ tr.is-planned .fm-amount {
 
   .fen-filters > .mk-btn {
     flex: 1 1 auto;
+  }
+
+  .fen-chip-x {
+    width: 44px;
+    height: 44px;
   }
 
   .fm-pager {

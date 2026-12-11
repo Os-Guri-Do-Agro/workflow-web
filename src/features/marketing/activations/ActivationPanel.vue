@@ -21,6 +21,7 @@ import {
 import { getUploadLimits } from '@/service/marketing/marketing-core'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { marketingEntriesLink } from '@/features/finance/finance-tabs'
 import { useMarketing } from '../composables/useMarketing'
 import { filesFromInput, useFileDrop, usePasteFiles } from '../uploads/file-sources'
 import UploadSourceButtons from '../uploads/UploadSourceButtons.vue'
@@ -509,6 +510,12 @@ function ddmm(ymd: string) {
         <h3 id="ap-cost" class="ap__h">
           Custo
           <span class="ap__count">{{ formatCents(a.costCents) }}</span>
+          <!-- Livro único (spec central/14): o custo da ativação são lançamentos do Financeiro. -->
+          <RouterLink
+            class="ap__fin-link"
+            data-action="open-finance"
+            :to="marketingEntriesLink({ groupId, companyId: a.companyId, activationId: a.id, dates: a.expenses.map((e) => e.date) })"
+          >{{ a.expenses.length ? 'Abrir no Financeiro' : 'Lançar no Financeiro' }}</RouterLink>
         </h3>
         <p v-if="!a.expenses.length" class="mk-hint">Nenhum lançamento ligado a esta ativação. Lance no Financeiro escolhendo esta ativação.</p>
         <template v-else>
@@ -694,6 +701,15 @@ function ddmm(ymd: string) {
   margin: 0;
   font-size: 13px;
   font-weight: 700;
+}
+
+.ap__fin-link {
+  margin-left: auto;
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .ap__count {

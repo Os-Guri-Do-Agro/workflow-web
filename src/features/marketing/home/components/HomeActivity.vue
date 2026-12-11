@@ -40,10 +40,15 @@ function linkOf(entry: HomeActivity): RouteLocationRaw | null {
     case 'idea':
       return { name: 'marketing-ideas' }
     // O histórico já chega filtrado pelo financeiro (logWhere): quem vê a linha vê a tela.
+    // Livro único (spec central/14): o gasto da ala é lançamento do Financeiro,
+    // com a origem Marketing; a regra é recorrente de lá; o orçamento é o bloco
+    // Marketing do Orçamento.
     case 'expense':
+      return { name: 'finance-entries', query: { origem: 'marketing' } }
     case 'recurring_expense':
+      return { name: 'finance-entries', query: { aba: 'recorrentes', origem: 'marketing' } }
     case 'budget':
-      return { name: 'finance-marketing' }
+      return { name: 'finance-budget' }
     // Acervo (R1): item abre o painel dele; pasta e envio em lote abrem o Acervo.
     case 'library':
       return { name: 'marketing-library', query: { item: id } }

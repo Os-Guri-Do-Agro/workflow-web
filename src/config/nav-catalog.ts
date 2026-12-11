@@ -230,6 +230,12 @@ export interface NavTool {
 
 const hasRole = (a: NavAccess) => !!a.finance?.hasRole
 const isManager = (a: NavAccess) => !!a.finance?.manager
+/**
+ * Lê o livro único (spec central/14, T2.8): papel em alguma empresa OU o
+ * financeiro da ala. Quem só tem a ala abre Lançamentos e Orçamento já no
+ * Marketing das marcas dele (a API filtra).
+ */
+const readsBook = (a: NavAccess) => hasRole(a) || !!a.finance?.marketing
 
 /** Ferramentas fora da ala, NA ORDEM DO MENU DE HOJE (o modo Tudo reproduz o NavList item a item). */
 const CORE_TOOLS: NavTool[] = [
@@ -264,27 +270,31 @@ const CORE_TOOLS: NavTool[] = [
 
 /**
  * Financeiro (épico, contrato de rotas; as telas são da spec 02). Cada item
- * com a regra de quem vê do épico.
+ * com a regra de quem vê do épico. Seis itens (spec central/14, U11): o gasto
+ * da ala é lançamento da empresa da marca, então "Marketing" não é mais área
+ * do menu, é a origem dos lançamentos (atalho só da busca, abaixo).
  */
 const FINANCE_TOOLS: NavTool[] = [
   { id: 'fin-overview', title: 'Visão geral', icon: PieChart, to: '/financeiro', group: 'Financeiro', modes: ['finance'], can: (a) => !!a.finance?.available, hint: 'Financeiro', keywords: 'financeiro caixa saldo entradas saidas' },
-  { id: 'fin-entries', title: 'Lançamentos', icon: ReceiptText, to: '/financeiro/lancamentos', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Financeiro', keywords: 'financeiro despesas receitas contas pagar receber' },
-  { id: 'fin-budget', title: 'Orçamento', icon: PiggyBank, to: '/financeiro/orcamento', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Financeiro', keywords: 'financeiro orcamento meta categoria' },
+  { id: 'fin-entries', title: 'Lançamentos', icon: ReceiptText, to: '/financeiro/lancamentos', group: 'Financeiro', modes: ['finance'], can: readsBook, hint: 'Financeiro', keywords: 'financeiro despesas receitas contas pagar receber' },
+  { id: 'fin-budget', title: 'Orçamento', icon: PiggyBank, to: '/financeiro/orcamento', group: 'Financeiro', modes: ['finance'], can: readsBook, hint: 'Financeiro', keywords: 'financeiro orcamento meta categoria' },
   { id: 'fin-hours', title: 'Horas por empresa', icon: Timer, to: '/financeiro/horas', group: 'Financeiro', modes: ['finance'], can: hasRole, hint: 'Quanto cada empresa consome do time', keywords: 'financeiro horas tempo cronometro rateio custo pessoas empresa time' },
   { id: 'fin-notes', title: 'Notas fiscais', icon: FileCheck2, to: '/financeiro/notas', group: 'Financeiro', modes: ['finance'], can: isManager, hint: 'Notas fiscais da equipe', keywords: 'financeiro nota fiscal nf conferir pagar equipe' },
-  { id: 'fin-marketing', title: 'Marketing', icon: Megaphone, to: '/financeiro/marketing', group: 'Financeiro', modes: ['finance'], can: (a) => !!a.finance?.marketing, hint: 'Financeiro da ala Marketing', keywords: 'financeiro marketing despesas campanhas ala', crumb: 'Marketing' },
   { id: 'fin-settings', title: 'Configurações', icon: Settings2, to: '/financeiro/configuracoes', group: 'Financeiro', modes: ['finance'], can: (a) => isManager(a) || !!a.finance?.bootstrap, hint: 'Equipe e categorias do financeiro', keywords: 'financeiro configuracoes equipe categorias centro custo responsavel' },
 ]
 
 /**
- * Abas do Financeiro que a busca (Ctrl K) segue achando, sem item no menu
- * (spec central/14, U11: Recorrentes é aba de Lançamentos e Ano é aba de
- * Orçamento). `modes: []` e `searchOnly` as tiram do menu e do lançador; os
- * ids antigos ficam, então um fixado de antes continua abrindo a aba.
+ * Atalhos do Financeiro que a busca (Ctrl K) segue achando, sem item no menu
+ * (spec central/14, U11): Recorrentes é aba de Lançamentos, Ano é aba de
+ * Orçamento e os gastos de marketing são Lançamentos com `?origem=marketing`.
+ * `modes: []` e `searchOnly` os tiram do menu e do lançador; os ids antigos
+ * ficam, então um fixado de antes continua abrindo a tela certa (e a moldura de
+ * quem só tem a ala lê o `fin-marketing` para o link "Financeiro" do topo).
  */
 const FINANCE_TAB_SHORTCUTS: NavTool[] = [
-  { id: 'fin-recurring', title: 'Recorrentes', icon: Repeat, to: '/financeiro/lancamentos?aba=recorrentes', group: 'Financeiro', modes: [], searchOnly: true, can: hasRole, hint: 'Aba de Lançamentos', keywords: 'financeiro mensal fixo assinatura recorrente regra' },
-  { id: 'fin-year', title: 'Ano', icon: CalendarRange, to: '/financeiro/orcamento?aba=ano', group: 'Financeiro', modes: [], searchOnly: true, can: hasRole, hint: 'Aba de Orçamento', keywords: 'financeiro anual matriz meses ano' },
+  { id: 'fin-recurring', title: 'Recorrentes', icon: Repeat, to: '/financeiro/lancamentos?aba=recorrentes', group: 'Financeiro', modes: [], searchOnly: true, can: readsBook, hint: 'Aba de Lançamentos', keywords: 'financeiro mensal fixo assinatura recorrente regra' },
+  { id: 'fin-year', title: 'Ano', icon: CalendarRange, to: '/financeiro/orcamento?aba=ano', group: 'Financeiro', modes: [], searchOnly: true, can: readsBook, hint: 'Aba de Orçamento', keywords: 'financeiro anual matriz meses ano' },
+  { id: 'fin-marketing', title: 'Gastos de marketing', icon: Megaphone, to: '/financeiro/lancamentos?origem=marketing', group: 'Financeiro', modes: [], searchOnly: true, can: (a) => !!a.finance?.marketing, hint: 'Lançamentos com origem Marketing', keywords: 'financeiro marketing despesas campanhas ala gastos meta anuncios' },
 ]
 
 /** Seções da ala que viram o menu do modo Marketing (o Financeiro saiu da ala, spec 02). */

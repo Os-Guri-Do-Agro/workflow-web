@@ -13,6 +13,7 @@ import { useYear } from '../composables/useFinanceQueries'
 import { useCompanyScope, useYearParam } from '../composables/useFinanceScope'
 import { centsPlain, currentYm, MONTH_SHORT } from '../finance-labels'
 import { BUDGET_TABS } from '../finance-tabs'
+import { ledgerCompanies } from '../ledger-scope'
 
 /**
  * Ano (aba `?aba=ano` de `/financeiro/orcamento`; antes era `/financeiro/ano`,
@@ -20,11 +21,16 @@ import { BUDGET_TABS } from '../finance-tabs'
  * meses x categorias com os totais de entradas, saídas e o saldo de cada mês.
  * Quem monta esta aba é a `FinanceBudgetTabsView`. Valores em R$ sem o
  * símbolo (cabe mais), números tabulares à direita; o mês abre os lançamentos.
+ *
+ * Livro único (spec central/14): o ano soma o mesmo livro, com o gasto da ala
+ * dentro (uma vez só). As empresas são as com papel mais as marcas da ala:
+ * quem só tem a ala vê o ano do Marketing das marcas dele.
  */
 const fin = useFinanceMe()
-const scope = useCompanyScope(() => fin.me.value.companies)
+const book = computed(() => ledgerCompanies(fin.me.value))
+const scope = useCompanyScope(book)
 const { year, isDefault, shift, setYear } = useYearParam()
-const data = useYear(scope.companyIds, year, () => fin.access.value.ledger)
+const data = useYear(scope.companyIds, year, () => fin.access.value.book)
 const y = computed(() => data.data.value ?? null)
 
 const months = computed(() => Array.from({ length: 12 }, (_, i) => `${year.value}-${String(i + 1).padStart(2, '0')}`))
@@ -62,13 +68,13 @@ watch(
 </script>
 
 <template>
-  <FinancePage title="Orçamento" need="ledger">
+  <FinancePage title="Orçamento" need="book">
     <!-- Abas da tela: Mês | Ano (a troca é a FinanceBudgetTabsView). -->
     <template #tabs>
       <FinanceTabs :tabs="BUDGET_TABS" active="ano" label="Orçamento do mês e do ano" />
     </template>
     <template #filters>
-      <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
+      <CompanyChips :companies="book" :selected="scope.selected.value" @all="scope.setAll" @toggle="scope.toggle" />
       <PeriodNav
         :label="String(year)"
         prev-label="Ano anterior"

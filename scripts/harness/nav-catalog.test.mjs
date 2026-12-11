@@ -238,17 +238,21 @@ test('Marketing sem ala: menu vazio (o modo nem fica disponível)', () => {
   assert.deepEqual(buildModeMenu('marketing', WORKER, opts), [])
 })
 
-test('Financeiro: cada item com a regra de quem vê do épico', () => {
+test('Financeiro: cada item com a regra de quem vê do épico (menu de 6, livro único)', () => {
   // Recorrentes e Ano viraram abas de Lançamentos e Orçamento (spec central/14, U11): fora do menu.
-  assert.deepEqual(shape(buildModeMenu('finance', ADMIN_TUDO, opts)), [
-    ['Financeiro', ['Visão geral', 'Lançamentos', 'Orçamento', 'Horas por empresa', 'Notas fiscais', 'Marketing', 'Configurações']],
+  // "Marketing" saiu (Parte 2): o gasto da ala é lançamento da empresa da marca (origem Marketing).
+  const fin = shape(buildModeMenu('finance', ADMIN_TUDO, opts))
+  assert.deepEqual(fin, [
+    ['Financeiro', ['Visão geral', 'Lançamentos', 'Orçamento', 'Horas por empresa', 'Notas fiscais', 'Configurações']],
     ['Pessoal', ['Minhas notas fiscais']],
   ])
+  assert.equal(fin[0][1].length, 6)
   const viewer = { ...WORKER, finance: finance({ manager: false, marketing: false }) }
   assert.deepEqual(shape(buildModeMenu('finance', viewer, opts))[0][1], ['Visão geral', 'Lançamentos', 'Orçamento', 'Horas por empresa'])
-  // Só o financeiro da ala (sem papel em empresa): Visão geral e Marketing.
+  // Só o financeiro da ala (T2.8): Visão geral, Lançamentos e Orçamento (já no Marketing das
+  // marcas dele), sem Horas, Notas fiscais e Configurações.
   const alaOnly = { ...WORKER, finance: finance({ hasRole: false, manager: false, marketing: true }) }
-  assert.deepEqual(shape(buildModeMenu('finance', alaOnly, opts))[0][1], ['Visão geral', 'Marketing'])
+  assert.deepEqual(shape(buildModeMenu('finance', alaOnly, opts))[0][1], ['Visão geral', 'Lançamentos', 'Orçamento'])
   // ADMIN que pode definir o primeiro responsável vê Configurações.
   const boot = { ...WORKER, finance: finance({ available: false, hasRole: false, manager: false, marketing: false, bootstrap: true }) }
   assert.deepEqual(availableTools(boot).filter((t) => t.group === 'Financeiro').map((t) => t.id), ['fin-settings'])
@@ -266,6 +270,26 @@ test('Recorrentes e Ano: fora do menu e do lançador, mas o Ctrl K acha e leva �
   // O breadcrumb segue o item de menu da tela, nunca o atalho da aba.
   assert.equal(toolForPath('/financeiro/lancamentos')?.title, 'Lançamentos')
   assert.equal(toolForPath('/financeiro/orcamento')?.title, 'Orçamento')
+  // Quem só tem a ala acha as abas também (o livro único abre para ele).
+  const alaOnly = { ...WORKER, finance: finance({ hasRole: false, manager: false, marketing: true }) }
+  const ala = new Map(searchableTools(alaOnly).map((t) => [t.id, t.to]))
+  assert.equal(ala.get('fin-recurring'), '/financeiro/lancamentos?aba=recorrentes')
+  assert.equal(ala.get('fin-year'), '/financeiro/orcamento?aba=ano')
+})
+
+test('Gastos de marketing: atalho só da busca (o id antigo fica, o fixado de antes e a moldura da ala seguem)', () => {
+  const menu = shape(buildModeMenu('finance', ADMIN_TUDO, opts)).flatMap(([, items]) => items)
+  assert.ok(!menu.includes('Marketing') && !menu.includes('Gastos de marketing'))
+  assert.ok(!availableTools(ADMIN_TUDO).some((t) => t.id === 'fin-marketing'))
+  const tool = searchableTools(ADMIN_TUDO).find((t) => t.id === 'fin-marketing')
+  assert.equal(tool?.to, '/financeiro/lancamentos?origem=marketing')
+  assert.equal(tool?.searchOnly, true)
+  // Sem a ala, a busca não acha (a origem Marketing segue no filtro da tela).
+  const semAla = { ...WORKER, finance: finance({ marketing: false }) }
+  assert.ok(!searchableTools(semAla).some((t) => t.id === 'fin-marketing'))
+  // Fixado de antes (`fin-marketing` no modo Board) abre a tela única.
+  const pinned = buildModeMenu('board', ADMIN_TUDO, { ...opts, pins: ['fin-marketing'] }).at(-1)
+  assert.deepEqual(pinned.items.map((i) => [i.id, i.to]), [['fin-marketing', '/financeiro/lancamentos?origem=marketing']])
 })
 
 // ── Lançador, Ctrl K, breadcrumb, rota dona ─────────────────────────────────
@@ -304,7 +328,8 @@ test('Breadcrumb pelo catálogo: o rótulo do menu, o mais longo que é prefixo 
   assert.equal(label('/recursos'), 'Biblioteca')
   assert.equal(label('/financeiro'), 'Visão geral')
   assert.equal(label('/financeiro/notas'), 'Notas fiscais')
-  assert.equal(label('/financeiro/marketing'), 'Marketing')
+  // `/financeiro/marketing` só redireciona (spec central/14): o breadcrumb fica na Visão geral, sem item próprio.
+  assert.equal(label('/financeiro/marketing'), 'Visão geral')
   assert.equal(label('/notas-fiscais'), 'Minhas notas fiscais')
   assert.equal(label('/settings'), null)
 })

@@ -93,6 +93,39 @@
   font-weight: 600;
 }
 
+/*
+ * Selo de origem na linha (livro único, spec central/14): campanha ou
+ * "Marketing", e "Meta". Etiqueta fina estilo Jira (borda, raio pequeno); a
+ * cor do modo Marketing fica só no ícone.
+ */
+.fm-origin {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  max-width: 180px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs, 4px);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.fm-origin svg {
+  flex-shrink: 0;
+  color: var(--tag-orange, var(--text-3));
+}
+
+.fm-origin__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Cabeçalho de coluna de número alinhado com os números (o `.mk-table th` deixava à esquerda). */
 .fm-page .mk-table th.mk-num {
   text-align: right;

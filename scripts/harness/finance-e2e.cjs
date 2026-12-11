@@ -1,7 +1,8 @@
 // Módulo Financeiro (telas) de ponta a ponta: spec docs/specs/2026/q4/q4-3/central/02-financeiro-e-notas.md.
 // Cobre os AC de tela da spec 02 (o de notas fiscais fica no fiscal-notes-e2e.cjs):
 //   visao     Visão geral: 4 números = resumo da API, alertas com link para a lista filtrada,
-//             12 meses em SVG, orçamento x realizado, quadro de notas (Responsável), quadro de Marketing
+//             12 meses em SVG, orçamento x realizado, quadro de notas (Responsável), quadro
+//             "Marketing no mês por marca" (recorte do total, livro único da spec central/14)
 //   lanc      Lançamentos: lista = API, totais do filtro, filtro na URL, criar no diálogo com anexo
 //             arrastado (sobe ao lançar), editar, lote (marcar pago, lixeira) e Restaurar, Excel
 //   recor     Recorrente de dia 31 criado na tela gera o lançamento do mês (a pagar)
@@ -10,7 +11,8 @@
 //   config    Primeiro responsável (ADMIN, empresa sem ninguém) + aviso aos outros ADMINs;
 //             categorias reordenadas e notas (dia limite) gravadas
 //   papeis    Leitura (VIEWER) sem botões de editar e sem Notas/Configurações; WORKER sem papel vê o aviso;
-//             quem só vê a ala tem Visão geral só de Marketing; API sem valor para quem não deve
+//             quem só vê a ala tem a mesma Visão geral, com os números do Marketing das marcas dele
+//             (spec central/14, T2.8); API sem valor para quem não deve
 //   erro      API fora (rota abortada): estado de erro com "Tentar de novo" que volta a funcionar
 //   celular   375 px: sem rolagem lateral, alvos de 44 px
 //   prints    as 9 telas, claro e escuro, 375, 768 e 1440 em prints/finance/
@@ -168,6 +170,8 @@ async function setup() {
   E.aluguel = await entry({ companyId: C.pet, kind: 'EXPENSE', date: inMonth(TODAY), dueDate: TODAY, description: 'E2E Aluguel', amountCents: 300000, category: 'Aluguel e escritório', status: 'PLANNED' })
   E.imposto = await entry({ companyId: C.pet, kind: 'EXPENSE', date: inMonth(addDays(TODAY, 3)), dueDate: addDays(TODAY, 3), description: 'E2E Imposto', amountCents: 54000, category: 'Impostos e taxas', status: 'PLANNED' })
   E.figma = await entry({ companyId: C.nevo, kind: 'EXPENSE', date: firstOfMonth, description: 'E2E Figma', amountCents: 25000, category: 'Ferramentas e assinaturas', status: 'PAID', paidAt: firstOfMonth })
+  // Livro único (spec central/14): um gasto da ala é lançamento da PetJourney (marca do grupo), com a categoria da ala.
+  E.mkt = await entry({ companyId: C.pet, kind: 'EXPENSE', date: firstOfMonth, description: 'E2E Impulsionamento da marca', amountCents: 33000, category: 'Tráfego pago', status: 'PAID', paidAt: firstOfMonth, marketingGroupId: seedMk.groupId, noInvoiceNeeded: true })
   for (const back of [1, 2, 3]) {
     const m = addMonths(MONTH, -back)
     await entry({ companyId: C.pet, kind: 'INCOME', date: `${m}-05`, description: `E2E Receita ${m}`, amountCents: 900000 + back * 50000, category: 'Vendas', status: 'PAID', paidAt: `${m}-05` })
@@ -279,7 +283,12 @@ async function partVisao() {
   const infra = page.locator('.fov-budget tr', { hasText: 'Infraestrutura' })
   check('visao', (await infra.count()) === 1 && (await infra.locator('.fin-neg').count()) === 1, 'orçamento x realizado: Infraestrutura estourada em vermelho')
   check('visao', (await page.locator('[data-testid="notes-board"]').count()) === 1, 'quadro de notas do mês (Responsável)')
-  check('visao', (await page.locator('[data-testid="marketing-board"]').count()) === 1, 'quadro de Marketing (vê a ala)')
+  check('visao', (await page.locator('[data-testid="marketing-board"]').count()) === 1, 'quadro "Marketing no mês por marca" (vê a ala)')
+  // Livro único (spec central/14, T2.6): o Marketing é recorte das saídas, nunca somado de novo.
+  const mkOut = (sum.marketing ?? []).reduce((a, l) => a + (l.paid ?? 0), 0)
+  const outSub = await txt(page.locator('[data-kpi="out"]'))
+  check('visao', !outSub.includes('na ala Marketing') && (mkOut === 0 || outSub.includes(`inclui ${brl(mkOut)} do Marketing`)), 'Saídas não somam a ala de novo (o sub só diz quanto do total é Marketing)', outSub)
+  check('visao', (await page.locator('[data-testid="marketing-board-open"]').getAttribute('href') ?? '').includes('origem=marketing'), 'o quadro leva aos Lançamentos de origem Marketing')
   // A mesma informação do gráfico em tabela
   await page.getByRole('button', { name: 'Ver em tabela' }).click()
   check('visao', (await page.locator('.mb-table tbody tr').count()) === 12, '"Ver em tabela" mostra os 12 meses')
@@ -568,14 +577,21 @@ async function partPapeis() {
   const anaList = await api('ana', 'GET', `/finance/entries?companyIds=${C.pet}`)
   check('papeis', anaList.status === 404 || anaList.status === 403 || (anaList.data?.items ?? []).length === 0, 'sem papel: GET /finance/entries não devolve lançamento', anaList.status)
   {
+    // A Letícia é Leitura no financeiro da PetJourney E Admin da ala (o seed da ala). No livro
+    // único (spec central/14, U8) ela lê tudo da empresa e edita só o que é do Marketing.
     const { ctx, page, bad } = await open('leticia', `/financeiro/lancamentos?empresas=${C.pet}`)
     await page.locator('[data-entry]').first().waitFor({ timeout: 10000 })
-    check('papeis', (await page.locator('[data-testid="new-entry"]').count()) === 0, 'Leitura: sem "Novo lançamento"')
-    check('papeis', (await page.locator('[data-entry] input[type=checkbox]').count()) === 0, 'Leitura: sem seleção em lote')
-    await page.locator('[data-entry]').first().click()
+    check('papeis', (await page.locator('[data-entry][data-origin="manual"] input[type=checkbox]').count()) === 0, 'Leitura: sem seleção em lote nas linhas da empresa')
+    check('papeis', (await page.locator('[data-entry][data-origin="marketing"] input[type=checkbox]').count()) >= 1, 'Admin da ala: seleciona a linha de marketing (canEdit da linha)')
     const dlg = page.locator('[data-testid="entry-dialog"]')
+    // "Novo lançamento" para ela é sempre do Marketing (quem lança pela ala, U8).
+    await page.locator('[data-testid="new-entry"]').click()
     await dlg.waitFor()
-    check('papeis', (await dlg.getByRole('button', { name: 'Salvar' }).count()) === 0 && (await dlg.locator('input').first().isDisabled()), 'Leitura abre o lançamento só para ler')
+    check('papeis', (await dlg.locator('[data-testid="entry-marketing"]').count()) === 1 && (await dlg.locator('[data-testid="entry-marketing-toggle"]').count()) === 0, 'Leitura + ala: "Novo lançamento" só lança gasto do Marketing (sem o interruptor)')
+    await dlg.getByRole('button', { name: 'Cancelar' }).click()
+    await page.locator('[data-entry][data-origin="manual"]').first().click()
+    await dlg.waitFor()
+    check('papeis', (await dlg.getByRole('button', { name: 'Salvar' }).count()) === 0 && (await dlg.locator('input').first().isDisabled()), 'Leitura abre o lançamento da empresa só para ler')
     await dlg.getByRole('button', { name: 'Fechar' }).last().click()
     await page.goto(`${WEB}/financeiro/notas`, { waitUntil: 'networkidle' })
     await page.getByText('Só quem cuida do financeiro abre as notas da equipe').waitFor({ timeout: 8000 })
@@ -594,10 +610,21 @@ async function partPapeis() {
     await ctx.close()
   }
   {
+    // Só a ala (spec central/14, T2.8): a mesma Visão geral, já no Marketing das marcas dele.
     const { ctx, page, bad } = await open('diretoria', '/financeiro', 'd1440', 'light', { company: null })
     await page.locator('[data-testid="marketing-board"]').first().waitFor({ timeout: 10000 })
-    check('papeis', (await page.locator('[data-testid="kpis"]').count()) === 0, 'só a ala: Visão geral só com o quadro de Marketing')
+    check('papeis', (await page.locator('[data-testid="overview-marketing-only"]').count()) === 1, 'só a ala: Visão geral marcada como Marketing')
+    check('papeis', (await page.locator('[data-kpi="in"]').count()) === 0 && (await page.locator('[data-kpi="out"]').count()) === 1, 'só a ala: números do Marketing (sem Entradas da empresa)')
+    check('papeis', (await page.locator('[data-testid="notes-board"]').count()) === 0, 'só a ala: sem o quadro de notas')
     await shot(page, 'visao-so-marketing-light-d1440', false)
+    await page.goto(`${WEB}/financeiro/lancamentos`, { waitUntil: 'networkidle' })
+    await page.locator('[data-testid="entries-marketing-only"]').waitFor({ timeout: 10000 })
+    const rowsAla = await page.locator('[data-entry]').evaluateAll((els) => els.map((e) => e.getAttribute('data-origin')))
+    check('papeis', rowsAla.every((o) => o === 'marketing'), 'só a ala: Lançamentos abre e só tem linha de marketing', rowsAla.join(','))
+    check('papeis', (await page.locator('[data-filter="origem"]').count()) === 0, 'só a ala: sem o filtro Origem (já é tudo Marketing)')
+    await page.goto(`${WEB}/financeiro/notas`, { waitUntil: 'networkidle' })
+    await page.getByText('Só quem cuida do financeiro abre as notas da equipe').waitFor({ timeout: 8000 })
+    check('papeis', true, 'só a ala: Notas fiscais seguem fechadas')
     check('papeis', bad.length === 0, 'só a ala: sem 401/5xx', bad.join(', '))
     await ctx.close()
   }
@@ -628,7 +655,7 @@ async function partErro() {
 
 async function partCelular() {
   section('celular: 375 px')
-  for (const route of [`/financeiro?empresas=${C.pet}`, `/financeiro/lancamentos?empresas=${C.pet}`, `/financeiro/lancamentos?aba=recorrentes`, `/financeiro/orcamento?empresas=${C.pet}`, `/financeiro/orcamento?aba=ano&empresas=${C.pet}`, `/financeiro/notas`, `/financeiro/configuracoes?empresas=${C.pet}`, '/financeiro/marketing']) {
+  for (const route of [`/financeiro?empresas=${C.pet}`, `/financeiro/lancamentos?empresas=${C.pet}`, `/financeiro/lancamentos?aba=recorrentes`, `/financeiro/orcamento?empresas=${C.pet}`, `/financeiro/orcamento?aba=ano&empresas=${C.pet}`, `/financeiro/notas`, `/financeiro/configuracoes?empresas=${C.pet}`, '/financeiro/lancamentos?origem=marketing']) {
     const { ctx, page, bad, errors } = await open('nicolas', route, 'm375')
     await page.waitForTimeout(600)
     const sw = await sideScroll(page)
@@ -658,7 +685,8 @@ async function partPrints() {
     ['orcamento', `/financeiro/orcamento?empresas=${C.pet}`],
     ['ano', `/financeiro/orcamento?aba=ano&empresas=${C.pet}`],
     ['notas', `/financeiro/notas?empresas=${C.pet}`],
-    ['marketing', '/financeiro/marketing'],
+    // A área Marketing saiu (spec central/14): o print é Lançamentos com a origem Marketing.
+    ['marketing', '/financeiro/lancamentos?origem=marketing'],
     ['configuracoes', `/financeiro/configuracoes?empresas=${C.pet}`],
     ['minhas-notas', '/notas-fiscais'],
   ]

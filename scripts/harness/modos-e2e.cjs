@@ -27,7 +27,8 @@
 //   x     spec central/09: desfixar na hora com Desfazer (API atrasada 1,5 s), API recusando volta e avisa,
 //         pré-carregamento no hover do menu e do lançador, Esc na escolha volta
 //   freela freelancer da ala SEM empresa (375 e 1440): nunca a escolha, nem Board nem Tudo; com o dinheiro
-//         da ala, o link para /financeiro/marketing na moldura dela, e a rota fica (não volta para /marketing)
+//         da ala, o link para /financeiro/lancamentos?origem=marketing (livro único, spec central/14) na moldura
+//         dela, e a rota fica (não volta para /marketing)
 //   loop  login, F5 em /, F5 em /modos: nada de laço
 //   focus FocusShell lê o menu do modo
 //   seg   seletor do topo segmentado (10/12): um segmento por modo, trocar é 1 clique, setas andam e Enter troca,
@@ -804,9 +805,10 @@ async function main() {
         }
         await shot(page, `freela-marketing-${w}-light`)
         await link.click()
-        await waitPath(page, /^\/financeiro\/marketing/)
+        // Livro único (spec central/14): o Financeiro da ala é Lançamentos com a origem Marketing.
+        await waitPath(page, /^\/financeiro\/lancamentos/)
         await sleep(1500)
-        check('freela', pathOf(page).startsWith('/financeiro/marketing') && (await page.locator('.mo-shell').count()) === 1, `o Financeiro da ala abre e fica (a moldura não devolve para /marketing) (${w})`, pathOf(page))
+        check('freela', pathOf(page).startsWith('/financeiro/lancamentos') && new URL(page.url()).searchParams.get('origem') === 'marketing' && (await page.locator('.mo-shell').count()) === 1, `o Financeiro da ala abre em Lançamentos com a origem Marketing e fica (a moldura não devolve para /marketing) (${w})`, page.url())
         await shot(page, `freela-financeiro-${w}-light`)
         // Rota fora da ala e do financeiro continua voltando para /marketing.
         await spaPush(page, '/board')

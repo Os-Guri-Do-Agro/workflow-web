@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { PiggyBank } from 'lucide-vue-next'
+import { Megaphone, PiggyBank } from 'lucide-vue-next'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
 import { DEFAULT_SETTINGS, deleteBudget, putBudget } from '@/service/finance/finance-service'
+import { hasMarketingRole, type MarketingBrand } from '@/service/marketing/marketing-core'
+import { useMarketingMe } from '../../marketing/composables/useMarketing'
 import MoneyInput from '../../marketing/finance/MoneyInput.vue'
+import BudgetMarketingBlock from '../components/BudgetMarketingBlock.vue'
 import CompanyChips from '../components/CompanyChips.vue'
 import FinancePage from '../components/FinancePage.vue'
 import FinanceTabs from '../components/FinanceTabs.vue'
 import LoadError from '../components/LoadError.vue'
 import PeriodNav from '../components/PeriodNav.vue'
 import { useFinanceMe } from '../composables/useFinanceMe'
-import { useBudgets, useFinanceInvalidate, useSettings, useYear } from '../composables/useFinanceQueries'
-import { useCompanyScope, useYearParam } from '../composables/useFinanceScope'
-import { centsPlain, currentYm, MONTH_SHORT } from '../finance-labels'
+import { useBudgets, useFinanceInvalidate, useSettings, useSummary, useYear } from '../composables/useFinanceQueries'
+import { useCompanyScope, useMonthParam, useYearParam } from '../composables/useFinanceScope'
+import { centsPlain, currentYm, formatCents, monthLabel, monthTitle, MONTH_SHORT } from '../finance-labels'
 import { BUDGET_TABS } from '../finance-tabs'
+import { ledgerCompanies } from '../ledger-scope'
 
 /**
  * Orçamento (`/financeiro/orcamento`, spec central/02, tela 4), aba "Mês" da
@@ -24,18 +28,59 @@ import { BUDGET_TABS } from '../finance-tabs'
  * categorias de saída x meses de UMA empresa. Quem cuida do financeiro edita
  * na célula (Enter grava, Esc desfaz, vazio tira o orçado); embaixo de cada
  * valor vem o realizado, em vermelho quando passou do orçado.
+ *
+ * Livro único (spec central/14, U3): na empresa que é marca da ala, o bloco
+ * "Marketing" mostra o orçado da ala x o realizado dos lançamentos de
+ * marketing do mês (`?mes=`), com a aba de orçamento da ala como ela é (o
+ * orçamento do Marketing continua na ala). As empresas são as com papel mais
+ * as marcas da ala: na marca em que a pessoa só tem a ala, a tela é só o bloco.
  */
 const toast = useToast()
 const fin = useFinanceMe()
 const invalidate = useFinanceInvalidate()
-const scope = useCompanyScope(() => fin.me.value.companies, true)
+const book = computed(() => ledgerCompanies(fin.me.value))
+const scope = useCompanyScope(book, true)
 const companyId = computed(() => scope.companyId.value)
+const company = computed(() => book.value.find((c) => c.companyId === companyId.value) ?? null)
+/** Orçamento da EMPRESA só para quem tem papel nela (o da ala é o bloco Marketing). */
+const hasCompanyBudget = computed(() => !!company.value?.role)
 const { year, isDefault, shift, setYear } = useYearParam()
-const canEdit = computed(() => fin.me.value.companies.find((c) => c.companyId === companyId.value)?.role === 'MANAGER')
+const canEdit = computed(() => company.value?.role === 'MANAGER')
 
-const budgets = useBudgets(companyId, year, () => fin.access.value.ledger)
-const real = useYear(() => (companyId.value ? [companyId.value] : []), year, () => fin.access.value.ledger)
-const settings = useSettings(companyId, () => fin.access.value.ledger && !!companyId.value)
+const budgets = useBudgets(companyId, year, hasCompanyBudget)
+const real = useYear(() => (companyId.value ? [companyId.value] : []), year, hasCompanyBudget)
+const settings = useSettings(companyId, () => hasCompanyBudget.value && !!companyId.value)
+
+// ── Marketing (U3): orçado da ala x realizado do livro, por mês ──
+const thisYear = Number(currentYm().slice(0, 4))
+const mkMonthParam = useMonthParam('mes', () => (year.value === thisYear ? currentYm() : `${year.value}-01`))
+const mkMonth = mkMonthParam.month
+const mkGroups = computed(() => company.value?.groups ?? [])
+const marketingMe = useMarketingMe()
+const alaGroup = (groupId: string) => marketingMe.data.value?.groups.find((g) => g.id === groupId) ?? null
+const canAdminAla = (groupId: string) => hasMarketingRole(alaGroup(groupId)?.role ?? null, 'ADMIN')
+function brandFor(groupId: string): MarketingBrand {
+  const known = alaGroup(groupId)?.brands.find((b) => b.companyId === companyId.value)
+  return known ?? { companyId: companyId.value, name: company.value?.name ?? '', color: null }
+}
+/**
+ * O Responsável que não é da ala não abre o orçado de lá: vê o realizado do
+ * Marketing da empresa no mês (recorte do mesmo livro), com o caminho para os lançamentos.
+ */
+const plainSummary = useSummary(
+  () => (companyId.value ? [companyId.value] : []),
+  mkMonth,
+  () => hasCompanyBudget.value && !mkGroups.value.length,
+)
+const mkRealized = computed(() => {
+  const lines = (plainSummary.data.value?.marketing ?? []).filter((l) => l.companyId === companyId.value)
+  if (!lines.length || !lines.some((l) => l.expense)) return null
+  return {
+    paid: lines.reduce((a, l) => a + l.paid, 0),
+    planned: lines.reduce((a, l) => a + l.planned, 0),
+  }
+})
+const showMarketing = computed(() => mkGroups.value.length > 0 || !!mkRealized.value)
 
 const months = computed(() => Array.from({ length: 12 }, (_, i) => `${year.value}-${String(i + 1).padStart(2, '0')}`))
 const thisMonth = currentYm()
@@ -130,14 +175,23 @@ watch(
 </script>
 
 <template>
-  <FinancePage title="Orçamento" need="ledger">
+  <FinancePage title="Orçamento" need="book">
     <!-- Abas da tela: Mês | Ano (a troca é a FinanceBudgetTabsView). -->
     <template #tabs>
       <FinanceTabs :tabs="BUDGET_TABS" active="mes" label="Orçamento do mês e do ano" />
     </template>
     <template #filters>
-      <CompanyChips :companies="fin.me.value.companies" :selected="scope.selected.value" single label="Empresa" @toggle="scope.only" />
+      <CompanyChips :companies="book" :selected="scope.selected.value" single label="Empresa" @toggle="scope.only" />
       <PeriodNav
+        v-if="!hasCompanyBudget"
+        :label="monthTitle(mkMonth)"
+        :current="mkMonthParam.isDefault.value"
+        @prev="mkMonthParam.shift(-1)"
+        @next="mkMonthParam.shift(1)"
+        @today="mkMonthParam.setMonth(null)"
+      />
+      <PeriodNav
+        v-else
         :label="String(year)"
         prev-label="Ano anterior"
         next-label="Próximo ano"
@@ -150,9 +204,10 @@ watch(
       />
     </template>
 
-    <Skeleton v-if="loading" type="block" height="320px" />
-    <LoadError v-else-if="error" :error="error" fallback="Não foi possível carregar o orçamento." @retry="retry" />
-    <template v-else>
+    <!-- Orçamento da empresa: só para quem tem papel nela (na marca só da ala, só o bloco Marketing). -->
+    <Skeleton v-if="hasCompanyBudget && loading" type="block" height="320px" />
+    <LoadError v-else-if="hasCompanyBudget && error" :error="error" fallback="Não foi possível carregar o orçamento." @retry="retry" />
+    <template v-else-if="hasCompanyBudget">
       <p class="fm-note fbv-hint">
         <PiggyBank :size="16" aria-hidden="true" />
         <span v-if="canEdit">
@@ -210,10 +265,97 @@ watch(
         </table>
       </div>
     </template>
+
+    <!-- Marketing (U3): o orçado da ala x o realizado dos lançamentos de marketing -->
+    <template v-if="showMarketing">
+      <div v-if="hasCompanyBudget" class="fbv-mkt-nav">
+        <span class="fm-section-title"><Megaphone :size="14" aria-hidden="true" /> Marketing da marca, mês a mês</span>
+        <PeriodNav
+          :label="monthTitle(mkMonth)"
+          :current="mkMonthParam.isDefault.value"
+          group-label="Mês do Marketing"
+          @prev="mkMonthParam.shift(-1)"
+          @next="mkMonthParam.shift(1)"
+          @today="mkMonthParam.setMonth(null)"
+        />
+      </div>
+      <BudgetMarketingBlock
+        v-for="g in mkGroups"
+        :key="g.groupId"
+        :group-id="g.groupId"
+        :group-name="g.name"
+        :brand="brandFor(g.groupId)"
+        :month="mkMonth"
+        :can-admin="canAdminAla(g.groupId)"
+        :show-group="mkGroups.length > 1"
+      />
+      <section v-if="!mkGroups.length && mkRealized" class="mk-panel" data-testid="budget-marketing-realized">
+        <header class="mk-panel__head">
+          <Megaphone :size="14" aria-hidden="true" class="fbv-mkt-icon" />
+          <h2 class="fm-section-title">Marketing em {{ monthLabel(mkMonth) }}</h2>
+          <RouterLink class="fm-link fbv-mkt-link" :to="{ name: 'finance-entries', query: { origem: 'marketing', empresas: companyId, mes: mkMonth } }">Ver os lançamentos</RouterLink>
+        </header>
+        <div class="mk-panel__body">
+          <dl class="fbv-mkt-strip">
+            <div><dt>Pago</dt><dd class="mk-num">{{ formatCents(mkRealized.paid) }}</dd></div>
+            <div><dt>A pagar</dt><dd class="mk-num">{{ formatCents(mkRealized.planned) }}</dd></div>
+          </dl>
+          <p class="fm-sub fbv-mkt-hint">O orçado do Marketing é definido na ala, por quem é Admin do grupo. Aqui fica o realizado, que já está no total da empresa.</p>
+        </div>
+      </section>
+    </template>
   </FinancePage>
 </template>
 
 <style scoped>
+.fbv-mkt-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.fbv-mkt-nav .fm-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fbv-mkt-nav svg,
+.fbv-mkt-icon {
+  color: var(--tag-orange, var(--text-3));
+}
+
+.fbv-mkt-link {
+  margin-left: auto;
+  font-size: 12.5px;
+}
+
+.fbv-mkt-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+}
+
+.fbv-mkt-strip dt {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fbv-mkt-strip dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.fbv-mkt-hint {
+  margin: 8px 0 0;
+}
+
 .fbv-hint {
   margin: 0;
 }

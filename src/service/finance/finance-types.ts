@@ -21,7 +21,10 @@ export interface FinanceMeCompany {
 export interface FinanceMeMarketing {
   groupId: string
   name: string
+  /** Editor da ala em diante: lança e edita os lançamentos de marketing do grupo. */
   canEdit: boolean
+  /** Marcas (empresas) do grupo que a pessoa vê na ala (spec central/14, T2.8). */
+  brands: { companyId: string; name: string }[]
 }
 
 export interface FinanceMeNoteCompany {
@@ -81,6 +84,42 @@ export interface PersonRef {
   avatarUrl?: string | null
 }
 
+/**
+ * Origem do lançamento no livro único (spec central/14): `marketing` (gasto da
+ * ala, com grupo), `notes` (pagamento de nota fiscal) e `manual` (o resto).
+ */
+export type EntryOrigin = 'marketing' | 'notes' | 'manual'
+
+/** Nota fiscal da ala (MarketingAsset) presa ao lançamento de marketing. */
+export interface EntryMarketingInvoice {
+  id: string
+  name: string
+  mimeType: string
+  size: number
+}
+
+/** Seção "Marketing" da linha (spec central/14, U10); `null` no lançamento da empresa. */
+export interface EntryMarketing {
+  groupId: string
+  groupName: string
+  campaign: { id: string; name: string } | null
+  activation: { id: string; title: string } | null
+  partner: { id: string; name: string } | null
+  card: { id: string; title: string } | null
+  /** Ids crus: o vínculo na lixeira some do nome, mas o id fica (volta com o Restaurar). */
+  campaignId: string | null
+  activationId: string | null
+  partnerId: string | null
+  cardId: string | null
+  noInvoiceNeeded: boolean
+  /** Veio da importação da Meta: valor e data seguem a Meta (U13). */
+  fromMeta: boolean
+  /** Notas fiscais enviadas pela ala (baixam por `/finance/entries/:id/invoices/:assetId/download`). */
+  invoices: EntryMarketingInvoice[]
+  /** Pago, sem "não precisa de nota" e sem nota nem anexo. */
+  missingInvoice: boolean
+}
+
 export interface FinanceEntry {
   id: string
   companyId: string
@@ -104,6 +143,11 @@ export interface FinanceEntry {
   fiscalNoteId: string | null
   files: FinanceFileRef[]
   fiscalNote: { id: string; userName: string } | null
+  /** Lançamento de marketing (livro único); `null` ou ausente = da empresa. */
+  marketing?: EntryMarketing | null
+  /** O que a pessoa pode NESTA linha (papel da empresa OU da ala, U8). */
+  canEdit?: boolean
+  canDelete?: boolean
   createdBy: { id: string; name: string } | null
   createdAt?: string
   updatedAt?: string
@@ -139,9 +183,28 @@ export interface EntryFilter {
   page?: number
   pageSize?: number
   sort?: EntrySort
+  /** Livro único (spec central/14): Todas (null), marketing, notes ou manual. */
+  origin?: EntryOrigin | null
+  /** Só os lançamentos de marketing deste grupo da ala. */
+  marketingGroupId?: string | null
+  campaignId?: string | null
+  activationId?: string | null
+  /** Marketing pago sem nota (o aviso "sem nota" da ala). */
+  missingInvoice?: boolean
 }
 
-export interface EntryInput {
+/** Seção Marketing do lançamento (U13): `null` limpa o vínculo; ausente não mexe. */
+export interface EntryMarketingInput {
+  /** Grupo da ala: com ele o lançamento é de marketing (sempre saída, categorias da ala). */
+  marketingGroupId?: string | null
+  campaignId?: string | null
+  activationId?: string | null
+  cardId?: string | null
+  partnerId?: string | null
+  noInvoiceNeeded?: boolean
+}
+
+export interface EntryInput extends EntryMarketingInput {
   companyId: string
   kind: EntryKind
   date: string
@@ -177,11 +240,17 @@ export interface FinanceRecurring {
   /** Situação da regra no mês atual. */
   monthState?: 'OUT' | 'PENDING' | 'LAUNCHED' | 'TRASHED'
   monthDate?: string | null
+  /** Regra da ala (U2): gera lançamento de marketing do grupo. */
+  marketing?: { groupId: string; groupName: string } | null
+  canEdit?: boolean
+  canDelete?: boolean
   deletedAt?: string | null
   deletedBy?: { id: string; name: string } | null
 }
 
 export interface RecurringInput {
+  /** Grupo da ala (U2): a regra gera lançamento de marketing (sempre saída). */
+  marketingGroupId?: string | null
   companyId: string
   kind: EntryKind
   description: string
@@ -237,8 +306,23 @@ export interface FinanceSummary {
   byCostCenter: { costCenter: string; expense: number; income: number }[]
   budgetTotal: number | null
   series: { month: string; income: number; expense: number }[]
-  marketing: { groupId: string; companyId: string; companyName: string; expense: number }[]
+  /**
+   * "Marketing no mês por marca" (spec central/14, T2.6): um RECORTE do que já
+   * está nos totais acima. Nunca somar de novo.
+   */
+  marketing: SummaryMarketingLine[]
   notes: SummaryNotes | null
+}
+
+export interface SummaryMarketingLine {
+  groupId: string
+  groupName: string
+  companyId: string
+  companyName: string
+  /** Pago + previsto. */
+  expense: number
+  paid: number
+  planned: number
 }
 
 export interface FinanceYear {
