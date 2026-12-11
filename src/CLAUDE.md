@@ -189,6 +189,31 @@ Na home: `features/dashboard/components/StreakHero.vue` (primeiro módulo, ânco
 - Aviso de comentário leva `&comment=<id>`; o `ActivityResolverView` repassa e o painel rola e destaca. Menção e resposta também vão por push (`kind: 'comment'`).
 - `composables/useCompanyFeed.ts`: timeline da empresa com `/feed` e `feed:new`.
 
+## Assistente do Nevo (dez/2026)
+
+Spec: [16-assistente-da-plataforma.md](../docs/specs/2026/q4/q4-3/central/16-assistente-da-plataforma.md). É o agente da plataforma: tira dúvida pelo guia, lê o workspace com as regras de acesso de cada módulo e PROPÕE ações. Quem grava é a pessoa, no cartão.
+
+- **API** (`workflow-api/src/copilot/`):
+  - modelo `ASSISTANT_MODEL` (padrão `claude-opus-5-5`), esforço `medium`, sem `thinking` nem `temperature` (os dois dão 400 no Opus 5.5);
+  - `system` em 2 blocos: o primeiro são as regras mais o `platform-guide.ts`, com cache e igual para todo mundo; o segundo é volátil (data, pessoa, empresa, tela);
+  - ferramentas em ordem fixa em `assistant-tools.ts`. As de leitura ficam em `assistant-reads.service.ts` e as `propose_*` em `assistant-proposals.service.ts` (validam no servidor e emitem `assistant:proposal`);
+  - teto de 200 perguntas por pessoa por dia (`assistant-limit.ts`).
+- **Front:**
+  - estado em `composables/useAssistant.ts`;
+  - lógica pura em `components/assistant/assistant-actions.ts` (testes em `scripts/harness/assistant-actions.test.mjs`);
+  - rotas da confirmação em `assistant-execute.ts`;
+  - cartão em `AssistantProposalCard.vue` (`data-testid="assistant-proposal"`, `data-kind`, `data-status`).
+- **Conversa:** fica em `localStorage` `assistant.chat.v1.<userId>.<companyId>` (últimas 40). Resposta pendente no reload volta como "A resposta foi interrompida".
+- **Links da resposta:** `renderMarkdown`, depois `classifyHref`, depois `DOMPurify`. Link interno vai pelo router; externo abre em aba nova com `noopener`.
+- **Ação nova do agente mexe em 5 lugares:**
+  - o tipo em `service/ai/ai-service.ts`;
+  - as regras em `assistant-actions.ts` (`initialDraft`, `toXBody`, `draftProblem`, `confirmationText`, `invalidationKeys`);
+  - a execução em `assistant-execute.ts`;
+  - os campos no cartão;
+  - a ferramenta `propose_*` na API.
+- **Guia (`workflow-api/src/copilot/platform-guide.ts`):** tela nova, rótulo trocado ou regra de acesso nova entra nele na mesma rodada. Nada variável (cache), nenhum travessão.
+- **Roteiro:** `scripts/harness/assistente-e2e.cjs`, com o Claude de verdade. A API do harness sobe com `ANTHROPIC_API_KEY`; sem a chave, o roteiro sai PULADO.
+
 ## Padrão de experiência (dez/2026)
 
 Spec: [09-experiencia.md](../docs/specs/2026/q4/q4-3/central/09-experiencia.md) (regras X1 a X10 e "Como ficou"). Tudo sai de `@/composables/ux`.
@@ -277,6 +302,7 @@ View Transitions API registrado via `::view-transition-*` no reset — ativo se 
 14. **Barra de baixo do celular** (C2): fica por cima do conteúdo e o `main` reserva a altura dela (`.m-main--tabs`). Ao rolar ela sai só por `transform` (`.m-tabs--away`), sem mudar `--shell-bottom-inset`. Tocar na aba aberta volta ao topo.
 15. Pré-carregamento e Desfazer das molduras usam `composables/ux` (`prefetchRoute`, `undoToast`); o `unpinWithUndo` mora em `features/modes/unpin-with-undo.ts`.
 16. **Escolha e seletor (10/12, direção B + segmentado, escolhida pelo dono no protótipo):** em `/modos` cada modo é um cartão com até 3 linhas do que espera lá (`modeLines` em `mode-context.ts`, função pura testada no `nav-catalog.test.mjs`; só `modes-summary` e os `badges` do `/finance/me`, sem número inventado, zero vira frase). No celular (até 640 px) viram lista compacta com as linhas numa só. "Sempre entrar em" é `<input type="checkbox" role="switch">` (desenho em `styles/controls.css`). No topo, o `ModeSwitcher` `full` é um segmentado (`data-mode-seg`, `aria-pressed`, setas andam): trocar de modo é 1 clique; o menu de antes (nova aba, atalhos, "Escolher modo…") abre pelo chevron no fim, que é o `data-testid="mode-switcher"`. Só ícones abaixo de 1180 px (1280 px com os quatro modos); `fill` divide a coluna do Focus. A cor do modo é tinta suave (`ModePlate variant="tint"`). O "Nevo Marketing" do M9 saiu: o segmento aceso diz o modo.
+17. **Ferramenta geral no menu do Marketing** (o Encurtador, 11/12): `modes` inclui `'marketing'` e `section` diz a seção da ala (Divulgação). Ela entra no fim da seção, depois dos itens da ala, e só para quem tem a ala. Antes disso, o Encurtador só aparecia no Tudo, e o time do Marketing achou que ele tinha sumido. Ao mudar o modo de uma ferramenta, pergunte quem vive em qual modo.
 
 ### Financeiro e notas fiscais (dez/2026)
 
@@ -303,6 +329,19 @@ Spec: [02-financeiro-e-notas.md](../docs/specs/2026/q4/q4-3/central/02-financeir
     - **Nota na linha** (`useEntryInvoiceDrop`): arrastar o arquivo para a linha (realce `is-drop`, "Solte aqui") ou o botão "Anexar nota" (com o mouse ou o foco na linha; sempre no celular e sem mouse). Caminho por `invoiceRouteOf`: lançamento de marketing de grupo em que a pessoa é Editor da ala sobe pela fila da ala (`expenseInvoiceTarget`, bandeja "Envios", entra no "Notas (.zip)"); o resto vira anexo do lançamento (`uploadFinanceFile`, PDF, XML, JPG ou PNG até 10 MB conferidos antes). O "sem nota" sai na hora (`withInvoice`) e a busca de volta confirma. `swallowStrayDrop` fica ligado na tela. A fila da ala só desce (import sob demanda) para quem edita em algum grupo.
     - **Recorrentes pendentes:** a aba Recorrentes avisa o que ainda não lançou no mês. "Lançar pendentes do mês" chama `POST /finance/recurring/generate` (spec central/15, D8): lança o mês corrente das regras que a pessoa edita (Responsável na empresa, ou Editor da ala na marca), com a MESMA função do cron, sempre como a pagar ou a receber (PLANNED), idempotente pelo `@@unique([recurringId, date])`; devolve `{ month, created, existing, entryIds }`. `companyIds` recorta e `origin: 'marketing'` fica só nas regras do Marketing. A fachada da ala usa o mesmo `launch`. Lançamento de marketing (criar, editar, pagar, apagar, restaurar, lançar pendentes) grava no histórico da ala pelo `FinanceAlaFeedService` (`entityType: 'expense'`).
     - **Moldura de quem só tem a ala:** dentro do Financeiro, a faixa sob o topo do `MarketingOnlyShell` é o menu do modo (`marketingOnlyFinanceMenu` do catálogo: Visão geral, Lançamentos e Orçamento, as mesmas rotas). A regra de acesso do menu é `navFinanceAccessOf` (`useFinanceMe.ts`), a mesma do `useAppMode`.
+13. **Planilhas** (spec [17-planilhas-com-evolucao.md](../docs/specs/2026/q4/q4-3/central/17-planilhas-com-evolucao.md)): todo "Excel" do financeiro é o botão dividido `components/XlsxExportButton.vue`. O clique direto baixa a primeira opção (o período da tela, como sempre), e a seta abre "Este período" e "Todos os meses". O nome acessível da seta NUNCA contém "Excel", porque os roteiros acham o botão por esse nome.
+    - Telas e `data-testid`:
+      - Lançamentos: `export-xlsx`, `export-xlsx-menu`, `export-xlsx-period`, `export-xlsx-history`;
+      - Horas: `hours-export`, `hours-export-menu`, `hours-export-month`, `hours-export-history`;
+      - Orçamento, aba Ano: `year-export`, `year-export-menu`, `year-export-year`, `year-export-all`;
+      - Notas fiscais: `notes-export`, `notes-export-menu`, `notes-export-competence`, `notes-export-all`.
+    - Rotas (o escopo é o mesmo da tela de cada uma):
+      - `GET /finance/export-history.xlsx?companyIds&from&to` (meses `AAAA-MM`, teto de 60);
+      - `GET /finance/hours/export.xlsx?from&to` (o `?month` continua);
+      - `GET /finance/notes/export.xlsx?from&to` (só o Responsável).
+    - Onde fica cada parte, na API: o gerador é `marketing/finance/export/xlsx.ts`; o kit de layout é `report-kit.ts`; as planilhas são montadas em `finance/finance-xlsx.ts`, `finance/fiscal-notes-export.ts` e `finance-hours/finance-hours-export.ts`.
+    - Regras: os estilos 1 a 7 do gerador nunca mudam de índice (o pacote da ala usa), e estilo novo entra no fim. Aba de relatório tem faixa de título e fica sem grade. Aba de lista (Lançamentos, Notas) mantém o cabeçalho na linha 1, para filtro e tabela dinâmica (e os roteiros) lerem direto. Fonte Calibri (mede igual no Excel, no Google Planilhas e no LibreOffice).
+    - Roteiro: `scripts/harness/exports-e2e.cjs`.
 
 ### Hoje, a casa do Board e do Tudo (dez/2026)
 

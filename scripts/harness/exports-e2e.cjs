@@ -130,6 +130,10 @@ async function setup() {
   await put(C.pet, U.leticia, { financeRole: 'VIEWER' })
   await put(C.pet, U.ana, { sendsInvoice: true, invoiceDueDay: 10, expectedAmountCents: 380000 })
   await api('ana', 'POST', `/finance/my-invoice-requests/${C.pet}/accept`)
+  // O combinado da Ana começou há 100 dias (o início é o histórico do aceite): as
+  // competências fechadas desde então sem nota viram "Falta" na planilha.
+  await db.query(`UPDATE "FinanceLog" SET "createdAt" = now() - interval '100 days' WHERE "entityType"='member' AND "entityId"=$1 AND verb IN ('invoice_on','invoice_accepted')`, [U.ana])
+  await db.query(`UPDATE "FinanceMember" SET "createdAt" = now() - interval '100 days' WHERE "userId"=$1 AND "companyId"=$2`, [U.ana, C.pet])
   const entry = async (body) => {
     const res = await api('nicolas', 'POST', '/finance/entries', body)
     if (res.status >= 300) throw new Error(`entry ${body.description}: ${res.status} ${JSON.stringify(res.data)}`)
@@ -234,7 +238,8 @@ const hasEmDash = (wb) => Object.values(wb.files).some((x) => typeof x === 'stri
     const wbN = workbook(n.buf)
     check('notas: "Todos os meses" baixa Resumo e Notas', wbN.names.includes('Resumo') && wbN.names.includes('Notas'), wbN.names.join(', '))
     const temAna = Object.values(wbN.sheets[0].cells).some((v) => typeof v === 'string' && /Ana/.test(v))
-    check('notas: quem envia nota e não mandou aparece no Resumo', temAna)
+    const falta = Object.values(wbN.sheets[0].cells).filter((v) => v === 'Falta').length
+    check('notas: quem envia nota e não mandou aparece no Resumo com "Falta"', temAna && falta >= 2, `Ana ${temAna}, Falta ${falta}`)
     await p4.context().close()
 
     // Acesso
@@ -243,8 +248,15 @@ const hasEmDash = (wb) => Object.values(wb.files).some((x) => typeof x === 'stri
     check('acesso: Leitor não baixa a planilha das notas da equipe', a1.status === 404 || a1.status === 403, a1.status)
     const a2 = await fetch(`${API}/finance/export-history.xlsx`, { headers: { authorization: `Bearer ${tok.leticia}` } })
     check('acesso: Leitor baixa a evolução (lê o livro)', a2.status === 200, a2.status)
+    // Contrato do livro (igual ao export do período): sem papel e sem empresa pedida, a planilha
+    // sai sem nenhum lançamento; pedindo a empresa, 404 (a API não confirma o que existe).
     const a3 = await fetch(`${API}/finance/export-history.xlsx`, { headers: { authorization: `Bearer ${tok.ana}` } })
-    check('acesso: quem não tem papel no financeiro não baixa a evolução', a3.status === 403 || a3.status === 404, a3.status)
+    const vazio = a3.status === 200 ? workbook(Buffer.from(await a3.arrayBuffer())) : null
+    const linhasAna = vazio?.sheets.find((s) => s.name === 'Lançamentos')?.cells ?? {}
+    const semDado = !Object.values(linhasAna).some((v) => typeof v === 'string' && v.startsWith('EXP '))
+    check('acesso: sem papel no financeiro, a evolução sai sem nenhum lançamento', a3.status === 200 && semDado, a3.status)
+    const a4 = await fetch(`${API}/finance/export-history.xlsx?companyIds=${C.pet}`, { headers: { authorization: `Bearer ${tok.ana}` } })
+    check('acesso: sem papel, pedir a empresa dá 404', a4.status === 404, a4.status)
   } finally {
     await browser.close()
     await db.end()

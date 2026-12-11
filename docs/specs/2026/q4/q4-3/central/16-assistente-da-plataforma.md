@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Em implementação |
-| Versão | 1.0 |
+| Status | Concluído (11/12/2026, local; publicação aguarda o ok do Nicolas) |
+| Versão | 1.1 |
 | Criada | 11/12/2026 |
 | Épico | [central-de-ferramentas](../../../../epicos/central-de-ferramentas.md) |
 | Pedido | Nicolas, 11/12: "nosso agente de ia poderia ser um agente mesmo, que tira dúvida das coisas, ajuda a criar tarefas, conversa, dá ideias, melhora texto, um agente da plataforma que entende tudo dela" |
@@ -119,6 +119,43 @@ O front decide o endpoint de cada `kind` (os que a tela já usa para a mesma aç
 - API: specs do agente com o cliente do Claude falso (roteiro de `tool_use` gravado): cada ferramenta nova com escopo (empresa errada não vaza), cada `propose_*` válido e inválido, o evento `assistant:proposal`, recusa e `max_tokens`, teto diário, `context` inválido recusado pelo DTO.
 - Front: teste de unidade da conversão do cartão para o corpo de cada endpoint e da persistência; roteiro de tela no harness com o socket falso emitindo a proposta e o clique em "Criar" chamando a rota real da API local.
 
+## Resultado (11/12/2026)
+
+Testado com o Claude de verdade (Opus 5.5, a chave da Railway injetada no harness sem imprimir), pela API e pela tela (`scripts/harness/assistente-e2e.cjs`, 20/20).
+
+- **AC1, atendido:**
+  - a pergunta "Como eu encurto um link com UTM?" respondeu com o caminho (Marketing, Divulgação) e o link `[Encurtador](/links)`;
+  - o clique abre `/links` pelo router, sem recarregar.
+- **AC2, atendido:**
+  - "Cria uma tarefa... na sexta, pro Marcel" mostra o cartão com o mês certo, o prazo e o Marcel;
+  - nada é gravado antes do clique;
+  - "Criar tarefa" grava com o prazo e o responsável, e o cartão vira link para a tarefa.
+- **AC3, atendido:** com a tarefa aberta, "melhora a descrição" propõe o antes e o depois; salvar grava em HTML.
+- **AC4, atendido:**
+  - pedido com "Joaquim", que não é da empresa: o agente lista quem é da empresa e pergunta o que fazer, sem cartão;
+  - os casos de mês de outra empresa e de URL inválida estão cobertos nos specs da API.
+- **AC5, atendido:**
+  - a Ana, sem financeiro, recebe "não tem acesso" e nenhum número;
+  - quem só vê a ala recebe só o recorte dela, dito com todas as letras.
+- **AC6, atendido:** depois do reload, a conversa e o cartão (feito) voltam; "Nova conversa" limpa.
+- **AC7, atendido:**
+  - da segunda pergunta em diante, `cache_read_input_tokens` fica em cerca de 21 mil, e só o volátil é escrito;
+  - custo de cerca de 1 centavo de dólar por pergunta.
+- **AC8, atendido:** recusa, corte por tamanho, API fora e teto diário estão nos specs da API; a mensagem pendente no reload volta como erro honesto.
+- **AC9, atendido:** API com `npm test` (3401 passaram) e `tsc` limpos; front com `vue-tsc --build` limpo; o guia não tem travessão.
+
 ## Change Log
 
 - 1.0 (11/12/2026): criada.
+- 1.1 (11/12/2026): concluída.
+  - Arquivos:
+    - API: `copilot/assistant-*.ts`, 22 ferramentas;
+    - front: `components/assistant/*`.
+  - Fora do previsto:
+    - `get_note`, para o `noteId` do contexto;
+    - `my_day` lê as fontes do Hoje uma a uma, sem o `today()`, que sincroniza o Google e grava;
+    - na 8ª volta vai `tool_choice: none`;
+    - teto de 10 cartões por resposta.
+  - Ficou de fora:
+    - a conversa não é apagada no logout (fica no `localStorage` por pessoa);
+    - quem não tem empresa não usa o assistente.

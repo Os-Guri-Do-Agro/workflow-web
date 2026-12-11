@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Em implementação |
-| Versão | 1.0 |
+| Status | Concluído (11/12/2026, local; publicação aguarda o ok do Nicolas) |
+| Versão | 1.1 |
 | Criada | 11/12/2026 |
 | Épico | [central-de-ferramentas](../../../../epicos/central-de-ferramentas.md) |
 | Pedido | Nicolas, 11/12: "a planilha de export do financeiro, seja ela de qualquer coisa, tem que ter uma opção de exportar todos os meses para acompanhar certinho: em tal mês foi x, agora está y. E tem que ser bonita, do jeito que está é muito seca." |
@@ -52,7 +52,7 @@
 
 - AC1. "Todos os meses" em Lançamentos baixa um arquivo com as abas da D2, abre no Excel, no Google Planilhas e no LibreOffice sem aviso de reparo, e o saldo acumulado do último mês bate com a soma dos saldos mensais.
 - AC2. A soma da coluna Saídas do Resumo é igual à soma das saídas da aba Lançamentos (mesmo escopo e período).
-- AC3. Quem só vê a ala exporta só as marcas dela; quem não tem acesso recebe 403, como no export de hoje.
+- AC3. Quem só vê a ala exporta só as marcas dela. Quem não tem acesso segue o contrato do livro, igual ao export de hoje: sem empresa pedida, a planilha sai sem nenhum lançamento; pedindo a empresa, recebe 404.
 - AC4. As planilhas de hoje (Lançamentos do período e Horas do mês) saem com o visual novo sem mudar o formato da rota.
 - AC5. Período sem lançamento gera planilha com o título e a frase "Nenhum lançamento no período", nunca arquivo vazio ou quebrado.
 - AC6. `npm test` e `tsc --noEmit` da API, `vue-tsc --build` do front, limpos. Nenhum "—" em texto visível (planilha incluída).
@@ -63,6 +63,28 @@
 - Serviço: evolução com dados de 3 meses (valores conferidos linha a linha), escopo por papel, teto de 60 meses, período vazio.
 - Leitura de volta: o arquivo gerado é aberto por um leitor independente (openpyxl, no rascunho) e os valores e estilos conferidos.
 
+## Resultado (11/12/2026)
+
+- **AC1, atendido.**
+  - "Todos os meses" em Lançamentos baixa pela tela as 6 abas da D2.
+  - Leitura independente com openpyxl: 65 checagens OK e nenhuma mescla sobreposta. Linhas, células e ordem dos elementos seguem o schema, e o XML foi parseado no modo estrito.
+  - O saldo acumulado do último mês é igual à soma dos saldos mensais.
+  - Não houve abertura no Excel nem no Google Planilhas; a máquina não tem nenhum dos dois. Por isso o "sem aviso de reparo" está provado pela estrutura, não pelo programa.
+- **AC2, atendido.** No `exports-e2e.cjs`, os totais de entradas e saídas do Resumo batem com o banco.
+- **AC3, atendido** com o texto corrigido: Leitor sem notas recebe 404, sem papel a planilha vem vazia, e pedir a empresa dá 404.
+- **AC4, atendido.** O período e as horas do mês saem com o visual novo. Mudança: em Horas, o "% da empresa" virou percentual de verdade e o cabeçalho foi para a linha 4.
+- **AC5, atendido.** Período vazio gera título e a frase "Nenhum lançamento no período".
+- **AC6, atendido.**
+  - Testes e gates: API com `npm test` (3401 passaram) e `tsc`; front com `vue-tsc --build`; nenhum travessão nas planilhas (conferido no zip).
+  - Na tela: `exports-e2e.cjs` passou com 16 de 16. Ele cobre as 4 telas, os números contra o banco, o "Falta" das notas e o acesso.
+
 ## Change Log
 
 - 1.0 (11/12/2026): criada.
+- 1.1 (11/12/2026): concluída.
+  - Decisões:
+    - botão dividido: o clique em "Excel" baixa o período, e a seta mostra "Este período" e "Todos os meses";
+    - aba de lista com o cabeçalho na linha 1;
+    - Tendência com texto pronto, sem `REPT`;
+    - Calibri.
+  - Ficaram de fora: exportar na aba Mês do Orçamento e cartões no Resumo de Horas e de Notas.

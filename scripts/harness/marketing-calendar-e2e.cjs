@@ -817,10 +817,10 @@ function runDeadlineCron() {
 
     for (const route of ['/calendar?from=2026-11-01&to=2026-11-30', '/links', '/home']) {
       const r = await api('luis', 'GET', route)
-      check(r.status === 403, `quem é de fora (Luis): GET ${route.split('?')[0]} = 403`)
+      check(r.status === 403, `quem é de fora (Luis): GET ${route.split("?")[0]} = 403`, String(r.status))
     }
     const lReveal = await api('luis', 'POST', `/links/${linkPet.json.id}/reveal`)
-    check(lReveal.status === 403, 'quem é de fora revelando: 403')
+    check(lReveal.status === 403, 'quem é de fora revelando: 403', String(lReveal.status))
 
     // Tela do freelancer (moldura só da ala; link direto funciona)
     {
