@@ -20,6 +20,7 @@ import { ArrowLeft, FolderPlus, Grip, Settings, Shuffle, Sparkles, X } from 'luc
 import BottomSheet from '@/components/ui/BottomSheet.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import NavList from './NavList.vue'
+import OpenNowSection from './OpenNowSection.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import ModePlate from './ModePlate.vue'
 import LauncherPanel from './LauncherPanel.vue'
@@ -136,6 +137,9 @@ function openAssistant() {
 
     <div ref="sheetRef" class="more-sheet" :class="{ 'more-sheet--tools': view === 'tools' }" :data-view="view">
       <template v-if="view === 'menu'">
+        <!-- Tela aberta fora do menu do modo (spec central/15, D1): no topo da
+             folha, acima do seletor de modo, com o "Fixar neste modo". -->
+        <OpenNowSection touch class="more-open-now" />
         <!-- Seletor de modo no topo da folha (M10): a barra de baixo segue o modo. -->
         <div v-if="app.canSwitch.value" class="more-modes" role="group" aria-label="Modo">
           <button
@@ -162,7 +166,7 @@ function openAssistant() {
             <span>Escolher modo…</span>
           </button>
         </div>
-        <NavList />
+        <NavList :open-now="false" />
       </template>
       <LauncherPanel v-else :autofocus="false" @close="close" />
     </div>
@@ -240,6 +244,11 @@ function openAssistant() {
 .more-sheet--tools {
   margin: 0 -16px -16px;
   padding-top: 0;
+}
+
+/* "Aberto agora" com a mesma margem do seletor de modo logo abaixo. */
+.more-open-now {
+  margin: 8px 10px 0;
 }
 
 /* Alvo de toque de 44px nos itens do menu, que no desktop são de 36px. */

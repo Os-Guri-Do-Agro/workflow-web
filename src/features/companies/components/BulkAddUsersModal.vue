@@ -118,7 +118,7 @@ onMounted(() => {
 <template>
   <AppDialog
     :model-value="modelValue"
-    label="Adicionar Usuários em Lote"
+    label="Adicionar usuários em lote"
     size="xl"
     :loading="saving"
     @update:model-value="emit('update:modelValue', $event)"
@@ -129,7 +129,7 @@ onMounted(() => {
           <Users :size="18" />
         </span>
         <div class="um-titles">
-          <h2 class="um-title">Adicionar Usuários em Lote</h2>
+          <h2 class="um-title">Adicionar usuários em lote</h2>
           <p class="um-subtitle">Selecione várias pessoas e adicione todas de uma vez com a mesma função.</p>
         </div>
       </div>

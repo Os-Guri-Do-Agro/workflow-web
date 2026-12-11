@@ -2,14 +2,21 @@
 import { ref, computed, watch, onMounted, nextTick, toRaw, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  ArrowRight,
   History,
   Plus,
   CloudOff,
+  Lock,
   RefreshCw,
+  SearchX,
+  ServerCrash,
   ChevronLeft,
   ChevronRight,
   Keyboard,
+  type LucideIcon,
 } from 'lucide-vue-next'
+import { describeLoadError, type LoadErrorKind } from '@/lib/load-error'
+import { currentMonthId } from '@/core/components/shells/shared/current-month'
 import TaskForm, { type TaskFormSubtask } from '@/components/tasks/TaskForm.vue'
 import { plainToHtml } from '@/features/tasks/description-html'
 import AppDialog from '@/components/ui/AppDialog.vue'
@@ -326,6 +333,7 @@ const {
   data: tasksData,
   isLoading: tasksLoading,
   isError: tasksError,
+  error: tasksErrorCause,
   refetch: refetchBoards,
 } = useCompanyBoards(monthId)
 const { data: quartersData } = useCompanyQuarters(companyId)
@@ -1544,6 +1552,62 @@ const openCreateIn = (status: BoardStatus) => {
 
 const monthName = computed(() => currentMonthInfo.value?.month.name ?? '')
 
+/**
+ * Erro honesto (spec central/15, D7): link de mês que não existe (404) não é
+ * "a conexão falhou". Cada caso tem o próprio texto e a própria saída; quando
+ * a falha é da rede ou do servidor, tentar de novo; quando o mês não existe,
+ * ir para o mês atual.
+ */
+const currentMonthTarget = computed(() =>
+  currentMonthId(
+    quartersList.value.map((q) => ({
+      id: q.id ?? '',
+      label: q.label ?? q.name ?? '',
+      monthsLabel: '',
+      months: (q.months ?? []).map((m) => ({ id: m.id, name: m.name })),
+    })),
+  ) ?? monthSequence.value[0]?.id ?? null,
+)
+
+const loadError = computed(() => {
+  if (!tasksError.value) return null
+  const goesToMonth = !!currentMonthTarget.value && currentMonthTarget.value !== monthId.value
+  return describeLoadError(tasksErrorCause.value, {
+    'not-found': {
+      title: 'Esse mês não existe ou o link está errado',
+      description: 'Ele pode ter sido apagado, ou o link é de outra empresa.',
+      ...(goesToMonth ? { actionLabel: 'Ir para o mês atual' } : {}),
+    },
+    forbidden: { description: 'Sua conta não tem acesso a este mês nesta empresa. Peça a quem administra a empresa.' },
+  })
+})
+
+const LOAD_ERROR_ICON: Record<LoadErrorKind, LucideIcon> = {
+  offline: CloudOff,
+  'not-found': SearchX,
+  forbidden: Lock,
+  server: ServerCrash,
+}
+
+/** Título do mês: nunca "Carregando…" depois que já deu erro. */
+const boardTitle = computed(() => {
+  if (monthName.value) return monthName.value
+  if (loadError.value) return loadError.value.kind === 'not-found' ? 'Mês não encontrado' : 'Tarefas'
+  return 'Carregando…'
+})
+
+function onLoadErrorAction() {
+  const info = loadError.value
+  if (!info) return
+  if (info.action === 'retry') {
+    void refetchBoards()
+    return
+  }
+  const target = currentMonthTarget.value
+  if (info.kind === 'not-found' && target && target !== monthId.value) goToMonth(target)
+  else void router.push('/')
+}
+
 // Rótulo e cor de status saem do task-meta, a mesma fonte das colunas.
 const statusLabel = (status: string) => statusSpec(status).label
 const statusColor = (status: string) => statusSpec(status).token
@@ -1681,7 +1745,7 @@ const skeletonLanes = [
         >
           <ChevronLeft :size="16" :stroke-width="1.8" />
         </button>
-        <h1 class="board-title">{{ monthName || 'Carregando…' }}</h1>
+        <h1 class="board-title">{{ boardTitle }}</h1>
         <button
           type="button"
           class="icon-btn hit"
@@ -1868,17 +1932,20 @@ const skeletonLanes = [
         </div>
       </div>
 
-      <!-- Erro: mensagem útil + retry -->
+      <!-- Erro honesto (D7): sem conexão, mês que não existe, sem acesso ou
+           falha do servidor, cada um com o seu texto e a sua saída. -->
       <EmptyState
-        v-else-if="tasksError"
-        :icon="CloudOff"
-        title="Não deu para carregar o board"
-        description="A conexão com o servidor falhou. Verifique sua internet e tente de novo."
+        v-else-if="loadError"
+        :icon="LOAD_ERROR_ICON[loadError.kind]"
+        :title="loadError.title"
+        :description="loadError.description"
+        :data-load-error="loadError.kind"
       >
         <template #action>
-          <button class="btn hit" @click="refetchBoards()">
-            <RefreshCw :size="14" />
-            Tentar de novo
+          <button class="btn hit" data-action="load-error" @click="onLoadErrorAction">
+            <RefreshCw v-if="loadError.action === 'retry'" :size="14" aria-hidden="true" />
+            {{ loadError.actionLabel }}
+            <ArrowRight v-if="loadError.action === 'leave'" :size="14" aria-hidden="true" />
           </button>
         </template>
       </EmptyState>

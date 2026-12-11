@@ -4,7 +4,6 @@ import { useRoute } from 'vue-router'
 import { Megaphone, Wallet } from 'lucide-vue-next'
 import BrandMark from './shared/BrandMark.vue'
 import InboxBell from './shared/InboxBell.vue'
-import ThemeToggle from './shared/ThemeToggle.vue'
 import UserMenu from './shared/UserMenu.vue'
 import { marketingOnlyFinanceMenu, toolById } from '@/config/nav-catalog'
 import { navFinanceAccessOf, useFinanceMe } from '@/features/finance/composables/useFinanceMe'
@@ -13,7 +12,7 @@ import { navFinanceAccessOf, useFinanceMe } from '@/features/finance/composables
  * Moldura de quem SÓ tem a ala Marketing (freelancer, diretoria convidada):
  * conta sem empresa nenhuma, com papel num grupo. Não tem board, tarefas,
  * empresa nem cronômetro, porque nada disso existe para essa pessoa; tem a
- * marca, o sino (os avisos da ala), o tema e a conta.
+ * marca, o sino (os avisos da ala) e a conta (com o tema dentro do menu dela).
  *
  * Quem decide montar esta moldura é o AppShell (zero empresas + algum grupo).
  * Rota fora de `/marketing`, `/financeiro` e `/settings` volta para
@@ -74,8 +73,9 @@ function isActiveItem(to: string | undefined): boolean {
       </nav>
       <span class="mo-shell__spacer" />
       <InboxBell />
-      <ThemeToggle />
-      <UserMenu :show-name="false" />
+      <!-- O tema mora no menu da conta, como nas outras molduras (spec
+           central/15, D3). Aqui não há guia de primeiros passos nem Modo XP. -->
+      <UserMenu :show-name="false" :help="false" :xp="false" />
     </header>
     <!-- Menu do Financeiro (o mesmo catálogo das outras molduras) -->
     <nav

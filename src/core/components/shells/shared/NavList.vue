@@ -8,6 +8,7 @@ import type { MenuItem, MenuSection } from '@/config/nav-catalog'
 import { cardOrigin } from '@/features/marketing/marketing-nav'
 import { unpinWithUndo } from '@/features/modes/unpin-with-undo'
 import { cancelPrefetchRoute, prefetchRoute } from '@/composables/ux/prefetch'
+import OpenNowSection from './OpenNowSection.vue'
 
 /**
  * Menu lateral do MODO da aba (spec central/01, M2 e M8). As seções e os itens
@@ -17,8 +18,13 @@ import { cancelPrefetchRoute, prefetchRoute } from '@/composables/ux/prefetch'
  * no modo Marketing é o menu da ala (M9). "Fixados" fecha a lista, com o
  * alfinete para tirar no hover.
  *
+ * Tela aberta fora do menu do modo: "Aberto agora" no topo (spec central/15,
+ * D1, `OpenNowSection`). A folha "Mais" desenha a dela no topo da folha e
+ * desliga esta (`open-now=false`).
+ *
  * Usado pelo CommandShell e pela folha "Mais" do celular.
  */
+withDefaults(defineProps<{ openNow?: boolean }>(), { openNow: true })
 
 const { density } = useUiPreferences()
 // v-list aceita 'compact' | 'comfortable' | 'default'. Mapeamos direto.
@@ -109,6 +115,7 @@ const prefetch = {
 
 <template>
   <div class="nav-sections" :class="`nav-sections--${density}`" :data-mode="app.mode.value">
+    <OpenNowSection v-if="openNow" :touch="density === 'comfortable'" />
     <!-- A ordem vem do catálogo (por modo). O rótulo "Empresa" não leva o nome
          da empresa ativa: o seletor do topo já mostra qual é. -->
     <div

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { FolderPlus } from 'lucide-vue-next'
 import { useCompanyCreation } from '@/composables/useCompanyCreation'
@@ -11,12 +11,9 @@ import BrandMark from './shared/BrandMark.vue'
 import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
-import ThemeToggle from './shared/ThemeToggle.vue'
-import XpToggle from './shared/XpToggle.vue'
 import NavList from './shared/NavList.vue'
 import InboxBell from './shared/InboxBell.vue'
 import TimerWidget from './shared/TimerWidget.vue'
-import HelpButton from './shared/HelpButton.vue'
 import StreakChip from './shared/StreakChip.vue'
 import ModeSwitcher from './shared/ModeSwitcher.vue'
 import AppLauncher from './shared/AppLauncher.vue'
@@ -137,6 +134,60 @@ const JARGON_GLOSSARY: Record<string, string> = {
 function crumbTooltip(crumb: string): string | undefined {
   return JARGON_GLOSSARY[crumb]
 }
+
+/**
+ * Caminho do topo que nunca corta (spec central/15, D2). Antes ele encolhia
+ * com reticências e virava "Fin... / Lançame...": pior do que não mostrar.
+ * Agora ele aparece só se couber INTEIRO no espaço que sobra na barra; se não
+ * couber, fica só o último nível; se nem ele couber, some (a tela tem título e
+ * o menu acende onde a pessoa está).
+ *
+ * Como mede: `.crumbs-slot` ocupa todo o espaço livre da barra (base 0,
+ * cresce), então a largura dele não depende do que está dentro e a troca de
+ * variante não realimenta a medida. Duas cópias invisíveis (`.crumbs-measure`,
+ * `aria-hidden`) dão a largura natural do caminho inteiro e do último nível;
+ * um `ResizeObserver` olha o espaço e as cópias (a fonte que chega depois
+ * também muda a largura).
+ */
+type CrumbFit = 'full' | 'last' | 'none'
+
+const crumbsSlot = ref<HTMLElement | null>(null)
+const measureFull = ref<HTMLElement | null>(null)
+const measureLast = ref<HTMLElement | null>(null)
+const crumbFit = ref<CrumbFit>('full')
+
+const lastCrumb = computed(() => breadcrumbs.value[breadcrumbs.value.length - 1] ?? null)
+
+/** O que aparece: o caminho inteiro, só o último nível ou nada. O índice é o do caminho inteiro. */
+const shownCrumbs = computed<{ crumb: Crumb; index: number }[]>(() => {
+  const all = breadcrumbs.value.map((crumb, index) => ({ crumb, index }))
+  if (crumbFit.value === 'full') return all
+  if (crumbFit.value === 'last') return all.slice(-1)
+  return []
+})
+
+function measureCrumbs() {
+  const slot = crumbsSlot.value
+  const full = measureFull.value
+  const last = measureLast.value
+  if (!slot || !full || !last) return
+  const room = slot.getBoundingClientRect().width
+  // Meio pixel de folga para arredondamento de subpixel, nunca mais que isso.
+  if (full.getBoundingClientRect().width <= room + 0.5) crumbFit.value = 'full'
+  else if (last.getBoundingClientRect().width <= room + 0.5) crumbFit.value = 'last'
+  else crumbFit.value = 'none'
+}
+
+let crumbsObserver: ResizeObserver | null = null
+onMounted(() => {
+  measureCrumbs()
+  if (typeof ResizeObserver === 'undefined') return
+  crumbsObserver = new ResizeObserver(() => measureCrumbs())
+  for (const el of [crumbsSlot.value, measureFull.value, measureLast.value]) if (el) crumbsObserver.observe(el)
+})
+onBeforeUnmount(() => crumbsObserver?.disconnect())
+// Caminho novo com a mesma largura não dispara o observador: mede de novo.
+watch(breadcrumbs, () => void nextTick(measureCrumbs))
 </script>
 
 <template>
@@ -145,37 +196,61 @@ function crumbTooltip(crumb: string): string | undefined {
       <BrandMark :to="app.brand.value.to" :label="app.brand.value.label" />
       <ModeSwitcher />
       <CompanySwitcher variant="compact" />
-      <div class="topbar-sep" />
-      <nav class="breadcrumbs" aria-label="Você está em">
-        <template v-for="(crumb, i) in breadcrumbs" :key="i">
-          <span v-if="i > 0" class="crumb-sep" aria-hidden="true">/</span>
-          <RouterLink v-if="crumb.to" :to="crumb.to" class="crumb crumb--link">
-            {{ crumb.label }}
-          </RouterLink>
-          <span
-            v-else
-            class="crumb"
-            :class="{
-              'crumb--active': i === breadcrumbs.length - 1,
-              'crumb--glossary': crumbTooltip(crumb.label),
-              'crumb--mono': crumb.mono,
-            }"
-            :title="crumbTooltip(crumb.label)"
-            :aria-current="i === breadcrumbs.length - 1 ? 'page' : undefined"
-          >
-            {{ crumb.label }}
-          </span>
+      <!-- Espaço livre da barra: o caminho entra aqui só se couber inteiro (D2). -->
+      <div ref="crumbsSlot" class="crumbs-slot" :data-crumbs="crumbFit">
+        <template v-if="shownCrumbs.length">
+          <div class="topbar-sep" />
+          <nav class="breadcrumbs" aria-label="Você está em">
+            <template v-for="(item, i) in shownCrumbs" :key="item.index">
+              <span v-if="i > 0" class="crumb-sep" aria-hidden="true">/</span>
+              <RouterLink v-if="item.crumb.to" :to="item.crumb.to" class="crumb crumb--link">
+                {{ item.crumb.label }}
+              </RouterLink>
+              <span
+                v-else
+                class="crumb"
+                :class="{
+                  'crumb--active': item.index === breadcrumbs.length - 1,
+                  'crumb--glossary': crumbTooltip(item.crumb.label),
+                  'crumb--mono': item.crumb.mono,
+                }"
+                :title="crumbTooltip(item.crumb.label)"
+                :aria-current="item.index === breadcrumbs.length - 1 ? 'page' : undefined"
+              >
+                {{ item.crumb.label }}
+              </span>
+            </template>
+          </nav>
         </template>
-      </nav>
-      <div class="spacer" />
+        <!-- Réguas invisíveis: a largura natural do caminho inteiro e do último nível. -->
+        <div class="crumbs-measure" aria-hidden="true">
+          <div ref="measureFull" class="crumbs-measure__row">
+            <div class="topbar-sep" />
+            <div class="crumbs-box">
+              <template v-for="(crumb, i) in breadcrumbs" :key="i">
+                <span v-if="i > 0" class="crumb-sep">/</span>
+                <span class="crumb" :class="{ 'crumb--active': i === breadcrumbs.length - 1, 'crumb--mono': crumb.mono }">
+                  {{ crumb.label }}
+                </span>
+              </template>
+            </div>
+          </div>
+          <div ref="measureLast" class="crumbs-measure__row">
+            <div class="topbar-sep" />
+            <div class="crumbs-box">
+              <span v-if="lastCrumb" class="crumb crumb--active" :class="{ 'crumb--mono': lastCrumb.mono }">
+                {{ lastCrumb.label }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
       <CmdKButton variant="full" @open="$emit('open-command-palette')" />
       <AppLauncher />
-      <HelpButton />
+      <!-- Ajuda, Tema e Modo XP moram no menu do avatar (spec central/15, D3). -->
       <StreakChip />
       <TimerWidget />
       <InboxBell />
-      <XpToggle />
-      <ThemeToggle />
       <UserMenu />
     </header>
 
@@ -231,25 +306,56 @@ function crumbTooltip(crumb: string): string | undefined {
 }
 
 .topbar-sep {
+  flex: none;
   width: 1px;
   height: 22px;
   background: linear-gradient(to bottom, transparent, var(--border), transparent);
   margin: 0 2px;
 }
 
-.breadcrumbs {
+/* Todo o espaço livre da barra (base 0, cresce): a largura não depende do
+   caminho, então mostrar ou esconder o caminho não muda a medida (D2). */
+.crumbs-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* O caminho nunca encolhe nem corta: ou cabe inteiro, ou não aparece. */
+.breadcrumbs,
+.crumbs-box {
   display: flex;
   align-items: center;
   gap: 6px;
-  /* Encolhe antes de tudo: o caminho corta com reticências, os botões ficam. */
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
+  flex: none;
   font-size: 12.5px;
   padding: 5px 10px;
   border-radius: 7px;
   background: color-mix(in srgb, var(--surface-2) 65%, transparent);
   border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  white-space: nowrap;
+}
+
+/* Réguas: fora do fluxo, invisíveis e na largura natural. */
+.crumbs-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.crumbs-measure__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
 }
 
 .crumb-sep {
@@ -280,21 +386,10 @@ function crumbTooltip(crumb: string): string | undefined {
 }
 
 .crumb,
-.crumb--link {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+.crumb--link,
 .crumb-sep {
   flex: none;
-}
-
-/* Sem espaço, o caminho de cima corta antes do lugar atual. */
-.crumb:not(.crumb--active),
-.crumb--link {
-  flex-shrink: 4;
+  white-space: nowrap;
 }
 
 .crumb {
@@ -313,10 +408,6 @@ function crumbTooltip(crumb: string): string | undefined {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
   text-decoration-color: var(--text-4);
-}
-
-.spacer {
-  flex: 1;
 }
 
 /* A busca também cede um pouco em janela estreita (1024 px com menu lateral). */
@@ -387,10 +478,14 @@ function crumbTooltip(crumb: string): string | undefined {
   flex-shrink: 0;
 }
 
+/* Respiro embaixo do tamanho do canto do mascote (spec central/15, D4): no
+   fim da rolagem a última linha fica acima dele. Fora do desktop a variável
+   não existe (0). */
 .main {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   position: relative;
+  padding-bottom: var(--launcher-clearance, 0px);
 }
 </style>

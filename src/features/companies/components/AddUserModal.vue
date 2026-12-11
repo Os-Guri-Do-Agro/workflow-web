@@ -136,7 +136,7 @@ onMounted(() => {
 <template>
   <AppDialog
     :model-value="modelValue"
-    label="Adicionar Usuário"
+    label="Adicionar usuário"
     size="xl"
     persistent
     :loading="saving"
@@ -148,7 +148,7 @@ onMounted(() => {
           <UserPlus :size="18" />
         </span>
         <div class="um-titles">
-          <h2 class="um-title">Adicionar Usuário</h2>
+          <h2 class="um-title">Adicionar usuário</h2>
           <p class="um-subtitle">Escolha a função e selecione quem entra na empresa.</p>
         </div>
       </div>

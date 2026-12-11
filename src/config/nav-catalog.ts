@@ -8,6 +8,7 @@ import {
   Columns3,
   FileCheck2,
   FileUp,
+  FolderGit2,
   HardDrive,
   KeyRound,
   LayoutDashboard,
@@ -24,7 +25,9 @@ import {
   ReceiptText,
   Repeat,
   ScanText,
+  Settings,
   Settings2,
+  ShieldCheck,
   SquareKanban,
   StickyNote,
   Timer,
@@ -532,12 +535,15 @@ export function marketingOnlyFinanceMenu(finance: NavFinanceAccess | null | unde
 
 // ─── Rótulos (breadcrumb do CommandShell e título da barra do Focus) ─────────
 
-/** Telas que existem e não estão no menu, com o mesmo rótulo de antes. */
-const OFF_MENU_LABELS: { prefix: string; label: string }[] = [
-  { prefix: '/settings', label: 'Configurações' },
-  { prefix: '/protecao', label: 'Proteção do cronômetro' },
-  { prefix: '/repos', label: 'Repositórios' },
-  { prefix: '/modos', label: 'Escolher modo' },
+/**
+ * Telas que existem e não estão no menu, com o mesmo rótulo de antes. O ícone
+ * é o da seção "Aberto agora" (spec central/15, D1); `/modos` não tem moldura.
+ */
+const OFF_MENU_LABELS: { prefix: string; label: string; icon: LucideIcon | null }[] = [
+  { prefix: '/settings', label: 'Configurações', icon: Settings },
+  { prefix: '/protecao', label: 'Proteção do cronômetro', icon: ShieldCheck },
+  { prefix: '/repos', label: 'Repositórios', icon: FolderGit2 },
+  { prefix: '/modos', label: 'Escolher modo', icon: null },
 ]
 
 /**
@@ -558,7 +564,56 @@ export function toolForPath(path: string): NavTool | null {
   return best
 }
 
+function offMenuEntry(path: string) {
+  return OFF_MENU_LABELS.find((i) => path === i.prefix || path.startsWith(`${i.prefix}/`)) ?? null
+}
+
 /** Rótulo de uma tela fora do catálogo (Configurações, Proteção, Repositórios). */
 export function offMenuLabel(path: string): string | null {
-  return OFF_MENU_LABELS.find((i) => path === i.prefix || path.startsWith(`${i.prefix}/`))?.label ?? null
+  return offMenuEntry(path)?.label ?? null
+}
+
+// ─── "Aberto agora" (spec central/15, D1) ────────────────────────────────────
+
+/** A tela aberta quando ela não está no menu do modo da aba. */
+export interface OpenNowItem {
+  /** Id estável (o da ferramenta, ou `off-<rota>` para tela fora do catálogo). */
+  id: string
+  title: string
+  icon: LucideIcon
+  /** Ferramenta do catálogo que dá para fixar neste modo; `null` = só mostra (Configurações). */
+  pinId: string | null
+}
+
+/**
+ * A tela aberta está fora do menu do modo (D1): quem está no Marketing e abre
+ * Agendamentos pelo lançador continua no Marketing, e o topo do menu mostra
+ * "Aberto agora" com a tela acesa e o "Fixar neste modo". O modo não muda.
+ *
+ * - `/` e as rotas donas de modo (`/marketing/**`, `/financeiro/**`) ficam de
+ *   fora: elas já têm regra (a casa e o modo dono).
+ * - Rota sem item no catálogo nem rótulo próprio (`/activity/:id`, 404) fica
+ *   sem a seção.
+ * - "Está no menu" é o menu padrão do modo mais os fixados válidos, a mesma
+ *   regra do `buildModeMenu` (sem esperar os trimestres: Tarefas no Board não
+ *   pisca como "Aberto agora" enquanto a lista chega).
+ * - Fixar só vale para ferramenta que a pessoa pode abrir e que o menu aceita
+ *   (sem entrada de modo, sem item escondido). Configurações e as outras telas
+ *   fora do catálogo aparecem sem o botão.
+ *
+ * Função PURA (testada em `scripts/harness/nav-catalog.test.mjs`).
+ */
+export function openNowFor(path: string, mode: ModeId, access: NavAccess, pins: readonly string[] = []): OpenNowItem | null {
+  if (path === '/' || ownerModeOf(path)) return null
+  const tool = toolForPath(path)
+  if (tool) {
+    const usable = canUseTool(tool, access) && !tool.modeEntry && !tool.searchOnly
+    if (usable && (isDefaultInMode(tool.id, mode, access) || pins.includes(tool.id))) return null
+    // O que a pessoa não pode abrir pelo menu (item escondido, como o
+    // Calendário) aparece aceso, mas sem "Fixar": fixar não teria efeito.
+    return { id: tool.id, title: tool.crumb ?? tool.title, icon: tool.icon, pinId: usable ? tool.id : null }
+  }
+  const off = offMenuEntry(path)
+  if (!off?.icon) return null
+  return { id: `off${off.prefix.replace(/\//g, '-')}`, title: off.label, icon: off.icon, pinId: null }
 }

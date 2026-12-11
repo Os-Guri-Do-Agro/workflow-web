@@ -6,14 +6,12 @@ import BrandMark from './shared/BrandMark.vue'
 import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
-import ThemeToggle from './shared/ThemeToggle.vue'
-import XpToggle from './shared/XpToggle.vue'
 import InboxBell from './shared/InboxBell.vue'
 import TimerWidget from './shared/TimerWidget.vue'
-import HelpButton from './shared/HelpButton.vue'
 import StreakChip from './shared/StreakChip.vue'
 import ModeSwitcher from './shared/ModeSwitcher.vue'
 import AppLauncher from './shared/AppLauncher.vue'
+import OpenNowSection from './shared/OpenNowSection.vue'
 import { useNavQuarters } from '@/composables/useNavQuarters'
 import { useAppMode } from '@/composables/useAppMode'
 import { unpinWithUndo } from '@/features/modes/unpin-with-undo'
@@ -219,6 +217,8 @@ const showTasks = computed(() =>
              divergirem. Todas as seções, Ferramentas inclusive (antes só o rail
              mostrava as ferramentas). -->
         <template v-else>
+          <!-- Tela aberta fora do menu do modo (spec central/15, D1). -->
+          <OpenNowSection class="focus-open-now" />
           <template v-for="(section, si) in railSections" :key="section.name">
             <div
               :id="`focus-eyebrow-${section.name}`"
@@ -271,13 +271,11 @@ const showTasks = computed(() =>
       <header class="slim-top">
         <span class="slim-label">{{ currentLabel }}</span>
         <div class="spacer" />
+        <!-- Ajuda, Tema e Modo XP moram no menu do avatar (spec central/15, D3). -->
         <AppLauncher />
-        <HelpButton />
         <StreakChip />
         <TimerWidget />
         <InboxBell />
-        <XpToggle />
-        <ThemeToggle />
       </header>
       <div class="main-scroll">
         <ModeWelcome />
@@ -436,6 +434,10 @@ const showTasks = computed(() =>
 
 .eyebrow--spaced {
   padding-top: 14px;
+}
+
+.focus-open-now {
+  margin-bottom: 8px;
 }
 
 .quick-list {
@@ -685,8 +687,11 @@ const showTasks = computed(() =>
   color: var(--text);
 }
 
+/* Respiro embaixo do tamanho do canto do mascote (spec central/15, D4): a
+   última linha rola até acima dele. */
 .main-scroll {
   flex: 1;
   overflow-y: auto;
+  padding-bottom: var(--launcher-clearance, 0px);
 }
 </style>

@@ -89,7 +89,7 @@ function memoryStorage() {
 globalThis.window = { localStorage: memoryStorage(), sessionStorage: memoryStorage() }
 
 const cat = await loadModule('src/config/nav-catalog.ts')
-const { buildModeMenu, availableTools, searchableTools, toolForPath, isDefaultInMode, ownerModeOf, NAV_TOOLS, MODES } = cat
+const { buildModeMenu, availableTools, searchableTools, toolForPath, isDefaultInMode, ownerModeOf, openNowFor, NAV_TOOLS, MODES } = cat
 const hotkeys = await loadModule('src/features/modes/mode-hotkeys.ts')
 const welcome = await loadModule('src/features/modes/mode-welcome.ts')
 const tabMode = await loadModule('src/features/modes/tab-mode.ts')
@@ -353,6 +353,46 @@ test('Breadcrumb pelo catálogo: o rótulo do menu, o mais longo que é prefixo 
   assert.equal(label('/settings'), null)
 })
 
+// ── "Aberto agora" (spec central/15, D1) ────────────────────────────────────
+test('Aberto agora: tela fora do menu do modo aparece com "Fixar"; dentro do menu (padrão ou fixada), não', () => {
+  const ag = openNowFor('/agendamentos', 'marketing', EDITOR)
+  assert.deepEqual([ag.id, ag.title, ag.pinId], ['booking', 'Agendamentos', 'booking'])
+  assert.equal(openNowFor('/dashboard', 'finance', ADMIN_TUDO)?.id, 'dashboard')
+  assert.equal(openNowFor('/dashboard', 'marketing', EDITOR)?.pinId, 'dashboard')
+  // Já é do menu do modo.
+  assert.equal(openNowFor('/agendamentos', 'board', WORKER), null)
+  assert.equal(openNowFor('/drive/pasta', 'all', WORKER), null)
+  assert.equal(openNowFor('/notas-fiscais', 'finance', ADMIN_TUDO), null)
+  // Fixada neste modo: está no menu (Fixados).
+  assert.equal(openNowFor('/agendamentos', 'marketing', EDITOR, ['booking']), null)
+  // Fixada em OUTRO modo não conta.
+  assert.equal(openNowFor('/qr', 'board', WORKER, [])?.pinId, 'qr')
+  // Tarefas no Board não pisca enquanto os trimestres chegam (regra do catálogo, não da árvore).
+  assert.equal(openNowFor('/tasks/m12', 'board', WORKER), null)
+  assert.equal(openNowFor('/relatorio/q4', 'board', WORKER), null)
+  assert.equal(openNowFor('/tasks/m12', 'marketing', EDITOR)?.pinId, 'tasks')
+})
+
+test('Aberto agora: casa, rotas donas e rota sem item ficam de fora; Configurações e escondidos acendem sem "Fixar"', () => {
+  assert.equal(openNowFor('/', 'marketing', EDITOR), null)
+  assert.equal(openNowFor('/marketing/aprovacoes', 'board', EDITOR), null)
+  assert.equal(openNowFor('/financeiro/lancamentos', 'board', ADMIN_TUDO), null)
+  assert.equal(openNowFor('/activity/abc', 'marketing', EDITOR), null)
+  assert.equal(openNowFor('/nao-existe', 'board', WORKER), null)
+  const cfg = openNowFor('/settings', 'board', WORKER)
+  assert.deepEqual([cfg.id, cfg.title, cfg.pinId], ['off-settings', 'Configurações', null])
+  assert.equal(openNowFor('/settings', 'all', ADMIN_TUDO)?.title, 'Configurações')
+  // Calendário está fora de todo menu (nav-visibility): acende, mas fixar não teria efeito.
+  const cal = openNowFor('/calendar', 'all', WORKER)
+  assert.deepEqual([cal.id, cal.pinId], ['calendar', null])
+  // Sem o papel (Usuários é só ADMIN): sem "Fixar".
+  assert.equal(openNowFor('/company-users', 'board', WORKER)?.pinId, null)
+  for (const p of ['/settings', '/protecao', '/repos/x', '/agendamentos', '/dashboard']) {
+    const item = openNowFor(p, 'marketing', EDITOR)
+    assert.ok(item && !item.title.includes('—') && typeof item.icon === 'function', p)
+  }
+})
+
 test('Rota dona do modo (épico D3)', () => {
   assert.equal(ownerModeOf('/marketing'), 'marketing')
   assert.equal(ownerModeOf('/marketing/cards/x'), 'marketing')
@@ -501,6 +541,21 @@ test('Boas-vindas: título e duas linhas por modo, sem travessão, com o atalho 
     assert.ok(!/Alt|⌥/.test(welcome.welcomeCopy(mode, { finance: null, hotkey: null }).lines[1]), mode)
   }
   assert.equal(welcome.welcomeCopy('marketing', { finance: null, hotkey }).title, 'Você está no Nevo Marketing')
+})
+
+test('Boas-vindas compactas (spec central/15, D5): frase curta por modo e papel, sem atalho e sem travessão, numa linha de celular', () => {
+  const hotkey = (m) => hotkeys.hotkeyLabel(m, false)
+  const fins = [null, finance(), finance({ manager: false, marketing: false }), finance({ hasRole: false, manager: false, marketing: true })]
+  for (const mode of ['board', 'marketing', 'finance', 'all']) {
+    for (const fin of fins) {
+      for (const hk of [hotkey, null]) {
+        const { short } = welcome.welcomeCopy(mode, { finance: fin, hotkey: hk })
+        assert.ok(short.length > 0 && short.length <= 44, `${mode}: "${short}" (${short.length})`)
+        assert.ok(!/Alt|⌥|—/.test(short), `${mode}: ${short}`)
+      }
+    }
+  }
+  assert.equal(welcome.welcomeCopy('finance', { finance: finance(), hotkey }).short, 'Lançamentos, orçamento e notas da equipe.')
 })
 
 test('Boas-vindas do Financeiro conforme o papel: quem confere notas, quem lê, quem só vê o da ala', () => {

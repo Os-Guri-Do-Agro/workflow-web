@@ -10,6 +10,7 @@ import {
   MODE_ORDER,
   MODES,
   modesAvailable,
+  openNowFor,
   ownerModeOf,
   toolById,
   type ModeId,
@@ -364,6 +365,13 @@ function useAppModeImpl() {
     buildModeMenu('all', access.value, { pins: [], quarters: quarters.value, tasksTo: tasksTo.value }),
   )
 
+  /**
+   * A tela aberta quando ela não está no menu do modo (spec central/15, D1):
+   * o menu ganha "Aberto agora" no topo, com o "Fixar neste modo". Só lê; o
+   * modo da aba não muda.
+   */
+  const openNow = computed(() => openNowFor(route.path, mode.value, access.value, pinsOf(mode.value)))
+
   // ── Fixados (M8) ────────────────────────────────────────────────────────
   const pins = computed(() => pinsOf(mode.value))
 
@@ -448,6 +456,7 @@ function useAppModeImpl() {
     prefsLoaded: computed(() => prefsSynced.value),
     menu,
     allMenu,
+    openNow,
     tasksTo,
     pins,
     isPinned,

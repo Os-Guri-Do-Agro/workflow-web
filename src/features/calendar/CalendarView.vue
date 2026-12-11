@@ -244,7 +244,6 @@ const upcomingEvents = computed(() => {
     .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
     .slice(0, 6)
 })
-const dataSourceLabel = computed(() => (apiUnavailable.value ? 'API indisponível' : 'Eventos da API'))
 
 // ─── Google Calendar (conectar/desconectar) ─────────────────────────────────
 const route = useRoute()
@@ -339,7 +338,7 @@ async function fetchEvents() {
       events.value = []
       apiUnavailable.value = true
     }
-    showError(getApiErrorMessage(err, 'API de calendário indisponível'))
+    showError(getApiErrorMessage(err, 'Não deu para carregar os eventos. Tente de novo em instantes.'))
   } finally {
     loading.value = false
   }
@@ -601,9 +600,12 @@ function isTodayColumn(date: Date): boolean {
         <span class="eyebrow">
           <CalendarDays :size="11" />
           Agenda
-          <span class="source-pill" :class="{ 'source-pill--error': apiUnavailable }">
-            <Loader2 v-if="loading" :size="11" class="spin" />
-            {{ loading ? 'Sincronizando...' : dataSourceLabel }}
+          <!-- O selo "Eventos da API" saiu (spec central/15, A9): era jargão
+               de dev. Só aparece o que a pessoa precisa saber: atualizando, ou
+               que os eventos não vieram. -->
+          <span v-if="loading || apiUnavailable" class="source-pill" :class="{ 'source-pill--error': !loading && apiUnavailable }" role="status">
+            <Loader2 v-if="loading" :size="11" class="spin" aria-hidden="true" />
+            {{ loading ? 'Atualizando…' : 'Os eventos não carregaram' }}
           </span>
         </span>
         <h1 class="page-title">Calendário</h1>

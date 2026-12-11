@@ -41,6 +41,7 @@ type UserCompany = {
 
 type TabKey = 'user' | 'system'
 
+// Só "Minhas empresas" está ligada; a lista do sistema espera ser religada.
 const tab = ref<TabKey>('user')
 const search = ref('')
 const systemCompanies = ref<Company[]>([])
@@ -69,10 +70,6 @@ const roleMeta: Record<
   ADMIN: { label: 'Admin', token: 'var(--warn)', icon: Shield },
   WORKER: { label: 'Membro', token: 'var(--info)', icon: Briefcase },
 }
-
-const tabs: { key: TabKey; label: string; icon: typeof Building2 }[] = [
-  { key: 'user', label: 'Minhas empresas', icon: Building2 },
-]
 
 const formatCnpj = (cnpj: string): string => {
   const d = (cnpj || '').replace(/\D/g, '')
@@ -217,29 +214,16 @@ onMounted(() => {
       </div>
     </header>
 
-    <!-- Toolbar -->
+    <!-- Toolbar. O chip "Minhas empresas" saiu (spec central/15, A8): era a
+         única aba, não filtrava nada e parecia um filtro ligado. -->
     <div class="toolbar">
-      <div class="segments" role="tablist">
-        <button
-          v-for="t in tabs"
-          :key="t.key"
-          class="segment"
-          :class="{ 'segment--active': tab === t.key }"
-          role="tab"
-          :aria-selected="tab === t.key"
-          @click="tab = t.key"
-        >
-          <component :is="t.icon" :size="13" />
-          <span>{{ t.label }}</span>
-        </button>
-      </div>
-
       <div class="search-wrap">
-        <Search :size="14" class="search-icon" />
+        <Search :size="14" class="search-icon" aria-hidden="true" />
         <input
           v-model="search"
-          type="text"
+          type="search"
           placeholder="Buscar por nome ou CNPJ…"
+          aria-label="Buscar empresa por nome ou CNPJ"
           class="search-input"
         />
       </div>
@@ -294,13 +278,14 @@ onMounted(() => {
           <!-- Gerenciar membros é ADMIN-only no backend. Para quem é membro, o
                botão não fica desabilitado sem explicação: some e dá o motivo. -->
           <footer class="card-actions">
+            <!-- Secundários: o único primário da tela é o "Nova empresa" do topo. -->
             <template v-if="item.role === 'ADMIN'">
-              <button class="btn-primary press" @click="openUserAdd(item)">
-                <UserPlus :size="13" />
+              <button class="btn-secondary press" type="button" @click="openUserAdd(item)">
+                <UserPlus :size="13" aria-hidden="true" />
                 Adicionar usuário
               </button>
-              <button class="btn-secondary press" @click="openMembers(item)">
-                <KeyRound :size="13" />
+              <button class="btn-secondary press" type="button" @click="openMembers(item)">
+                <KeyRound :size="13" aria-hidden="true" />
                 Pessoas e acessos
               </button>
             </template>
@@ -351,11 +336,11 @@ onMounted(() => {
 
           <footer class="card-actions card-actions--split">
             <template v-if="roleInCompany(company.id) === 'ADMIN'">
-              <button class="btn-primary press" @click="openAddUser(company)">
+              <button class="btn-secondary press" type="button" @click="openAddUser(company)">
                 <UserPlus :size="13" />
                 Adicionar
               </button>
-              <button class="btn-secondary press" @click="openBulkAdd(company)">
+              <button class="btn-secondary press" type="button" @click="openBulkAdd(company)">
                 <Users2 :size="13" />
                 Em lote
               </button>
@@ -458,50 +443,12 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
-.segments {
-  display: inline-flex;
-  padding: 2px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.segment {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: var(--text-3);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background var(--motion-fast) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
-}
-
-.segment:hover {
-  color: var(--text-2);
-}
-
-.segment--active {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-
 .search-wrap {
   position: relative;
   display: flex;
   align-items: center;
   flex: 1;
   max-width: 360px;
-  margin-left: auto;
 }
 
 .search-icon {
@@ -653,12 +600,14 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-.btn-primary,
+/* Botões dos cartões: secundários (spec central/15, A8). O primário da tela
+   é um só, o "Nova empresa" do topo. */
 .btn-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 32px;
   padding: 7px 12px;
   border-radius: var(--radius-sm);
   font-family: inherit;
@@ -669,24 +618,13 @@ onMounted(() => {
     background var(--motion-fast) var(--motion-ease),
     color var(--motion-fast) var(--motion-ease),
     border-color var(--motion-fast) var(--motion-ease),
-    filter var(--motion-fast) var(--motion-ease),
     transform var(--motion-fast) var(--motion-ease);
   flex: 1;
 }
 
-.btn-primary {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border: 1px solid color-mix(in srgb, var(--accent) 80%, black);
-}
-
-.btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.btn-secondary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .btn-secondary {
@@ -713,7 +651,11 @@ onMounted(() => {
   }
   .search-wrap {
     max-width: 100%;
-    margin-left: 0;
+  }
+  /* Alvo de toque de 44 px no celular. */
+  .btn-secondary,
+  .search-input {
+    min-height: 44px;
   }
   .card-top {
     grid-template-columns: auto 1fr;
@@ -726,9 +668,7 @@ onMounted(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .company-card,
-  .segment,
   .search-input,
-  .btn-primary,
   .btn-secondary {
     transition-duration: 1ms;
   }

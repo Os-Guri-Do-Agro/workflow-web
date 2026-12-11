@@ -3,7 +3,7 @@
  * Modal de cadastro de empresa da tela de usuários (padrão AppDialog + tokens,
  * sem v-dialog). NÃO confundir com o CompanyCreateOverlay global (onboarding /
  * "começar outro projeto"): este aqui é o CRUD admin, com activator próprio
- * "Nova Empresa" e emit('created') para o pai recarregar a lista.
+ * "Nova empresa" e emit('created') para o pai recarregar a lista.
  */
 import { ref } from 'vue'
 import { Building2, Loader2, X } from 'lucide-vue-next'
@@ -78,10 +78,10 @@ const handleSubmit = async () => {
 <template>
   <button class="activator-btn press" type="button" @click="open = true">
     <Building2 :size="15" />
-    Nova Empresa
+    Nova empresa
   </button>
 
-  <AppDialog v-model="open" label="Cadastrar Empresa" size="md" :loading="loading">
+  <AppDialog v-model="open" label="Cadastrar empresa" size="md" :loading="loading">
     <div class="ce-pad">
       <header class="ce-head">
         <span class="ce-icon">
@@ -93,12 +93,12 @@ const handleSubmit = async () => {
       </header>
 
       <div class="ce-intro">
-        <h2>Cadastrar Empresa</h2>
+        <h2>Cadastrar empresa</h2>
       </div>
 
       <form class="ce-form" @submit.prevent="handleSubmit">
         <label class="ce-field">
-          <span class="cc-label">Nome da Empresa</span>
+          <span class="cc-label">Nome da empresa</span>
           <input
             v-model="formData.name"
             class="cc-input"
@@ -161,6 +161,17 @@ const handleSubmit = async () => {
 
 .activator-btn:hover {
   filter: brightness(1.06);
+}
+
+.activator-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .activator-btn {
+    height: 44px;
+  }
 }
 
 /* Conteúdo do dialog (a casca vem do AppDialog: só padding aqui). */

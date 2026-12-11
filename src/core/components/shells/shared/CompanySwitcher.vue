@@ -112,9 +112,9 @@ onMounted(() => {
 
   <!-- Picker de empresa (padrão AppDialog, sem v-dialog) -->
   <!-- Celular e tablet estreito: folha de baixo (spec central/13). -->
-  <AppDialog v-model="showDialog" label="Trocar Empresa" size="sm" sheet-on-phone>
+  <AppDialog v-model="showDialog" label="Trocar empresa" size="sm" sheet-on-phone>
     <header class="dialog-header">
-      <span class="dialog-title">Trocar Empresa</span>
+      <span class="dialog-title">Trocar empresa</span>
       <button class="close-btn" type="button" aria-label="Fechar" @click="showDialog = false">
         <X :size="16" />
       </button>

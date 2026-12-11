@@ -544,13 +544,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
   color: var(--text-3);
 }
 
-/* O que espera por você: até três linhas, altura reservada para as três. */
+/* O que espera por você: até três linhas. A altura segue o conteúdo (spec
+   central/15, A6): antes ela reservava três linhas e o cartão de uma linha
+   ficava com um buraco. Fica reservada só UMA (a que todo cartão tem, ou terá
+   quando o contador chegar), e os cartões da mesma linha esticam juntos até o
+   mais alto (a célula é item de grid e o cartão estica dentro dela). */
 .ms__ctx {
   grid-area: ctx;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-height: calc(3 * 1.35em + 2 * 6px + 11px + 1px);
+  min-height: calc(1.35em + 11px + 1px);
   padding-top: 11px;
   border-top: 1px solid var(--border);
   color: var(--text-2);

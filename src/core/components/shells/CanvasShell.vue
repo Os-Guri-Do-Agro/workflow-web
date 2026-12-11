@@ -13,11 +13,8 @@ import BrandMark from './shared/BrandMark.vue'
 import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
-import ThemeToggle from './shared/ThemeToggle.vue'
-import XpToggle from './shared/XpToggle.vue'
 import InboxBell from './shared/InboxBell.vue'
 import TimerWidget from './shared/TimerWidget.vue'
-import HelpButton from './shared/HelpButton.vue'
 import StreakChip from './shared/StreakChip.vue'
 import { useNavQuarters } from '@/composables/useNavQuarters'
 import { useAppMode } from '@/composables/useAppMode'
@@ -214,13 +211,11 @@ const onTabsWheel = (event: WheelEvent) => {
             <Plus :size="14" />
             <span>Novo</span>
           </button>
-          <HelpButton />
-          <!-- Compacto: este grupo não encolhe, e cada pixel dele sai das abas. -->
+          <!-- Compacto: este grupo não encolhe, e cada pixel dele sai das abas.
+               Ajuda, Tema e Modo XP moram no menu do avatar (spec central/15, D3). -->
           <StreakChip compact />
           <TimerWidget />
           <InboxBell />
-          <XpToggle />
-          <ThemeToggle />
           <UserMenu :show-name="false" />
         </div>
       </div>
@@ -497,10 +492,12 @@ const onTabsWheel = (event: WheelEvent) => {
   filter: brightness(1.06);
 }
 
+/* Respiro embaixo do tamanho do canto do mascote (spec central/15, D4). */
 .main {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  padding-bottom: var(--launcher-clearance, 0px);
 }
 
 .dock {

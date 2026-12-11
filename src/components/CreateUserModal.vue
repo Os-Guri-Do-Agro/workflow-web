@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Cadastro de pessoa no padrão do design system (AppDialog + tokens, sem
- * v-dialog). O activator "Novo Usuário" é renderizado pelo próprio componente.
+ * v-dialog). O activator "Novo usuário" é renderizado pelo próprio componente.
  *
  * Desde nov/2026 são dois passos:
  * 1. Nome, e-mail e função. A senha é OPCIONAL: em branco, a conta nasce com
@@ -155,12 +155,12 @@ const handleSubmit = async () => {
 <template>
   <button class="activator-btn press" type="button" @click="openModal">
     <UserPlus :size="15" />
-    Novo Usuário
+    Novo usuário
   </button>
 
   <AppDialog
     v-model="open"
-    label="Cadastrar Usuário"
+    label="Cadastrar usuário"
     size="md"
     :loading="loading || linkLoading"
     :persistent="!!created"
@@ -234,7 +234,7 @@ const handleSubmit = async () => {
       <!-- Passo 1: formulário -->
       <template v-else>
         <div class="cu-intro">
-          <h2>Cadastrar Usuário</h2>
+          <h2>Cadastrar usuário</h2>
           <p>Entra em {{ companyName }}.</p>
         </div>
 
@@ -318,7 +318,8 @@ const handleSubmit = async () => {
 </template>
 
 <style scoped>
-/* Activator primário (mesmo visual dos botões primários do app). */
+/* Activator SECUNDÁRIO (spec central/15, A8): em Usuários das empresas o
+   único primário é o "Nova empresa". Mesma altura e raio do primário ao lado. */
 .activator-btn {
   display: inline-flex;
   align-items: center;
@@ -327,19 +328,32 @@ const handleSubmit = async () => {
   font-size: 12.5px;
   font-weight: 650;
   font-family: inherit;
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--surface-2);
+  color: var(--text);
   padding: 0 14px;
   border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--border));
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border);
   cursor: pointer;
-  transition: filter var(--motion-fast) var(--motion-ease);
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
   white-space: nowrap;
 }
 
 .activator-btn:hover {
-  filter: brightness(1.06);
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+
+.activator-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .activator-btn {
+    height: 44px;
+  }
 }
 
 /* Conteúdo do dialog (a casca vem do AppDialog: só padding aqui). */

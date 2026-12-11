@@ -10,9 +10,15 @@ import { welcomeCopy } from './mode-welcome'
 
 /**
  * Boas-vindas da primeira vez em cada modo (spec central/01 v1.1, M17): uma
- * faixa discreta no topo do conteúdo, com duas linhas do que o modo tem e dois
- * botões. Não é modal nem tour: some no "Entendi" (ou ao abrir o lançador) e
- * não volta, em nenhum aparelho (`modes.seen` na conta).
+ * faixa discreta no topo do conteúdo e dois botões. Não é modal nem tour: some
+ * no "Entendi" (ou ao abrir o lançador) e não volta, em nenhum aparelho
+ * (`modes.seen` na conta).
+ *
+ * Compacta desde a spec central/15 (D5): no desktop é UMA linha (placa,
+ * título, uma frase curta e os botões). A frase curta só aparece se couber
+ * inteira ao lado do título (senão some, sem reticências); as duas linhas
+ * completas vão no `title` e para o leitor de tela. No celular, título e frase
+ * em até duas linhas e os botões lado a lado.
  *
  * Só aparece depois de a conta responder (`prefsLoaded`): quem já viu em outro
  * aparelho não vê a faixa piscar enquanto a resposta chega.
@@ -27,6 +33,7 @@ const visible = computed(() => app.prefsLoaded.value && !app.prefs.value.seen.in
 const copy = computed(() =>
   welcomeCopy(mode.value, { finance: app.access.value.finance, hotkey: compact.value ? null : (m) => hotkeyLabel(m) }),
 )
+const longText = computed(() => copy.value.lines.join(' '))
 
 const root = ref<HTMLElement | null>(null)
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -63,12 +70,13 @@ function pinTools() {
     data-testid="mode-welcome"
     :data-mode="mode"
   >
-    <ModePlate :mode="mode" :size="28" radius="var(--radius-xs)" class="mw__plate" />
-    <div class="mw__text">
+    <ModePlate :mode="mode" :size="22" radius="var(--radius-xs)" class="mw__plate" />
+    <div class="mw__text" :title="longText">
       <h2 id="mode-welcome-title" class="mw__title">{{ copy.title }}</h2>
-      <p class="mw__line">{{ copy.lines[0] }}</p>
-      <p class="mw__line">{{ copy.lines[1] }}</p>
+      <!-- A frase curta é para o olho; o leitor de tela recebe as duas linhas inteiras. -->
+      <p class="mw__short" aria-hidden="true">{{ copy.short }}</p>
     </div>
+    <p class="mw__sr">{{ longText }}</p>
     <div class="mw__actions">
       <button type="button" class="mw__btn" data-action="welcome-pin" @click="pinTools">
         <Pin :size="14" aria-hidden="true" />
@@ -82,40 +90,64 @@ function pinTools() {
 <style scoped>
 /* Faixa na largura do conteúdo (e não caixa solta): cada tela tem a sua
    margem (Dashboard 28 px, ala 20 px) e uma caixa ficaria torta em alguma.
-   Fundo da superfície e um fio embaixo, como um aviso da própria moldura. */
+   Fundo da superfície e um fio embaixo, como um aviso da própria moldura.
+   Desktop: uma linha só, da altura de um botão mais o respiro. */
 .mw {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 24px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 24px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
 }
 
 .mw__plate {
-  margin-top: 1px;
+  flex: none;
 }
 
+/* Título e frase curta numa linha que nunca quebra: a altura é de uma linha
+   e o que não cabe desce para a segunda, que fica escondida. Assim a frase
+   aparece inteira ou não aparece (nada de "Lançamentos, orça..."). */
 .mw__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
   flex: 1;
   min-width: 0;
+  height: 20px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .mw__title {
-  margin: 0 0 2px;
-  font-size: 13.5px;
+  flex: none;
+  margin: 0;
+  font-size: 13px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 20px;
+  white-space: nowrap;
 }
 
-/* Linha de leitura confortável; os botões ficam na ponta direita da faixa. */
-.mw__line {
-  max-width: 82ch;
+.mw__short {
   margin: 0;
   color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.45;
+  white-space: nowrap;
+}
+
+/* Só para leitor de tela (o recorte mantém o texto na árvore e no innerText). */
+.mw__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .mw__actions {
@@ -123,7 +155,6 @@ function pinTools() {
   align-items: center;
   gap: 8px;
   flex: none;
-  align-self: center;
   margin-left: auto;
 }
 
@@ -184,24 +215,56 @@ function pinTools() {
   }
 }
 
-/* Janela média: os botões descem para baixo do texto, alinhados com ele. */
-@media (max-width: 1180px) {
+/* Celular e tablet: título e frase em até duas linhas, botões lado a lado
+   embaixo, com alvo de 44 px. */
+@media (max-width: 899px) {
   .mw {
     flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 8px;
+    padding: 10px 16px;
+  }
+
+  .mw__plate {
+    margin-top: 1px;
+  }
+
+  .mw__text {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    height: auto;
+    overflow: visible;
+    line-height: 1.4;
+  }
+
+  .mw__title {
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+
+  .mw__short {
+    white-space: normal;
   }
 
   .mw__actions {
     flex-basis: 100%;
-    padding-left: 40px;
+    margin-left: 0;
+  }
+
+  .mw__btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 44px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
   }
 }
 
-/* Celular e toque: alvo de 44 px, margem do conteúdo do celular. */
-@media (max-width: 899px), (hover: none) {
-  .mw {
-    padding: 12px 16px;
-  }
-
+/* Toque no desktop (tablet grande): alvo de 44 px também. */
+@media (hover: none) {
   .mw__btn {
     min-height: 44px;
   }
@@ -211,16 +274,6 @@ function pinTools() {
   /* O seletor do topo já mostra a placa do modo: aqui o texto fica com a largura toda. */
   .mw__plate {
     display: none;
-  }
-
-  .mw__actions {
-    flex-wrap: wrap;
-    padding-left: 0;
-  }
-
-  .mw__actions .mw__btn {
-    flex: 1 1 auto;
-    justify-content: center;
   }
 }
 </style>
