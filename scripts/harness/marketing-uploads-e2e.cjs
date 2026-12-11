@@ -240,7 +240,7 @@ async function dropFiles(page, selector, files) {
   for (const r of await q(`SELECT id FROM "MarketingCard" WHERE "groupId"=$1 AND title LIKE 'E2E Envios%'`, [G])) await api('leticia', 'DELETE', `/cards/${r.id}`)
   for (const r of await q(`SELECT id FROM "MarketingQuote" WHERE "groupId"=$1 AND description LIKE 'E2E Envios%'`, [G])) await api('leticia', 'DELETE', `/quotes/${r.id}`)
   for (const r of await q(`SELECT id FROM "MarketingActivation" WHERE "groupId"=$1 AND title LIKE 'E2E Envios%'`, [G])) await api('leticia', 'DELETE', `/activations/${r.id}`)
-  for (const r of await q(`SELECT id FROM "MarketingExpense" WHERE "groupId"=$1 AND description LIKE 'E2E Envios%'`, [G])) await api('leticia', 'DELETE', `/finance/expenses/${r.id}`)
+  for (const r of await q(`SELECT id FROM "FinanceEntry" WHERE "marketingGroupId"=$1 AND description LIKE 'E2E Envios%'`, [G])) await api('leticia', 'DELETE', `/finance/expenses/${r.id}`)
 
   const limits = (await api('marcel', 'GET', '/assets/limits')).data
   check('API', limits?.resumable === true && limits?.chunkBytes === 6 * MB, 'limits: upload em partes ligado, partes de 6 MB', JSON.stringify(limits))

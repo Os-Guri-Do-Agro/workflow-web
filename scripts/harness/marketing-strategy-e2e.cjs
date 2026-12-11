@@ -94,7 +94,7 @@ async function resetState() {
   await q(`DELETE FROM "MarketingIdea" WHERE "groupId"=$1`, [G])
   await q(`DELETE FROM "MarketingCard" WHERE "groupId"=$1 AND "ideaId" IS NOT NULL`, [G])
   await q(`UPDATE "MarketingCard" SET "campaignId"=NULL WHERE "groupId"=$1`, [G])
-  await q(`DELETE FROM "MarketingExpense" WHERE "groupId"=$1`, [G])
+  await q(`DELETE FROM "FinanceEntry" WHERE "marketingGroupId"=$1`, [G])
   await q(`DELETE FROM "MarketingUtm" WHERE "groupId"=$1`, [G])
   await q(`DELETE FROM "ShortLink" WHERE label LIKE 'E2E%'`)
   await q(`DELETE FROM "MarketingCampaign" WHERE "groupId"=$1`, [G])
@@ -330,13 +330,13 @@ async function smallTargets(page, scope) {
   console.log('── C2: gasto ──')
   const exp = (desc, cents, status, date) =>
     q(
-      `INSERT INTO "MarketingExpense"(id,"groupId","companyId",date,description,"amountCents",category,status,"campaignId","createdById","updatedAt")
-       VALUES ($1,$2,$3,$4,$5,$6,'Tráfego pago',$7,$8,$9,now())`,
-      [cuid(), G, C.pet, date, desc, cents, status, camp.id, U.leticia],
+      `INSERT INTO "FinanceEntry"(id,"marketingGroupId","companyId",kind,date,description,"amountCents",category,status,"paidAt","campaignId","createdById","updatedAt")
+       VALUES ($1,$2,$3,'EXPENSE',$4,$5,$6,'Tráfego pago',$7,$8,$9,$10,now())`,
+      [cuid(), G, C.pet, date, desc, cents, status, status === 'PAID' ? date : null, camp.id, U.leticia],
     )
   await exp('E2E anúncio Meta semana 1', 30_000, 'PAID', addDays(-2))
   await exp('E2E anúncio Meta semana 2 (previsto)', 12_000, 'PLANNED', addDays(5))
-  await q(`INSERT INTO "MarketingExpense"(id,"groupId","companyId",date,description,"amountCents",category,status,"createdById","updatedAt") VALUES ($1,$2,$3,$4,'E2E gasto sem campanha',99999,'Outros','PAID',$5,now())`, [cuid(), G, C.pet, addDays(-1), U.leticia])
+  await q(`INSERT INTO "FinanceEntry"(id,"marketingGroupId","companyId",kind,date,description,"amountCents",category,status,"paidAt","createdById","updatedAt") VALUES ($1,$2,$3,'EXPENSE',$4,'E2E gasto sem campanha',99999,'Outros','PAID',$4,$5,now())`, [cuid(), G, C.pet, addDays(-1), U.leticia])
   // UTM da campanha (a M2-A é dona da tela; aqui só o necessário para somar cliques e leituras)
   const slId = cuid()
   const qrId = cuid()

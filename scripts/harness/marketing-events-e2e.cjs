@@ -161,7 +161,7 @@ async function cleanupPrevious() {
   for (const p of partners.body ?? []) if (p.name.startsWith('E2E ')) await del('leticia', `/partners/${p.id}`)
   const quotes = await get('leticia', '/quotes')
   for (const q of quotes.body ?? []) if ((q.description ?? '').startsWith('E2E ')) await del('leticia', `/quotes/${q.id}`)
-  await db.query(`DELETE FROM "MarketingExpense" WHERE "groupId"=$1 AND description LIKE 'E2E %'`, [G])
+  await db.query(`DELETE FROM "FinanceEntry" WHERE "marketingGroupId"=$1 AND description LIKE 'E2E %'`, [G])
 }
 
 // ── Navegador ───────────────────────────────────────────────────────────────
@@ -482,10 +482,11 @@ async function pagination(browser) {
     section('V3: custo da ativação e dinheiro escondido')
     const expIds = []
     for (const [desc, cents, status] of [['E2E Aluguel do estande', 120000, 'PAID'], ['E2E Brindes', 50000, 'PLANNED']]) {
+      // Livro único (central/14): o gasto da ala mora em FinanceEntry com marketingGroupId; PAID grava paidAt
       const r = await db.query(
-        `INSERT INTO "MarketingExpense"(id,"groupId","companyId",date,description,"amountCents",category,status,"activationId","createdById","updatedAt")
-         VALUES ($1,$2,$3,$4,$5,$6,'Eventos e ativações',$7,$8,$9,now()) RETURNING id`,
-        ['e2e' + Math.random().toString(36).slice(2, 12), G, PET, ymdOffset(-1), desc, cents, status, A, seed.users.marcel],
+        `INSERT INTO "FinanceEntry"(id,"marketingGroupId","companyId",kind,date,description,"amountCents",category,status,"paidAt","activationId","createdById","updatedAt")
+         VALUES ($1,$2,$3,'EXPENSE',$4,$5,$6,'Eventos e ativações',$7,$8,$9,$10,now()) RETURNING id`,
+        ['e2e' + Math.random().toString(36).slice(2, 12), G, PET, ymdOffset(-1), desc, cents, status, status === 'PAID' ? ymdOffset(-1) : null, A, seed.users.marcel],
       )
       expIds.push(r.rows[0].id)
     }
@@ -620,14 +621,14 @@ async function pagination(browser) {
     const after = (await get('marcel', `/quotes?activationId=${C}`)).body
     const byDesc = Object.fromEntries(after.map((q) => [q.description, q.status]))
     check(byDesc['E2E Estande com iluminação'] === 'CHOSEN' && byDesc['E2E Estande padrão'] === 'DECLINED' && byDesc['E2E Estande econômico'] === 'DECLINED', 'Q1: os outros do mesmo card ou ativação ficaram DECLINED', JSON.stringify(byDesc))
-    const exp = await db.query(`SELECT * FROM "MarketingExpense" WHERE id=$1`, [chosen.body.expenseId])
+    const exp = await db.query(`SELECT * FROM "FinanceEntry" WHERE id=$1`, [chosen.body.expenseId])
     const e = exp.rows[0]
     check(!!e && e.status === 'PLANNED' && e.amountCents === 520000 && e.activationId === C && e.partnerId === partnerId && e.category === 'Eventos e ativações' && e.date === ymdOffset(5), 'Q1: nasceu o lançamento PREVISTO ligado à ativação e ao parceiro', e ? `${e.status} ${e.amountCents} ${e.date}` : 'sem linha')
     const costC = (await get('marcel', '/activations')).body.find((x) => x.id === C)
     check(costC.plannedCents === 520000 && costC.costCents === 520000, 'o lançamento previsto já entra no custo da ativação', String(costC.costCents))
     const again = await post('leticia', `/quotes/${qb.body.id}/choose`, { createExpense: { date: ymdOffset(5), category: 'Eventos e ativações' } })
     check(again.status === 409, 'escolher de novo o escolhido: 409 (não duplica o lançamento)', String(again.status))
-    const dupCount = await db.query(`SELECT count(*)::int AS n FROM "MarketingExpense" WHERE "activationId"=$1`, [C])
+    const dupCount = await db.query(`SELECT count(*)::int AS n FROM "FinanceEntry" WHERE "activationId"=$1`, [C])
     check(dupCount.rows[0].n === 1, 'continua um lançamento só', String(dupCount.rows[0].n))
 
     // orçamento sem createExpense e orçamento isolado (só parceiro) não recusa ninguém
