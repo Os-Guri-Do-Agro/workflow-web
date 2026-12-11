@@ -515,6 +515,14 @@ th.is-now {
   font-weight: 700;
 }
 
+/* O texto só para leitor de tela é `absolute`: sem um ancestral posicionado
+   DENTRO da área que rola, ele escapava do `overflow` da tabela e esticava a
+   página inteira no celular (924 px numa tela de 375). A área da tabela é o
+   bloco que o contém, então ele fica preso na rolagem dela. */
+.fbv-wrap {
+  position: relative;
+}
+
 .fbv-sr {
   position: absolute;
   width: 1px;
