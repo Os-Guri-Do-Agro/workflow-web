@@ -486,11 +486,11 @@ function isUser(m: AssistantMessage) {
           </form>
           <p class="composer-hint">
             <template v-if="nearLimit">{{ draft.length }} de {{ QUESTION_MAX }} caracteres</template>
-            <template v-else>
+            <span v-else class="composer-keys">
               <CornerDownLeft :size="11" /> enviar
               <span class="dot">·</span>
               <kbd>Shift</kbd>+<kbd>Enter</kbd> quebra linha
-            </template>
+            </span>
           </p>
         </footer>
       </aside>
@@ -1169,6 +1169,17 @@ function isUser(m: AssistantMessage) {
 }
 .composer-hint .dot {
   opacity: 0.6;
+}
+.composer-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* Tela de toque não tem Shift nem Enter de teclado: a dica só atrapalha. */
+@media (hover: none) and (pointer: coarse) {
+  .composer-keys {
+    display: none;
+  }
 }
 .composer-hint kbd {
   font-family: var(--font-mono);
