@@ -2,21 +2,27 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, LogOut } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, LogOut } from 'lucide-vue-next'
 import { hasRealChoice, lastOrDefaultMode, MODES, type ModeId } from '@/config/nav-catalog'
 import { useAppMode } from '@/composables/useAppMode'
+import { usePhoneViewport } from '@/composables/usePhoneViewport'
+import ModePlate from '@/core/components/shells/shared/ModePlate.vue'
 import ModeFrameSkeleton from './ModeFrameSkeleton.vue'
 import { hasSession } from '@/composables/useSession'
 import { requestLogout } from '@/composables/useLogout'
 import { useFinanceMe } from '@/features/finance/composables/useFinanceMe'
 import { getModesSummary } from '@/service/user/user-preferences'
 import { readPrefsCache, tokenInfo, writeTabMode } from './tab-mode'
-import { greeting, modeLine } from './mode-context'
+import { greeting, modeLines, type ContextLine } from './mode-context'
+import { hotkeyLabel, modeFromKeyEvent } from './mode-hotkeys'
 
 /**
- * Escolha do modo na entrada (spec central/01, M4 a M6 e M14): "como perfil
- * da Netflix". Quadrados grandes na cor do modo, nome embaixo e uma linha do
- * que espera a pessoa lá dentro, ao vivo.
+ * Escolha do modo na entrada (spec central/01, M4 a M6 e M14; direção B
+ * escolhida pelo dono em 10/12): cada modo é um cartão que já diz o que
+ * espera por você lá (atrasadas, notas para conferir, aprovações), com a cor
+ * do modo como tinta suave e, no escolhido, como borda e anel. No celular os
+ * cartões viram uma lista compacta (ícone, nome, uma linha, seta) e os quatro
+ * modos cabem com o "Sempre entrar em" numa tela de 390 x 664 sem rolar.
  *
  * Quem decide se a escolha aparece é ESTA tela (o guard é síncrono e não sabe
  * quantos modos a pessoa tem): sem escolha de verdade (só Board e Tudo, v1.1
@@ -26,6 +32,10 @@ import { greeting, modeLine } from './mode-context'
  * daqui grava o modo da aba ANTES de navegar, então `/` nunca volta para cá
  * (sem laço). `?trocar=1` ("Escolher modo…" do seletor) mostra a escolha
  * mesmo com "lembrar"; `?next=` preserva o destino de quem chegou por `/`.
+ *
+ * Teclado: setas, Home e End andam entre os cartões; Enter escolhe; Alt+1,
+ * Alt+2, Alt+3 e Alt+0 escolhem direto (os mesmos atalhos da moldura, M18);
+ * Esc volta quando a escolha veio do "Escolher modo…".
  */
 const route = useRoute()
 const router = useRouter()
@@ -33,6 +43,7 @@ const router = useRouter()
 const hadCache = !!readPrefsCache()?.availKnown
 const app = useAppMode()
 const finance = useFinanceMe()
+const phone = usePhoneViewport()
 
 const switching = computed(() => route.query.trocar === '1')
 const session = tokenInfo()
@@ -68,10 +79,12 @@ const summaryQuery = useQuery({
   retry: false,
 })
 
-function lineOf(mode: ModeId): string | null {
-  return modeLine(mode, {
+/** O que espera em cada modo (`mode-context.ts`); `null` = ainda não dá para dizer. */
+function linesOf(mode: ModeId): ContextLine[] | null {
+  return modeLines(mode, {
     summary: summaryQuery.isSuccess.value ? summaryQuery.data.value : null,
     finance: finance.isSuccess.value ? finance.me.value.badges : null,
+    financeLedger: finance.access.value.ledger,
     marketingFallback: MODES.marketing.blurb,
   })
 }
@@ -124,6 +137,7 @@ watch(showCards, (show) => {
 const cards = computed<ModeId[]>(() => app.availableModes.value)
 
 // ── Foco e teclado ─────────────────────────────────────────────────────────
+/** O cartão escolhido: tem o foco do teclado, o anel na cor do modo e dá nome ao "Sempre entrar em". */
 const focused = ref<ModeId | null>(null)
 const remember = ref(false)
 
@@ -200,19 +214,29 @@ function logout() {
 /**
  * Esc volta para onde a pessoa estava quando ela veio pelo "Escolher modo…"
  * (spec central/09, X8: Esc fecha o que está por cima). Na entrada, a escolha
- * é a própria tela: não há para onde voltar.
+ * é a própria tela: não há para onde voltar. Alt+número escolhe o modo direto,
+ * como na moldura (o foco no interruptor não atrapalha: não é campo de texto).
  */
-function onEscape(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || e.defaultPrevented || !switching.value || !showCards.value) return
+function onWindowKeydown(e: KeyboardEvent) {
+  if (e.defaultPrevented || !showCards.value) return
+  if (e.key === 'Escape') {
+    if (!switching.value) return
+    e.preventDefault()
+    goBack()
+    return
+  }
+  const mode = modeFromKeyEvent(e, cards.value)
+  if (!mode) return
   e.preventDefault()
-  goBack()
+  focused.value = mode
+  choose(mode)
 }
 
 onMounted(() => {
   document.title = 'Escolher modo · Nevo'
-  window.addEventListener('keydown', onEscape)
+  window.addEventListener('keydown', onWindowKeydown)
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
+onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
 </script>
 
 <template>
@@ -244,30 +268,51 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
       <h1 id="ms-title" class="ms__hello">{{ hello }}</h1>
       <p class="ms__ask">Onde você vai trabalhar agora?</p>
 
-      <ul class="ms__cards" role="list" aria-label="Modos" data-testid="mode-cards" @keydown="onKeydown">
+      <ul
+        class="ms__cards"
+        role="list"
+        aria-label="Modos"
+        data-testid="mode-cards"
+        :style="{ '--ms-cols': cards.length }"
+        @keydown="onKeydown"
+      >
         <li v-for="m in cards" :key="m" class="ms__cell">
           <button
             :ref="(el) => setCardRef(m, el)"
             type="button"
             class="ms__card"
             :class="{ 'is-focused': focused === m }"
+            :style="{ '--ms-c': `var(--tag-${MODES[m].tone})` }"
             :data-mode-card="m"
             :tabindex="focused === m ? 0 : -1"
+            :aria-labelledby="`ms-name-${m}`"
             :aria-describedby="`ms-ctx-${m}`"
+            :aria-keyshortcuts="`Alt+${MODES[m].hotkey}`"
             @focus="focused = m"
             @click="choose(m)"
           >
-            <span class="ms__plate" :style="{ background: `var(--tag-${MODES[m].tone})` }" aria-hidden="true">
-              <component :is="MODES[m].icon" :size="60" :stroke-width="1.6" />
+            <ModePlate :mode="m" variant="tint" :size="phone ? 36 : 32" radius="var(--radius-md)" class="ms__plate" />
+            <span :id="`ms-name-${m}`" class="ms__name">{{ MODES[m].title }}</span>
+            <kbd class="ms__kbd" aria-hidden="true">{{ hotkeyLabel(m) }}</kbd>
+            <ChevronRight :size="18" class="ms__chev" aria-hidden="true" />
+            <!-- A linha ao vivo tem altura reservada: o contador chega e nada pula. -->
+            <span :id="`ms-ctx-${m}`" class="ms__ctx" :data-ctx="m">
+              <span
+                v-for="(line, i) in linesOf(m) ?? []"
+                :key="i"
+                class="ms__line"
+                :class="`ms__line--${line.tone}`"
+              >
+                <span class="ms__dot" aria-hidden="true" />
+                <span class="ms__line-text"><em v-if="line.count !== undefined">{{ line.count }}</em> {{ line.text }}</span>
+              </span>
             </span>
-            <span class="ms__name">{{ MODES[m].title }}</span>
-            <span :id="`ms-ctx-${m}`" class="ms__ctx" :data-ctx="m">{{ lineOf(m) ?? '' }}</span>
           </button>
         </li>
       </ul>
 
       <label class="ms__remember">
-        <input v-model="remember" type="checkbox" data-testid="mode-remember" />
+        <input v-model="remember" type="checkbox" role="switch" data-testid="mode-remember" />
         <span>
           Sempre entrar em <strong>{{ focusedTitle }}</strong>
         </span>
@@ -361,117 +406,220 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 
 .ms__hello {
   margin: 0;
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.015em;
   text-align: center;
 }
 
 .ms__ask {
-  margin: 8px 0 40px;
+  margin: 6px 0 32px;
   color: var(--text-2);
-  font-size: 16px;
+  font-size: 15px;
   text-align: center;
 }
 
+/* ── Cartões (computador) ─────────────────────────────────────────────────
+   Uma linha só, cartões da mesma altura; com a janela estreita eles encolhem
+   juntos em vez de quebrar 3 + 1. */
 .ms__cards {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(var(--ms-cols, 4), minmax(0, 216px));
   justify-content: center;
-  gap: 32px;
+  gap: 12px;
+  width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.ms__card {
+.ms__cell {
   display: flex;
-  flex-direction: column;
+  min-width: 0;
+}
+
+.ms__card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'plate name kbd'
+    'ctx ctx ctx';
+  align-content: start;
   align-items: center;
-  gap: 0;
-  width: 172px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  gap: 12px 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
   color: var(--text-2);
   font: inherit;
-  text-align: center;
+  text-align: left;
   cursor: pointer;
+  transition: transform var(--motion) var(--motion-ease);
 }
 
-/* A placa: cor chapada da paleta de tags, cantos firmes, ícone grande. O
-   realce de hover e foco é um anel do texto em volta (o "perfil" escolhido),
-   sem brilho nem sombra colorida. */
-.ms__plate {
-  display: grid;
-  place-items: center;
-  width: 172px;
-  height: 172px;
-  border-radius: var(--radius-lg);
-  color: var(--bg);
-  outline: 3px solid transparent;
-  outline-offset: 4px;
-  transition:
-    outline-color var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
-    transform var(--motion-fast, 120ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
+/* Sombra do hover e anel do escolhido em camadas próprias: só a opacidade
+   delas se move (nada de transição em borda ou sombra). */
+.ms__card::before,
+.ms__card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
 }
 
-/* Retorno na hora ao apertar o cartão (spec central/09, X1). */
-.ms__card:active .ms__plate {
-  transform: scale(0.98);
+.ms__card::before {
+  box-shadow: var(--shadow);
+  transition: opacity var(--motion) var(--motion-ease);
 }
 
-.ms__card:hover .ms__plate,
-.ms__card:focus-visible .ms__plate {
-  outline-color: var(--text);
+/* Escolhido (foco do teclado, último modo usado): borda na cor do modo e um
+   anel suave dela em volta. */
+.ms__card::after {
+  border: 1px solid var(--ms-c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ms-c) 22%, transparent);
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+
+.ms__card.is-focused::after,
+.ms__card:focus-visible::after {
+  opacity: 1;
 }
 
 .ms__card:focus-visible {
   outline: none;
 }
 
+@media (hover: hover) {
+  .ms__card:hover {
+    transform: translateY(-2px);
+  }
+
+  .ms__card:hover::before {
+    opacity: 1;
+  }
+}
+
+/* Retorno na hora ao apertar (spec central/09, X1), sem perder o levantado. */
+.ms__card:active {
+  transform: translateY(-1px) scale(0.98);
+}
+
+.ms__plate {
+  grid-area: plate;
+}
+
 .ms__name {
-  margin-top: 16px;
-  font-size: 17px;
-  font-weight: 700;
-  transition: color var(--motion-fast) var(--motion-ease);
-}
-
-.ms__card:hover .ms__name,
-.ms__card:focus-visible .ms__name {
+  grid-area: name;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* A linha ao vivo tem altura reservada: o contador chega e nada pula. */
-.ms__ctx {
-  min-height: 2.6em;
-  margin-top: 4px;
-  max-width: 172px;
+/* Atalho do modo: discreto, na fonte mono, como no seletor do topo. */
+.ms__kbd {
+  grid-area: kbd;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
   color: var(--text-3);
-  font-size: 13px;
-  line-height: 1.3;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
+.ms__chev {
+  grid-area: chev;
+  display: none;
+  color: var(--text-3);
+}
+
+/* O que espera por você: até três linhas, altura reservada para as três. */
+.ms__ctx {
+  grid-area: ctx;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: calc(3 * 1.35em + 2 * 6px + 11px + 1px);
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.ms__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ms__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: calc((1.35em - 6px) / 2);
+  border-radius: 50%;
+  background: var(--ms-c);
+}
+
+.ms__line-text {
+  min-width: 0;
+}
+
+.ms__line-text em {
+  color: var(--text);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.ms__line--alert .ms__dot {
+  background: var(--due-late);
+}
+
+.ms__line--alert em {
+  color: var(--due-late);
+}
+
+.ms__line--calm .ms__dot {
+  background: var(--success);
+}
+
+.ms__line--info .ms__dot {
+  background: var(--text-4);
+}
+
+/* ── "Sempre entrar em": o interruptor (`controls.css`) ───────────────────── */
 .ms__remember {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-height: 44px;
-  margin-top: 28px;
+  margin-top: 24px;
   padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  border-radius: var(--radius-md);
   color: var(--text-2);
   font-size: 13.5px;
   cursor: pointer;
+  user-select: none;
 }
 
-.ms__remember input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-  cursor: pointer;
+@media (hover: hover) {
+  .ms__remember:hover {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+  }
 }
 
 .ms__remember strong {
@@ -480,12 +628,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 }
 
 .ms__note {
-  margin: 12px 0 0;
+  margin: 8px 0 0;
   color: var(--text-3);
   font-size: 12.5px;
   text-align: center;
 }
 
+/* ── Celular: lista compacta ──────────────────────────────────────────────
+   Ícone, nome, uma linha do que espera e a seta. Os quatro modos e o
+   "Sempre entrar em" cabem em 390 x 664 sem rolar. */
 @media (max-width: 640px) {
   .ms__top {
     padding-left: 16px;
@@ -495,6 +646,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
   .ms__body {
     justify-content: flex-start;
     padding-top: 12px;
+    padding-bottom: 24px;
   }
 
   .ms__hello {
@@ -502,53 +654,89 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
   }
 
   .ms__ask {
-    margin-bottom: 28px;
-    font-size: 15px;
+    margin: 6px 0 20px;
   }
 
   .ms__cards {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px 16px;
-    width: 100%;
-    max-width: 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 440px;
   }
 
   .ms__card {
-    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'plate name chev'
+      'plate ctx chev';
+    align-content: center;
+    gap: 1px 12px;
+    min-height: 60px;
+    padding: 10px 12px;
   }
 
-  /* Três cartões (Board, Marketing e Tudo): o terceiro fica no meio da linha
-     de baixo, não encostado à esquerda com um buraco ao lado. */
-  .ms__cell:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-    justify-self: center;
-    width: calc((100% - 16px) / 2);
+  /* Linha larga: o retorno do toque é escurecer, não encolher (motion.css). */
+  .ms__card:active {
+    transform: none;
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 5%, transparent);
   }
 
-  .ms__plate {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 1;
+  .ms__name {
+    align-self: end;
   }
 
-  .ms__plate :deep(svg) {
-    width: 48px;
-    height: 48px;
+  .ms__kbd {
+    display: none;
   }
 
+  .ms__chev {
+    display: block;
+  }
+
+  /* As linhas viram uma só, separadas por ponto médio, cortada no fim. */
   .ms__ctx {
-    max-width: none;
+    display: block;
+    align-self: start;
+    min-height: 1.35em;
+    overflow: hidden;
+    padding-top: 0;
+    border-top: 0;
+    color: var(--text-3);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ms__line {
+    display: inline;
+  }
+
+  .ms__line + .ms__line::before {
+    content: ' · ';
+    color: var(--text-4);
+  }
+
+  .ms__dot {
+    display: none;
+  }
+
+  .ms__line-text em {
+    color: var(--text-2);
+  }
+
+  .ms__remember {
+    margin-top: 12px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ms__plate,
-  .ms__name {
+  .ms__card,
+  .ms__card::before,
+  .ms__card::after {
     transition: none;
   }
 
-  .ms__card:active .ms__plate {
+  .ms__card:hover,
+  .ms__card:active {
     transform: none;
   }
 }

@@ -15,6 +15,9 @@
 // navegador de mentira em memória), atalhos Alt+número e o texto das
 // boas-vindas de cada modo.
 //
+// 10/12 (direção B na entrada): as linhas de cada cartão da escolha
+// (`mode-context.ts`), só com números que existem e zero virando frase.
+//
 // Uso (de qualquer pasta):
 //   node scripts/harness/nav-catalog.test.mjs
 import test from 'node:test'
@@ -90,6 +93,7 @@ const { buildModeMenu, availableTools, searchableTools, toolForPath, isDefaultIn
 const hotkeys = await loadModule('src/features/modes/mode-hotkeys.ts')
 const welcome = await loadModule('src/features/modes/mode-welcome.ts')
 const tabMode = await loadModule('src/features/modes/tab-mode.ts')
+const context = await loadModule('src/features/modes/mode-context.ts')
 
 // ── Dados ───────────────────────────────────────────────────────────────────
 const QUARTERS = [
@@ -461,4 +465,64 @@ test('Boas-vindas do Financeiro conforme o papel: quem confere notas, quem lê, 
   assert.match(line(finance()), /notas da equipe para conferir e pagar/)
   assert.match(line(finance({ manager: false, marketing: false })), /resumo do ano/)
   assert.match(line(finance({ hasRole: false, manager: false, marketing: true })), /financeiro da ala Marketing/)
+})
+
+// ── Escolha na entrada (direção B, 10/12): o que espera em cada modo ────────
+test('Linhas da escolha: Board pelo modes-summary, atrasado primeiro, zero vira frase', () => {
+  const text = (lines) => (lines ?? []).map(context.lineText)
+  assert.equal(context.boardLines(null), null)
+  assert.deepEqual(text(context.boardLines({ dueToday: 4, overdue: 2 })), ['2 tarefas atrasadas', '4 para hoje'])
+  assert.equal(context.boardLines({ dueToday: 4, overdue: 2 })[0].tone, 'alert')
+  assert.deepEqual(text(context.boardLines({ dueToday: 1, overdue: 0 })), ['1 tarefa para hoje', 'Nada atrasado'])
+  assert.deepEqual(text(context.boardLines({ dueToday: 0, overdue: 1 })), ['1 tarefa atrasada'])
+  assert.deepEqual(text(context.boardLines({ dueToday: 0, overdue: 0 })), ['Tudo em dia'])
+  // Nenhuma linha diz "0 alguma coisa".
+  for (const [d, o] of [[0, 0], [3, 0], [0, 3]]) {
+    for (const t of text(context.boardLines({ dueToday: d, overdue: o }))) assert.ok(!/^0 /.test(t), t)
+  }
+})
+
+test('Linhas da escolha: Marketing (quem aprova, quem não aprova, ainda sem resposta)', () => {
+  const text = (lines) => (lines ?? []).map(context.lineText)
+  assert.equal(context.marketingLines(undefined, 'blurb'), null)
+  assert.deepEqual(text(context.marketingLines(null, 'Aprovações, calendário e acervo')), ['Aprovações, calendário e acervo'])
+  assert.deepEqual(text(context.marketingLines({ awaitingMyApproval: 5, canApprove: false }, 'X')), ['X'])
+  assert.deepEqual(text(context.marketingLines({ awaitingMyApproval: 1, canApprove: true }, 'X')), ['1 peça esperando sua aprovação'])
+  assert.deepEqual(text(context.marketingLines({ awaitingMyApproval: 3, canApprove: true }, 'X')), ['3 peças esperando sua aprovação'])
+  assert.deepEqual(text(context.marketingLines({ awaitingMyApproval: 0, canApprove: true }, 'X')), ['Nada para aprovar'])
+})
+
+test('Linhas da escolha: Financeiro pelos badges do /finance/me, no máximo 3, por urgência', () => {
+  const text = (lines) => (lines ?? []).map(context.lineText)
+  const b = (o = {}) => ({ notesToReview: 0, payablesDueToday: 0, payablesOverdue: 0, myNotesMissing: 0, ...o })
+  const dez = new Date(2026, 11, 10)
+  assert.equal(context.financeLines(null), null)
+  assert.deepEqual(text(context.financeLines(b(), true, dez)), ['Tudo em dia'])
+  assert.deepEqual(text(context.financeLines(b({ notesToReview: 2 }), true, dez)), ['2 notas para conferir', 'Nenhuma conta atrasada'])
+  // Quem só envia nota não tem contas a pagar: nada de "Nenhuma conta atrasada".
+  assert.deepEqual(text(context.financeLines(b({ myNotesMissing: 1 }), false, dez)), ['Sua nota de novembro não foi enviada'])
+  assert.deepEqual(text(context.financeLines(b({ myNotesMissing: 2 }), false, dez)), ['2 notas suas não enviadas'])
+  const busy = context.financeLines(b({ payablesOverdue: 1, notesToReview: 3, payablesDueToday: 2, myNotesMissing: 1 }), true, dez)
+  assert.deepEqual(text(busy), ['1 conta atrasada', '3 notas para conferir', '2 contas vencem hoje'])
+  assert.equal(busy[0].tone, 'alert')
+  assert.equal(busy.length, context.MAX_CONTEXT_LINES)
+  assert.deepEqual(text(context.financeLines(b({ payablesDueToday: 1 }), true, dez)), ['1 conta vence hoje', 'Nenhuma conta atrasada'])
+})
+
+test('Linhas da escolha: modeLines junta as fontes; Tudo sempre tem a sua linha', () => {
+  const text = (lines) => (lines ?? []).map(context.lineText)
+  const data = { summary: null, finance: null, financeLedger: false, marketingFallback: 'Aprovações, calendário e acervo' }
+  // API fora do ar: Board, Marketing e Financeiro sem linha (o cartão continua), Tudo com a dele.
+  assert.equal(context.modeLines('board', data), null)
+  assert.equal(context.modeLines('marketing', data), null)
+  assert.equal(context.modeLines('finance', data), null)
+  assert.deepEqual(text(context.modeLines('all', data)), ['Todas as ferramentas'])
+  const full = { ...data, summary: { board: { dueToday: 0, overdue: 0 }, marketing: null } }
+  assert.deepEqual(text(context.modeLines('board', full)), ['Tudo em dia'])
+  assert.deepEqual(text(context.modeLines('marketing', full)), ['Aprovações, calendário e acervo'])
+  for (const m of ['board', 'marketing', 'finance', 'all']) {
+    for (const t of text(context.modeLines(m, { ...full, finance: { notesToReview: 1, payablesDueToday: 0, payablesOverdue: 0, myNotesMissing: 0 } }))) {
+      assert.ok(!t.includes('—'), `${m}: ${t}`)
+    }
+  }
 })

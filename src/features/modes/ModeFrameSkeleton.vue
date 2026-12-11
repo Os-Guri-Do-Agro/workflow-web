@@ -46,7 +46,7 @@ const ROWS = [64, 52, 58, 46, 0, 60, 48, 70, 54]
     <!-- Computador: topo de sempre. -->
     <div v-else class="mfs__top">
       <img src="/brand/marca.svg" alt="" class="mfs__brand" width="28" height="28" />
-      <span class="mfs__bar mfs__bar--pill" />
+      <span class="mfs__bar mfs__bar--modes" />
       <span class="mfs__bar mfs__bar--pill mfs__bar--wide" />
       <span class="mfs__spacer" />
       <span class="mfs__bar mfs__bar--search" />
@@ -156,6 +156,21 @@ const ROWS = [64, 52, 58, 46, 0, 60, 48, 70, 54]
 
 .mfs__bar--wide {
   width: 120px;
+}
+
+/* O segmentado de modos (`ModeSwitcher`): Board e Tudo com o nome, e só os
+   ícones abaixo de 1180 px, como o de verdade. */
+.mfs__bar--modes {
+  flex: none;
+  width: 180px;
+  height: 34px;
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 1179.98px) {
+  .mfs__bar--modes {
+    width: 92px;
+  }
 }
 
 .mfs__bar--search {

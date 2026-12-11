@@ -2,9 +2,21 @@ import type { ModeId } from '@/config/nav-catalog'
 import type { ModesSummary } from '@/service/user/user-preferences'
 
 /**
- * Linha de contexto ao vivo de cada cartão da escolha (spec central/01, M6).
- * Função pura: `null` = não dá para dizer (contador falhou ou ainda não
- * chegou) e a linha fica vazia, sem erro; o cartão continua.
+ * O que espera por você em cada modo, nos cartões da escolha (spec
+ * central/01, M6; direção B escolhida pelo dono em 10/12). Funções PURAS
+ * (testadas em `scripts/harness/nav-catalog.test.mjs`).
+ *
+ * Regras:
+ * - Só números que a tela já tem: `GET /user/modes-summary` (Board e
+ *   Marketing) e os `badges` do `GET /finance/me` (Financeiro). Nenhuma rota
+ *   nova e nenhum número inventado: sem o dado, a linha não existe.
+ * - `null` = não dá para dizer (contador falhou ou ainda não chegou): o cartão
+ *   fica sem linha, sem erro, e continua escolhível.
+ * - Zero não vira "0 alguma coisa": vira uma frase de "em dia" ("Tudo em dia",
+ *   "Nada para aprovar"). Quando há números e o que é atrasado está zerado, a
+ *   frase calma entra como linha a mais ("Nada atrasado").
+ * - No máximo `MAX_CONTEXT_LINES` linhas, as mais urgentes primeiro. No
+ *   celular as mesmas linhas viram uma só, separadas por ponto médio.
  */
 
 export interface FinanceBadges {
@@ -14,7 +26,24 @@ export interface FinanceBadges {
   myNotesMissing: number
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+/**
+ * - `alert`: atrasado (número e ponto na cor de atraso);
+ * - `count`: algo esperando por você (ponto na cor do modo);
+ * - `calm`: em dia (ponto verde);
+ * - `info`: frase que descreve o modo, sem número (ponto neutro).
+ */
+export type ContextTone = 'alert' | 'count' | 'calm' | 'info'
+
+export interface ContextLine {
+  /** Número em destaque, antes do texto. Sem número, a linha é só o texto. */
+  count?: number
+  text: string
+  tone: ContextTone
+}
+
+export const MAX_CONTEXT_LINES = 3
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
 const MONTHS = [
   'janeiro',
@@ -36,43 +65,80 @@ export function previousMonthName(now: Date = new Date()): string {
   return MONTHS[(now.getMonth() + 11) % 12]!
 }
 
-export function boardLine(board: ModesSummary['board'] | null | undefined): string | null {
+/** A linha como frase ("2 tarefas atrasadas"), para quem precisa de texto puro. */
+export function lineText(line: ContextLine): string {
+  return line.count === undefined ? line.text : `${line.count} ${line.text}`
+}
+
+export function boardLines(board: ModesSummary['board'] | null | undefined): ContextLine[] | null {
   if (!board) return null
   const { dueToday, overdue } = board
-  if (dueToday > 0 && overdue > 0) return `${dueToday} para hoje, ${plural(overdue, 'atrasada', 'atrasadas')}`
-  if (overdue > 0) return `${plural(overdue, 'tarefa atrasada', 'tarefas atrasadas')}`
-  if (dueToday > 0) return `${plural(dueToday, 'tarefa para hoje', 'tarefas para hoje')}`
-  return 'Nada atrasado'
-}
-
-export function marketingLine(marketing: ModesSummary['marketing'] | undefined, fallback: string): string | null {
-  if (marketing === undefined) return null
-  if (!marketing || !marketing.canApprove) return fallback
-  const n = marketing.awaitingMyApproval
-  if (n === 0) return 'Nada esperando sua aprovação'
-  return `${plural(n, 'peça esperando', 'peças esperando')} sua aprovação`
-}
-
-export function financeLine(badges: FinanceBadges | null | undefined, now: Date = new Date()): string | null {
-  if (!badges) return null
-  if (badges.notesToReview > 0) return `${plural(badges.notesToReview, 'nota para conferir', 'notas para conferir')}`
-  if (badges.payablesOverdue > 0) return `${plural(badges.payablesOverdue, 'conta atrasada', 'contas atrasadas')}`
-  if (badges.payablesDueToday > 0) {
-    return badges.payablesDueToday === 1 ? '1 conta vence hoje' : `${badges.payablesDueToday} contas vencem hoje`
+  const lines: ContextLine[] = []
+  if (overdue > 0) lines.push({ count: overdue, text: plural(overdue, 'tarefa atrasada', 'tarefas atrasadas'), tone: 'alert' })
+  if (dueToday > 0) {
+    // Depois de "2 tarefas atrasadas", "4 para hoje" já diz de quê.
+    const text = lines.length ? 'para hoje' : plural(dueToday, 'tarefa para hoje', 'tarefas para hoje')
+    lines.push({ count: dueToday, text, tone: 'count' })
   }
-  if (badges.myNotesMissing === 1) return `Sua nota de ${previousMonthName(now)} ainda não foi enviada`
-  if (badges.myNotesMissing > 1) return `${badges.myNotesMissing} notas suas ainda não foram enviadas`
-  return 'Tudo em dia'
+  if (!lines.length) return [{ text: 'Tudo em dia', tone: 'calm' }]
+  if (overdue === 0) lines.push({ text: 'Nada atrasado', tone: 'calm' })
+  return lines
 }
 
-export function modeLine(
-  mode: ModeId,
-  data: { summary: ModesSummary | null | undefined; finance: FinanceBadges | null | undefined; marketingFallback: string },
-): string | null {
-  if (mode === 'all') return 'Todas as ferramentas'
-  if (mode === 'board') return boardLine(data.summary?.board)
-  if (mode === 'marketing') return marketingLine(data.summary ? data.summary.marketing : undefined, data.marketingFallback)
-  return financeLine(data.finance)
+/**
+ * `undefined` = o resumo ainda não chegou; `null` = sem ala. Quem não aprova
+ * (Editor, Visualizador) vê o que o modo tem: "nada esperando sua aprovação"
+ * seria falso para quem nunca aprova.
+ */
+export function marketingLines(
+  marketing: ModesSummary['marketing'] | undefined,
+  fallback: string,
+): ContextLine[] | null {
+  if (marketing === undefined) return null
+  if (!marketing || !marketing.canApprove) return [{ text: fallback, tone: 'info' }]
+  const n = marketing.awaitingMyApproval
+  if (n === 0) return [{ text: 'Nada para aprovar', tone: 'calm' }]
+  return [{ count: n, text: `${plural(n, 'peça esperando', 'peças esperando')} sua aprovação`, tone: 'count' }]
+}
+
+/**
+ * `ledger` = a pessoa lê lançamentos (tem papel no financeiro). Só então
+ * "Nenhuma conta atrasada" quer dizer alguma coisa: para quem só envia nota,
+ * contas a pagar não existem.
+ */
+export function financeLines(
+  badges: FinanceBadges | null | undefined,
+  ledger = false,
+  now: Date = new Date(),
+): ContextLine[] | null {
+  if (!badges) return null
+  const lines: ContextLine[] = []
+  const { payablesOverdue, notesToReview, payablesDueToday, myNotesMissing } = badges
+  if (payablesOverdue > 0) lines.push({ count: payablesOverdue, text: plural(payablesOverdue, 'conta atrasada', 'contas atrasadas'), tone: 'alert' })
+  if (notesToReview > 0) lines.push({ count: notesToReview, text: plural(notesToReview, 'nota para conferir', 'notas para conferir'), tone: 'count' })
+  if (payablesDueToday > 0) {
+    lines.push({ count: payablesDueToday, text: plural(payablesDueToday, 'conta vence hoje', 'contas vencem hoje'), tone: 'count' })
+  }
+  if (myNotesMissing === 1) lines.push({ text: `Sua nota de ${previousMonthName(now)} não foi enviada`, tone: 'count' })
+  else if (myNotesMissing > 1) lines.push({ count: myNotesMissing, text: 'notas suas não enviadas', tone: 'count' })
+  if (!lines.length) return [{ text: 'Tudo em dia', tone: 'calm' }]
+  if (ledger && payablesOverdue === 0 && lines.length < MAX_CONTEXT_LINES) lines.push({ text: 'Nenhuma conta atrasada', tone: 'calm' })
+  return lines.slice(0, MAX_CONTEXT_LINES)
+}
+
+export interface ModeContextData {
+  summary: ModesSummary | null | undefined
+  finance: FinanceBadges | null | undefined
+  /** Papel no financeiro (lê lançamentos). */
+  financeLedger?: boolean
+  marketingFallback: string
+}
+
+export function modeLines(mode: ModeId, data: ModeContextData, now: Date = new Date()): ContextLine[] | null {
+  if (mode === 'all') return [{ text: 'Todas as ferramentas', tone: 'info' }]
+  if (mode === 'board') return boardLines(data.summary?.board)
+  if (mode === 'marketing') return marketingLines(data.summary ? data.summary.marketing : undefined, data.marketingFallback)
+  return financeLines(data.finance, data.financeLedger ?? false, now)
 }
 
 /** Saudação pela hora e o primeiro nome (sem nome, só a saudação). */

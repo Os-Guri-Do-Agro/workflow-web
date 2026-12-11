@@ -274,6 +274,7 @@ View Transitions API registrado via `::view-transition-*` no reset — ativo se 
 13. **Topo do celular** (spec [13-celular.md](../docs/specs/2026/q4/q4-3/central/13-celular.md), C1): um botão de contexto só (`data-testid="mobile-context"`: placa do modo, nome da empresa e "Modo X") abre a folha "Onde você está" (`shared/MobileContextSheet.vue`, sobre o `BottomSheet`) com modos e empresas. Não pôr de volta o seletor de modo e o de empresa lado a lado no topo do celular. A marca só aparece a partir de 600 px.
 14. **Barra de baixo do celular** (C2): fica por cima do conteúdo e o `main` reserva a altura dela (`.m-main--tabs`). Ao rolar ela sai só por `transform` (`.m-tabs--away`), sem mudar `--shell-bottom-inset`. Tocar na aba aberta volta ao topo.
 15. Pré-carregamento e Desfazer das molduras usam `composables/ux` (`prefetchRoute`, `undoToast`); o `unpinWithUndo` mora em `features/modes/unpin-with-undo.ts`.
+16. **Escolha e seletor (10/12, direção B + segmentado, escolhida pelo dono no protótipo):** em `/modos` cada modo é um cartão com até 3 linhas do que espera lá (`modeLines` em `mode-context.ts`, função pura testada no `nav-catalog.test.mjs`; só `modes-summary` e os `badges` do `/finance/me`, sem número inventado, zero vira frase). No celular (até 640 px) viram lista compacta com as linhas numa só. "Sempre entrar em" é `<input type="checkbox" role="switch">` (desenho em `styles/controls.css`). No topo, o `ModeSwitcher` `full` é um segmentado (`data-mode-seg`, `aria-pressed`, setas andam): trocar de modo é 1 clique; o menu de antes (nova aba, atalhos, "Escolher modo…") abre pelo chevron no fim, que é o `data-testid="mode-switcher"`. Só ícones abaixo de 1180 px (1280 px com os quatro modos); `fill` divide a coluna do Focus. A cor do modo é tinta suave (`ModePlate variant="tint"`). O "Nevo Marketing" do M9 saiu: o segmento aceso diz o modo.
 
 ### Financeiro e notas fiscais (dez/2026)
 
@@ -1191,7 +1192,7 @@ Atalhos globais na página Variables: `/` (foca busca), `N` (abre criação), `E
 ## Como adicionar uma variante de shell nova
 
 1. Crie `core/components/shells/XShell.vue` com `shared/*` e `useAppMode()`: menu = `app.menu`, menu completo = `app.allMenu`, marca = `app.brand`. Nunca copie lista de ferramentas.
-2. No topo, `ModeSwitcher` (`variant="compact"` em tela pequena) e `AppLauncher`; no conteúdo, `<ModeWelcome />` antes do `<slot />`.
+2. No topo, `ModeSwitcher` (segmentado; `fill` numa coluna estreita, `variant="compact"` em tela pequena) e `AppLauncher`; no conteúdo, `<ModeWelcome />` antes do `<slot />`.
 3. Se desenhar o menu da ala na lateral, forneça `SHELL_DRAWS_MARKETING_MENU` (`features/modes/shell-menu.ts`).
 4. Adicione o valor em `ShellVariant` (`plugins/tokens.ts`), a opção no `SettingsView.vue` e o caso no `ActiveShell` do `AppShell.vue`.
 5. Rode `nav-catalog.test.mjs` e `modos-e2e.cjs` (a parte `focus` mostra como conferir uma moldura).

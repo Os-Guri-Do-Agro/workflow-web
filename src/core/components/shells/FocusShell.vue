@@ -170,7 +170,7 @@ const showTasks = computed(() =>
     <!-- Context column -->
     <aside class="context">
       <div class="context-header">
-        <ModeSwitcher />
+        <ModeSwitcher fill />
         <CompanySwitcher variant="full" />
       </div>
       <div class="context-scroll">

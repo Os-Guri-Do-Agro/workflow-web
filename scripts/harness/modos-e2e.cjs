@@ -12,7 +12,8 @@
 //   ac4   aba no Board abre /marketing/cards/<id> (link do sino): a aba vira Marketing e o menu vira o da ala
 //   ac5   no Marketing, "Abrir em nova aba" no Board: a nova abre em / no Board e a primeira continua Marketing
 //   ac6   lançador no Board: fixa QR Codes, aparece em Fixados, fica depois de recarregar e em outro navegador; não vai para o Marketing
-//   ac7   Marketing no desktop em /marketing/aprovacoes: menu da ala com Aprovações acesa, sem a fita, com grupo e marcas
+//   ac7   Marketing no desktop em /marketing/aprovacoes: menu da ala com Aprovações acesa, sem a fita, com grupo e marcas;
+//         o segmento do Marketing aceso no seletor do topo (o "Nevo Marketing" do M9 saiu com o segmentado, 10/12)
 //   ac8   celular 375 no Financeiro: barra com Visão geral, Lançamentos, Notas fiscais e Mais
 //   ac9   Tudo = menu de hoje item a item (Nicolas, Letícia e Luis, que só tem empresa), mais Marketing e Financeiro com acesso
 //   ac10  Ctrl K: "drive" acha o Drive; "modo" lista os comandos de troca, com o atalho de cada um
@@ -29,6 +30,10 @@
 //         da ala, o link para /financeiro/marketing na moldura dela, e a rota fica (não volta para /marketing)
 //   loop  login, F5 em /, F5 em /modos: nada de laço
 //   focus FocusShell lê o menu do modo
+//   seg   seletor do topo segmentado (10/12): um segmento por modo, trocar é 1 clique, setas andam e Enter troca,
+//         só ícones abaixo de 1180 px (nome no title e no aria-label), chevron abre o menu; no Focus ocupa a coluna
+//   fit   escolha (direção B, 10/12): cartões com até 3 linhas do que espera em cada modo no computador; no celular
+//         (390 x 664) lista compacta com os 4 modos e o "Sempre entrar em" (interruptor, role=switch) sem rolar
 //   api   PATCH com id inválido e com 31 fixados = 400; contadores do Board e do Marketing batem com o banco
 //   src   nenhuma lista de ferramentas copiada nas molduras, na paleta e no Modo XP; cópia morta do menu removida
 //   shots prints claro e escuro em 375, 768 e 1440 (prints/modos/)
@@ -383,7 +388,11 @@ async function main() {
       check('ac2', offered.join(',') === 'board,all', 'o seletor oferece Board e Tudo', offered.join(','))
       check('ac2', (await page.locator('[data-action="choose-mode"]').count()) === 0, 'sem "Escolher modo…" (Board e Tudo não são escolha de verdade)')
       await shot(page, 'seletor-so-empresa-1440-light')
-      await page.locator('[data-mode-item="all"]').click()
+      // Trocar de modo é 1 clique no segmento (segmentado do topo, 10/12).
+      await page.keyboard.press('Escape')
+      const segs = await page.locator('[data-mode-seg]').evaluateAll((els) => els.map((e) => e.getAttribute('data-mode-seg')))
+      check('ac2', segs.join(',') === 'board,all', 'o segmentado do topo tem Board e Tudo', segs.join(','))
+      await page.locator('[data-mode-seg="all"]').click()
       await waitFor(async () => (await page.locator('.app-shell-root [data-section="Ferramentas"]').count()) > 0)
       check('ac2', (await modeOf(page)) === 'all', 'trocar para o Tudo mostra o menu completo', (await sections(page)).map((s) => s[0]).join('/'))
       // O `last` vai para a conta (2 s) e para a cópia local: a aba nova abre no Tudo.
@@ -597,7 +606,8 @@ async function main() {
           check('ac7', (await page.locator('.mk-layout__tabs').count()) === 0, 'a fita de abas não aparece')
           check('ac7', (await page.locator('.mk-layout__tools').count()) === 0, 'os atalhos do cabeçalho saem (estão no menu)')
           check('ac7', (await page.locator('.mk-layout__brands').count()) === 1, 'o filtro de marcas continua no cabeçalho')
-          check('ac7', /Nevo Marketing/.test(await page.locator('[data-testid="mode-switcher"]').innerText()), 'o nome ao lado da marca é "Nevo Marketing"')
+          const lit = await page.locator('[data-testid="mode-segments"] [aria-pressed="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-mode-seg')))
+          check('ac7', lit.join() === 'marketing', 'no seletor do topo, o segmento aceso é o do Marketing (só ele)', lit.join(','))
           const s = await sections(page)
           check('ac7', s.map((x) => x[0]).join('/') === 'Produção/Divulgação/Eventos e dinheiro/Base/Atalhos', 'seções da ala, com os atalhos embaixo', s.map((x) => x[0]).join('/'))
           check('ac7', !s.flatMap((x) => x[1]).includes('Financeiro'), 'sem o Financeiro (saiu da ala)')
@@ -853,9 +863,8 @@ async function main() {
       await waitFor(async () => (await page.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
       await sleep(1500)
       check('welcome', (await strip.count()) === 0, 'recarregando, não volta')
-      // Outro modo: outra faixa, com o texto dele.
-      await page.locator('[data-testid="mode-switcher"]').click()
-      await page.locator('[data-mode-item="marketing"]').click()
+      // Outro modo (1 clique no segmento do topo): outra faixa, com o texto dele.
+      await page.locator('[data-mode-seg="marketing"]').click()
       await waitFor(async () => (await strip.count()) > 0 && (await strip.getAttribute('data-mode')) === 'marketing', 12000)
       const mkTitle = await strip.locator('h2').innerText()
       check('welcome', mkTitle === 'Você está no Nevo Marketing', 'no Marketing, as boas-vindas do Marketing', mkTitle)
@@ -1151,6 +1160,133 @@ async function main() {
       check('focus', active === 'mkt-approvals', 'no Marketing, o rail é o da ala com Aprovações acesa', active)
       check('focus', (await page.locator('.mk-layout__tabs').count()) === 0, 'e a fita sai também no Focus')
       await ctx.close()
+    }
+
+    // ── seg ──────────────────────────────────────────────────────────────────
+    // Seletor do topo segmentado (direção escolhida pelo dono em 10/12).
+    if (want('seg')) {
+      const ctx = await newContext({ token: tokens.leticia, financeMe: NO_FINANCE })
+      const page = await openPage(ctx, '/time?modo=board')
+      await waitFor(async () => (await page.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
+      const group = page.locator('[data-testid="mode-segments"]')
+      const segs = await group
+        .locator('[data-mode-seg]')
+        .evaluateAll((els) => els.map((e) => [e.getAttribute('data-mode-seg'), e.getAttribute('aria-pressed'), e.getAttribute('aria-keyshortcuts')]))
+      check('seg', segs.map((s) => s[0]).join(',') === 'board,marketing,all', 'um segmento por modo que a pessoa tem', JSON.stringify(segs))
+      check('seg', segs.filter((s) => s[1] === 'true').map((s) => s[0]).join() === 'board', 'o do modo atual aceso (aria-pressed), só ele', JSON.stringify(segs))
+      check('seg', segs.every((s) => /^Alt\+\d$/.test(s[2] ?? '')), 'cada segmento anuncia o atalho (aria-keyshortcuts)', JSON.stringify(segs))
+      const labels = await group
+        .locator('.mode-seg__label')
+        .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent.trim()))
+      check('seg', labels.join(',') === 'Board,Marketing,Tudo', 'em 1440, ícone e nome em cada segmento', labels.join(','))
+      const box = await group.boundingBox()
+      check('seg', !!box && box.height <= 36, 'o segmentado cabe no topo de 56 px', JSON.stringify(box))
+      await shot(page, 'seletor-segmentado-1440-light')
+      // Teclado: um ponto de Tab (o do modo atual); setas andam sem trocar; Enter troca.
+      await page.locator('[data-mode-seg="board"]').focus()
+      await page.keyboard.press('ArrowRight')
+      const moved = await page.evaluate(() => document.activeElement?.getAttribute('data-mode-seg'))
+      check('seg', moved === 'marketing' && (await modeOf(page)) === 'board', 'seta para a direita leva o foco ao Marketing sem trocar o modo', `${moved} ${await modeOf(page)}`)
+      const tabbable = await group.locator('[data-mode-seg][tabindex="0"]').count()
+      check('seg', tabbable === 1, 'um só segmento no Tab (as setas andam entre eles)', tabbable)
+      await page.keyboard.press('Enter')
+      await waitPath(page, /^\/marketing/)
+      check('seg', (await modeOf(page)) === 'marketing' && pathOf(page).startsWith('/marketing'), 'Enter no segmento troca para o Marketing (vai para a ala)', `${pathOf(page)} ${await modeOf(page)}`)
+      // Trocar é 1 clique: Tudo.
+      await page.locator('[data-mode-seg="all"]').click()
+      await waitPath(page, /^\/$/)
+      check('seg', (await modeOf(page)) === 'all' && pathOf(page) === '/', '1 clique no segmento do Tudo troca o modo (sai da ala para a casa)', `${pathOf(page)} ${await modeOf(page)}`)
+      // O chevron no fim abre o menu de sempre (nova aba, atalhos, escolher).
+      await page.locator('[data-testid="mode-switcher"]').click()
+      await page.locator('[data-testid="mode-menu"]').waitFor()
+      const newTabs = await page.locator('[data-testid="mode-menu"] [data-newtab]').count()
+      check('seg', newTabs === 3, 'o chevron abre o menu com "Abrir em nova aba" de cada modo', newTabs)
+      await page.keyboard.press('Escape')
+      const back = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))
+      check('seg', back === 'mode-switcher', 'Esc fecha o menu e devolve o foco ao chevron', back)
+      // Janela menor que 1180 px: só os ícones, com o nome no title e no aria-label.
+      await page.setViewportSize({ width: 1100, height: 800 })
+      await sleep(300)
+      const narrow = await group.locator('[data-mode-seg]').evaluateAll((els) =>
+        els.map((e) => ({
+          label: Math.round(e.querySelector('.mode-seg__label')?.getBoundingClientRect().width ?? 0),
+          aria: e.getAttribute('aria-label'),
+          title: e.getAttribute('title'),
+        })),
+      )
+      check('seg', narrow.every((s) => s.label === 0 && s.aria && s.title?.startsWith(s.aria)), 'em 1100 px os segmentos ficam só com o ícone (nome no title e no aria-label)', JSON.stringify(narrow))
+      await shot(page, 'seletor-segmentado-1100-light')
+      check('seg', page.errors.length === 0, 'nenhum erro de página', page.errors.join(' | '))
+      await ctx.close()
+      // Focus: o segmentado ocupa a coluna de contexto e divide por igual.
+      const fctx = await newContext({ token: tokens.leticia, financeMe: NO_FINANCE, shell: 'focus' })
+      const fp = await openPage(fctx, '/time?modo=board')
+      await waitFor(async () => (await fp.locator('.context-header [data-testid="mode-segments"]').count()) > 0, 12000)
+      const col = await fp.evaluate(() => {
+        const head = document.querySelector('.context-header').getBoundingClientRect()
+        const sw = document.querySelector('.context-header .mode-switcher').getBoundingClientRect()
+        const widths = [...document.querySelectorAll('.context-header [data-mode-seg]')].map((e) => Math.round(e.getBoundingClientRect().width))
+        return { gap: Math.round(head.width - sw.width), widths }
+      })
+      check('seg', col.gap <= 26 && Math.max(...col.widths) - Math.min(...col.widths) <= 1, 'no Focus o segmentado ocupa a coluna, segmentos da mesma largura', JSON.stringify(col))
+      await shot(fp, 'seletor-segmentado-focus-1440-light')
+      await fctx.close()
+    }
+
+    // ── fit ──────────────────────────────────────────────────────────────────
+    // Escolha na entrada (direção B, 10/12): cartões com o dia; no celular, lista compacta.
+    if (want('fit')) {
+      await cleanPrefs()
+      const ctx = await newContext({ token: tokens.nicolas, financeMe: FINANCE_ME })
+      const page = await openPage(ctx, '/')
+      await cardsShown(page)
+      const fin = await waitFor(async () => {
+        const lines = await page.locator('[data-ctx="finance"] .ms__line').allInnerTexts()
+        return lines.length ? lines.map((l) => l.trim()) : null
+      })
+      check('fit', (fin ?? []).join(' | ') === '2 notas para conferir | Nenhuma conta atrasada', 'Financeiro: as linhas vêm do /finance/me (2 notas; zero atrasada vira frase)', (fin ?? []).join(' | '))
+      const heights = await page.locator('[data-mode-card]').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().height)))])
+      check('fit', heights.length === 1, 'os quatro cartões lado a lado, da mesma altura', heights.join(','))
+      const ring = await page.evaluate(() => {
+        const el = document.activeElement
+        return { card: el?.getAttribute('data-mode-card'), ring: el ? getComputedStyle(el, '::after').opacity : null }
+      })
+      check('fit', !!ring.card && ring.ring === '1', 'o cartão escolhido tem a borda e o anel na cor do modo', JSON.stringify(ring))
+      const sw = page.locator('[data-testid="mode-remember"]')
+      check('fit', (await sw.getAttribute('role')) === 'switch' && (await sw.getAttribute('type')) === 'checkbox', '"Sempre entrar em" é um interruptor (checkbox com role=switch)')
+      const tick = await sw.evaluate((el) => getComputedStyle(el, '::before').borderRightWidth)
+      check('fit', tick === '0px', 'o "v" do checkbox não vaza para o interruptor', tick)
+      await shot(page, 'escolha-cartoes-1440-light')
+      await ctx.close()
+      for (const theme of ['light', 'dark']) {
+        const m = await newContext({ token: tokens.nicolas, width: 390, height: 664, mobile: true, theme, financeMe: FINANCE_ME })
+        const mp = await openPage(m, '/')
+        await cardsShown(mp)
+        await waitFor(async () => (await mp.locator('[data-ctx="board"]').innerText()).trim() !== '', 5000)
+        const r = await mp.evaluate(() => {
+          const rem = document.querySelector('.ms__remember').getBoundingClientRect()
+          const cards = [...document.querySelectorAll('[data-mode-card]')].map((e) => e.getBoundingClientRect())
+          return {
+            cards: cards.length,
+            minH: Math.round(Math.min(...cards.map((c) => c.height))),
+            remBottom: Math.round(rem.bottom),
+            vh: window.innerHeight,
+            scroll: document.documentElement.scrollHeight - window.innerHeight,
+            side: document.documentElement.scrollWidth - window.innerWidth,
+          }
+        })
+        check('fit', r.cards === 4 && r.remBottom <= r.vh && r.scroll <= 0 && r.side <= 0, `390 x 664 (${theme}): os 4 modos e o "Sempre entrar em" cabem sem rolar`, JSON.stringify(r))
+        check('fit', r.minH >= 44, `cartões com alvo de toque de 44 px ou mais (${theme})`, r.minH)
+        const oneLine = await mp
+          .locator('[data-ctx="finance"]')
+          .evaluate((el) => Math.round(el.getBoundingClientRect().height) <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)) + 1)
+        check('fit', oneLine, `no celular o que espera em cada modo é uma linha só (${theme})`)
+        await mp.locator('[data-testid="mode-remember"]').check()
+        check('fit', await mp.locator('[data-testid="mode-remember"]').isChecked(), `o interruptor liga pelo toque (${theme})`)
+        await shot(mp, `escolha-390x664-${theme}`)
+        await m.close()
+      }
+      await cleanPrefs()
     }
 
     // ── src ──────────────────────────────────────────────────────────────────

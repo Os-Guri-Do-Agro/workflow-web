@@ -10,6 +10,10 @@
  * `:where()` deixa a especificidade em zero: a feature que precisa de outro
  * tamanho, ou que esconde o campo para desenhar um switch próprio, ganha sem
  * `!important`. Alto contraste do Windows (`forced-colors`) volta ao nativo.
+ *
+ * Interruptor (dez/2026): `<input type="checkbox" role="switch">` ganha o
+ * desenho de interruptor estilo iOS, depois das regras do checkbox. Primeiro uso: o
+ * "Sempre entrar em" da escolha de modo (`/modos`).
  */
 :where(input[type='checkbox'], input[type='radio']) {
   appearance: none;
@@ -100,9 +104,82 @@
   cursor: not-allowed;
 }
 
+/*
+ * Interruptor estilo iOS: o MESMO <input type="checkbox">, com
+ * `role="switch"` (leitor de tela diz "interruptor, ligado"; `.check()` e
+ * `isChecked()` dos roteiros seguem valendo). Trilho de 34 x 20, bolinha
+ * branca que corre por `transform` e o `--accent` acendendo por opacidade
+ * (só `opacity` e `transform` se movem, spec central/09).
+ *
+ * Tudo aqui vem DEPOIS das regras do checkbox, também com especificidade zero:
+ * empata e ganha pela ordem. O `::before` do checkbox (o "v" e o traço do
+ * meio marcado) é sobrescrito propriedade por propriedade e não vaza; o
+ * fundo de marcado do checkbox também não (quem pinta o ligado é o `::after`).
+ */
+:where(input[type='checkbox'][role='switch']) {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 20px;
+  vertical-align: -5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-3);
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+/* A bolinha. */
+:where(input[type='checkbox'][role='switch'])::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  left: 2px;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  /* Branca nos dois temas, como no iOS. */
+  background: white;
+  box-shadow: var(--shadow-sm);
+  transform: translateX(0);
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+/* O trilho ligado: uma camada do acento por cima do trilho (e da borda). */
+:where(input[type='checkbox'][role='switch'])::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+
+:where(input[type='checkbox'][role='switch']:checked)::before {
+  transform: translateX(14px);
+}
+
+:where(input[type='checkbox'][role='switch']:checked)::after {
+  opacity: 1;
+}
+
+:where(input[type='checkbox'][role='switch']):where(:hover:not(:disabled):not(:checked)) {
+  border-color: var(--accent);
+}
+
+/* Apertar o trilho inteiro encolhe menos que o checkbox de 16 px. */
+:where(input[type='checkbox'][role='switch']):where(:active:not(:disabled)) {
+  transform: scale(0.96);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :where(input[type='checkbox'], input[type='radio']),
-  :where(input[type='checkbox'], input[type='radio'])::before {
+  :where(input[type='checkbox'], input[type='radio'])::before,
+  :where(input[type='checkbox'][role='switch'])::after {
     transition: none;
   }
 }
@@ -114,6 +191,17 @@
   }
 
   :where(input[type='checkbox'], input[type='radio'])::before {
+    content: none;
+  }
+
+  /* O interruptor volta a ser o checkbox nativo, no tamanho dele. */
+  :where(input[type='checkbox'][role='switch']) {
+    width: auto;
+    height: auto;
+    border-radius: 0;
+  }
+
+  :where(input[type='checkbox'][role='switch'])::after {
     content: none;
   }
 }
