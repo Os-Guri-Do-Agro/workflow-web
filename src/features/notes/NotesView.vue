@@ -11,6 +11,7 @@ import { useUiPreferences } from '@/composables/useUiPreferences'
 import { useUiStore } from '@/stores/uiStores'
 import { useToast } from '@/composables/useToast'
 import { getApiErrorMessage } from '@/service/api'
+import { describeLoadError } from '@/lib/load-error'
 import NoteCard from './components/NoteCard.vue'
 import NoteFolderTree from './components/NoteFolderTree.vue'
 import NoteFolderDialog from './components/NoteFolderDialog.vue'
@@ -36,6 +37,8 @@ const filters = computed(() => ({
 }))
 
 const { data: notes, isPending, isError, error, refetch, isFetching } = useNotesList(filters)
+/** Erro honesto (spec central/15, D7): sem conexão, sem acesso ou erro do servidor. */
+const listError = computed(() => (isError.value ? describeLoadError(error.value) : null))
 const { data: folders, isError: foldersError } = useNoteFolders()
 const { togglePin, moveToFolder, createFolder, updateFolder, removeFolder } = useNoteMutations()
 
@@ -281,12 +284,15 @@ function clearFilters() {
         </div>
 
         <EmptyState
-          v-else-if="isError"
-          title="Não foi possível carregar as notas"
-          :description="getApiErrorMessage(error, 'Verifique sua conexão e tente de novo.')"
+          v-else-if="listError"
+          :title="listError.kind === 'offline' ? 'Sem conexão' : 'Não deu para carregar as notas'"
+          :description="listError.description"
+          :data-load-error="listError.kind"
         >
           <template #action>
-            <button type="button" class="notes__create" @click="refetch()">Tentar de novo</button>
+            <button v-if="listError.action === 'retry'" type="button" class="notes__create" @click="refetch()">
+              {{ listError.actionLabel }}
+            </button>
           </template>
         </EmptyState>
 

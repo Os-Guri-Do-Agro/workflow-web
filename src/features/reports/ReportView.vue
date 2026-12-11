@@ -259,14 +259,14 @@ watch(quarterId, (now, before) => {
     </div>
   </div>
 
-  <AppDialog v-model="showSuggestionDialog" label="Sugestão de Melhoria" size="xl">
+  <AppDialog v-model="showSuggestionDialog" label="Sugestão de melhoria" size="xl">
     <div class="suggestion-pad">
       <header class="suggestion-head">
         <span class="suggestion-icon">
           <Sparkles :size="20" />
         </span>
         <div class="suggestion-titles">
-          <h2>Sugestão de Melhoria</h2>
+          <h2>Sugestão de melhoria</h2>
           <p>Revisado por IA</p>
         </div>
         <button

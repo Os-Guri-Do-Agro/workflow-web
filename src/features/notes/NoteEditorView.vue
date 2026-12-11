@@ -28,6 +28,7 @@ import { noteKeys, useNoteFolders, useNoteMutations } from './composables/useNot
 import { useNoteEditor } from './composables/useNoteEditor'
 import { useNoteAutosave } from './composables/useNoteAutosave'
 import { useNoteImmersive } from './composables/useNoteImmersive'
+import { describeLoadError } from '@/lib/load-error'
 import { CONFLICT_BASE, clearNoteDraft, draftDecision, readNoteDraft, textHash, writeNoteDraft } from './note-draft'
 import type { Note } from './types'
 import './styles/note-content.css'
@@ -43,6 +44,15 @@ const savedId = ref<string | null>(null)
 const noteId = computed(() => savedId.value ?? (routeId.value === 'new' ? null : routeId.value))
 
 const { data: note, isLoading, isError, error: loadError, refetch } = useNote(() => routeId.value)
+/** Erro honesto (spec central/15, D7): nota apagada (404) não é "verifique sua conexão". */
+const openError = computed(() =>
+  isError.value
+    ? describeLoadError(loadError.value, {
+        'not-found': { title: 'Essa nota não existe ou foi apagada', actionLabel: 'Voltar para as notas' },
+        forbidden: { title: 'Essa nota não foi compartilhada com você', actionLabel: 'Voltar para as notas' },
+      })
+    : null,
+)
 const { data: folders } = useNoteFolders()
 const { removeNote } = useNoteMutations()
 
@@ -736,13 +746,20 @@ onBeforeUnmount(() => {
       </div>
 
       <EmptyState
-        v-else-if="isError"
+        v-else-if="openError"
         class="note-paper"
-        title="Não foi possível abrir a nota"
-        :description="getApiErrorMessage(loadError, 'Verifique sua conexão e tente de novo.')"
+        :title="openError.kind === 'server' ? 'Não deu para abrir a nota' : openError.title"
+        :description="openError.description"
+        :data-load-error="openError.kind"
       >
         <template #action>
-          <button type="button" class="note-retry" @click="refetch()">Tentar de novo</button>
+          <button
+            type="button"
+            class="note-retry"
+            @click="openError.action === 'retry' ? refetch() : router.push('/notes')"
+          >
+            {{ openError.actionLabel }}
+          </button>
         </template>
       </EmptyState>
 
