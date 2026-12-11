@@ -2,7 +2,7 @@ import type { Socket } from 'socket.io-client'
 import { apiBaseUrl } from '@/service/api'
 import type { AppNotification } from '@/service/inbox/inbox-service'
 import type { TimeEntry, TeamLiveEntry, TeamStoppedPayload } from '@/service/time/time-service'
-import type { SearchHit } from '@/service/ai/ai-service'
+import type { AssistantProposal, SearchHit } from '@/service/ai/ai-service'
 import type { ActivityStatus } from '@/features/tasks/activity-types'
 
 export interface PublicUser {
@@ -150,6 +150,11 @@ export interface AssistantErrorPayload {
   runId: string
   message: string
 }
+/** Ação proposta pelo agente, para a pessoa conferir num cartão (spec central/16, D5). */
+export interface AssistantProposalPayload {
+  runId: string
+  proposal: AssistantProposal
+}
 
 /**
  * Algo mudou na ala Marketing (card, link, campanha...). A API manda para a sala
@@ -197,6 +202,7 @@ export interface RealtimeHandlers {
   assistantTool?: (payload: AssistantToolPayload) => void
   assistantDone?: (payload: AssistantDonePayload) => void
   assistantError?: (payload: AssistantErrorPayload) => void
+  assistantProposal?: (payload: AssistantProposalPayload) => void
   connect?: () => void
   /**
    * Só nas RE-conexões (a primeira não conta). É aqui que se faz catch-up: o
@@ -245,6 +251,7 @@ function bindEvents(target: Socket) {
   fanout<AssistantToolPayload>(target, 'assistant:tool', (h) => h.assistantTool)
   fanout<AssistantDonePayload>(target, 'assistant:done', (h) => h.assistantDone)
   fanout<AssistantErrorPayload>(target, 'assistant:error', (h) => h.assistantError)
+  fanout<AssistantProposalPayload>(target, 'assistant:proposal', (h) => h.assistantProposal)
   fanout<MarketingChangedPayload>(target, 'marketing:changed', (h) => h.marketingChanged)
   fanout<BookingChangedPayload>(target, 'booking:changed', (h) => h.bookingChanged)
 
