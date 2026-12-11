@@ -589,6 +589,11 @@
     display: inline-flex;
     align-items: center;
   }
+
+  /* Seletores (AppSelect compacto tem 36 px): no celular, alvo de 44 px. */
+  .fm-page .app-select__trigger {
+    min-height: 44px;
+  }
 }
 
 /* Retorno imediato ao toque (spec central/09, X1): botões do módulo, do

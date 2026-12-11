@@ -548,6 +548,21 @@ function openMonth(m: string) {
   min-width: 140px;
 }
 
+/* Celular: Marca e Total (pago e a pagar ficam em Lançamentos); a tabela
+   não empurra a página para o lado. */
+@media (max-width: 640px) {
+  .fov-mkt th:nth-child(2),
+  .fov-mkt td:nth-child(2),
+  .fov-mkt th:nth-child(3),
+  .fov-mkt td:nth-child(3) {
+    display: none;
+  }
+
+  .fov-mkt td:first-child {
+    min-width: 0;
+  }
+}
+
 .fov-mkt-note {
   margin: 0;
   padding: 8px 14px 10px;

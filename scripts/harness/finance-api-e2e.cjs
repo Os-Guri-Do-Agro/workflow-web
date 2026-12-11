@@ -458,10 +458,14 @@ async function main() {
   let e1
   {
     const base = { companyId: pet, kind: 'EXPENSE', date: today, description: 'Servidor de dezembro', amountCents: 25000, category: 'Infraestrutura', status: 'PLANNED', dueDate: addDays(today, -1), counterparty: 'Nuvem SA', costCenter: 'Produto' }
-    const forbidden = [['marcel', 403], ['diretoria', 404], ['luis', 404], ['ana', 404]]
-    for (const [who, code] of forbidden) {
+    // Livro único (spec central/14, U8): o Marcel é Leitura na empresa e Editor
+    // da ala, então lança SÓ gasto de marketing (o grupo vem da marca) e a
+    // categoria da empresa é recusada com a frase; a Carla (Visualizadora da
+    // ala) não lança; quem não é de nenhum dos dois segue com 404.
+    const forbidden = [['marcel', 400, /categorias da ala/], ['diretoria', 403, /Visualizador/], ['luis', 404, null], ['ana', 404, null]]
+    for (const [who, code, why] of forbidden) {
       const r = await api(T[who], 'POST', '/finance/entries', base)
-      check('C1', r.status === code, `${who} cria lançamento: ${code}`, msg(r))
+      check('C1', r.status === code && (!why || why.test(msg(r))), `${who} cria lançamento: ${code}`, msg(r))
     }
     const badCat = await api(T.nicolas, 'POST', '/finance/entries', { ...base, category: 'Vendas' })
     const badCc = await api(T.nicolas, 'POST', '/finance/entries', { ...base, costCenter: 'RH' })
@@ -485,7 +489,9 @@ async function main() {
     check('C3', dList.status === 200 && dList.data.total === 0, 'ADMIN sem papel: lista vazia', dList.data?.total)
     for (const who of ['diretoria', 'luis']) {
       const r = await api(T[who], 'GET', `/finance/entries?companyIds=${pet}`)
-      check('C3', r.status === 404, `${who} pede a PetJourney na lista: 404`, msg(r))
+      // A Carla vê o financeiro da ala da PetJourney: 200, mas SÓ lançamento de marketing.
+      const onlyMkt = r.status === 200 && (r.data.items ?? []).every((e) => !!e.marketing) && !(r.data.items ?? []).some((e) => e.id === e1)
+      check('C3', who === 'diretoria' ? onlyMkt : r.status === 404, `${who} pede a PetJourney na lista: ${who === 'diretoria' ? '200 só com Marketing' : '404'}`, msg(r))
       const one = await api(T[who], 'GET', `/finance/entries/${e1}`)
       check('C3', one.status === 404, `${who} abre o lançamento: 404`, msg(one))
     }
@@ -516,7 +522,7 @@ async function main() {
     const trash = await api(T.nicolas, 'GET', '/finance/trash')
     const trashV = await api(T.marcel, 'GET', `/finance/trash?companyIds=${pet}`)
     const fileTrashed = await api(T.marcel, 'GET', `/finance/files/${att.fileId}/download`)
-    check('C7', del.status === 200 && trash.data.items.some((e) => e.id === e1 && e.deletedBy?.id === U.nicolas) && trashV.status === 403 && fileTrashed.status === 404, 'lixeira: some da lista, aparece na lixeira (só MANAGER), anexo some', [del.status, trashV.status, fileTrashed.status])
+    check('C7', del.status === 200 && trash.data.items.some((e) => e.id === e1 && e.deletedBy?.id === U.nicolas) && trashV.status === 200 && !(trashV.data.items ?? []).some((e) => e.id === e1 || !e.marketing) && fileTrashed.status === 404, 'lixeira: some da lista, aparece na lixeira do MANAGER (o Marcel, da ala, só vê a de marketing), anexo some', [del.status, trashV.status, fileTrashed.status])
     const restore = await api(T.nicolas, 'POST', `/finance/entries/${e1}/restore`)
     check('C7', restore.status === 200 && restore.data.id === e1 && !restore.data.deletedAt, 'restaurar', restore.status)
 
@@ -532,7 +538,7 @@ async function main() {
     check('C9', xlsx.status === 200 && xlsx.buf.subarray(0, 2).toString() === 'PK' && /attachment/.test(xlsx.headers.get('content-disposition') ?? ''), 'Excel do período (xlsx)', xlsx.status)
     const xlsxV = await api(T.marcel, 'GET', '/finance/export.xlsx')
     const xlsxD = await api(T.diretoria, 'GET', `/finance/export.xlsx?companyIds=${pet}`)
-    check('C9', xlsxV.status === 200 && xlsxD.status === 404, 'Excel: VIEWER 200, ADMIN sem papel 404', [xlsxV.status, xlsxD.status])
+    check('C9', xlsxV.status === 200 && xlsxD.status === 200, 'Excel: VIEWER 200; a Carla (ala) 200, só com o Marketing', [xlsxV.status, xlsxD.status])
     await db.query(
       `INSERT INTO "FinanceEntry"(id,"companyId",kind,date,description,"amountCents",category,status,"updatedAt")
        SELECT 'e2ebulk' || g, $1, 'EXPENSE', $2, 'carga', 100, 'Outros', 'PAID', now() FROM generate_series(1, 5001) g`,
@@ -551,9 +557,9 @@ async function main() {
   // ── D. Recorrentes ─────────────────────────────────────────────────────────
   {
     const rule = { companyId: pet, kind: 'EXPENSE', description: 'Aluguel', amountCents: 350000, category: 'Aluguel e escritório', dayOfMonth: 31, startMonth: thisMonth }
-    for (const [who, code] of [['marcel', 403], ['diretoria', 404], ['luis', 404]]) {
+    for (const [who, code, why] of [['marcel', 400, /categorias da ala/], ['diretoria', 403, /Visualizador/], ['luis', 404, null]]) {
       const r = await api(T[who], 'POST', '/finance/recurring', rule)
-      check('D1', r.status === code, `${who} cria recorrente: ${code}`, msg(r))
+      check('D1', r.status === code && (!why || why.test(msg(r))), `${who} cria recorrente: ${code}`, msg(r))
     }
     const r1 = await api(T.nicolas, 'POST', '/finance/recurring', rule)
     check('D1', r1.status === 201 && r1.data.monthState === 'LAUNCHED' && !!r1.data.monthEntryId, 'criar a regra já gera o lançamento do mês', r1.data)
@@ -565,7 +571,7 @@ async function main() {
     check('D2', again.status === 200 && count.rows[0].n === 1, 'editar a regra não gera de novo no mesmo mês', count.rows[0])
     const listV = await api(T.marcel, 'GET', '/finance/recurring')
     const listD = await api(T.diretoria, 'GET', `/finance/recurring?companyIds=${pet}`)
-    check('D2', listV.status === 200 && listV.data.items.some((r) => r.id === r1.data.id) && listD.status === 404, 'VIEWER lista; ADMIN sem papel 404', [listV.status, listD.status])
+    check('D2', listV.status === 200 && listV.data.items.some((r) => r.id === r1.data.id) && listD.status === 200 && !(listD.data.items ?? []).some((r) => r.id === r1.data.id), 'VIEWER lista; a Carla (ala) não vê a regra da empresa', [listV.status, listD.status])
     const del = await api(T.nicolas, 'DELETE', `/finance/recurring/${r1.data.id}`)
     const trash = await api(T.nicolas, 'GET', '/finance/trash')
     const kept = await db.query('SELECT count(*)::int AS n FROM "FinanceEntry" WHERE "recurringId"=$1 AND "deletedAt" IS NULL', [r1.data.id])
@@ -610,7 +616,7 @@ async function main() {
     check('F2', sd.status === 200 && sd.data.income === 0 && sd.data.notes === null && sd.data.marketing.length >= 1, 'só ala (Carla): zeros e o total da ala', sd.data?.marketing)
     const sdp = await api(T.diretoria, 'GET', `/finance/summary?companyIds=${pet}`)
     const sl = await api(T.luis, 'GET', `/finance/summary?companyIds=${pet}`)
-    check('F2', sdp.status === 404 && sl.status === 404, 'resumo de empresa sem papel: 404', [sdp.status, sl.status])
+    check('F2', sdp.status === 200 && sdp.data.income === 0 && sl.status === 404, 'resumo da PetJourney: a Carla (ala) não vê a receita da empresa; Luis 404', [sdp.status, sdp.data?.income, sl.status])
     const y = await api(T.marcel, 'GET', `/finance/year?year=${thisMonth.slice(0, 4)}`)
     const assin = y.data?.rows?.find((r) => r.kind === 'INCOME' && r.category === 'Assinaturas')
     const idx = Number(thisMonth.slice(5, 7)) - 1

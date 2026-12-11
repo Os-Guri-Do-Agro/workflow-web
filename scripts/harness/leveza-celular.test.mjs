@@ -41,11 +41,13 @@ await test('vercel.json: assets com cache imutável e regras antigas preservadas
   assert.ok(assets, 'regra de cabeçalho dos assets')
   assert.deepEqual(assets.headers, [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }])
   const sources = vercel.rewrites.map((r) => r.source)
-  assert.deepEqual(sources, ['/agendar/:slug', '/agendar/:slug/:eventSlug', '/assets/(.*)', '/(.*)'])
+  assert.deepEqual(sources, ['/agendar/:slug', '/agendar/:slug/:eventSlug', '/((?!assets/).*)'])
   assert.equal(vercel.rewrites.at(-1).destination, '/index.html')
-  // Asset que não existe (deploy antigo) não pode virar index.html com cache de um ano.
-  const assetRewrite = vercel.rewrites.find((r) => r.source === '/assets/(.*)')
-  assert.equal(assetRewrite.destination, '/assets/$1')
+  // Asset que não existe (deploy antigo) não pode virar index.html com cache de
+  // um ano: o catch-all do SPA não pega /assets/ (10/12: o rewrite de /assets
+  // para ele mesmo não parava a cadeia na Vercel; conferido em produção).
+  const spa = new RegExp(`^${vercel.rewrites.at(-1).source}$`)
+  assert.ok(spa.test('/board') && !spa.test('/assets/index-Abc.js'))
   assert.ok(vercel.headers.some((h) => h.headers.some((x) => x.key === 'Content-Security-Policy')))
   assert.ok(vercel.headers.some((h) => h.headers.some((x) => x.key === 'X-Frame-Options')))
 })

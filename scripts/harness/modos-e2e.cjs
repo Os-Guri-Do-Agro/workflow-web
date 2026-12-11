@@ -1171,6 +1171,9 @@ async function main() {
       const page = await openPage(ctx, '/time?modo=board')
       await waitFor(async () => (await page.locator('.app-shell-root [data-section="Trabalho"]').count()) > 0, 12000)
       const group = page.locator('[data-testid="mode-segments"]')
+      // O segmento do Marketing chega quando o /marketing/me responde (contexto
+      // novo, sem a cópia local do acesso): espera os três antes de conferir.
+      await waitFor(async () => (await group.locator('[data-mode-seg]').count()) >= 3, 10000)
       const segs = await group
         .locator('[data-mode-seg]')
         .evaluateAll((els) => els.map((e) => [e.getAttribute('data-mode-seg'), e.getAttribute('aria-pressed'), e.getAttribute('aria-keyshortcuts')]))

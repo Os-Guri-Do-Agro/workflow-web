@@ -944,6 +944,15 @@ const notFound = computed(() => {
   text-underline-offset: 2px;
 }
 
+/* Celular: alvo de toque de 44 px (a linha do texto continua a mesma). */
+@media (max-width: 640px) {
+  .cp__exp-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
 .cp__spend {
   display: flex;
   flex-wrap: wrap;

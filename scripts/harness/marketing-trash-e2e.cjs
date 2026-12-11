@@ -405,9 +405,10 @@ async function snapshot() {
     await page.goto(`${WEB}/marketing/financeiro?aba=lancamentos&mes=${month}`, { waitUntil: 'networkidle' })
     const row = page.getByText(`${TAG} lançamento`).first()
     await row.click()
+    // Tela única do Financeiro (central/14): o link antigo redireciona, o diálogo
+    // do lançamento tem "Lixeira" e não pergunta antes (o toast traz o Desfazer).
     const fx = page.getByRole('dialog')
-    await fx.getByRole('button', { name: /Mandar para a lixeira/ }).click()
-    await page.getByRole('dialog').filter({ hasText: 'Mandar o lançamento para a lixeira?' }).getByRole('button', { name: 'Mandar para a lixeira' }).click()
+    await fx.getByRole('button', { name: /^Lixeira$/ }).click()
     // Livro único (central/14): a lixeira da ala agora marca o FinanceEntry (a tabela MarketingExpense está congelada)
     const expGone = await waitFor(async () => !!(await q('SELECT "deletedAt" FROM "FinanceEntry" WHERE id=$1', [X.expense.id]))[0]?.deletedAt)
     check(p, expGone, 'lançamento foi para a lixeira pela tela')
