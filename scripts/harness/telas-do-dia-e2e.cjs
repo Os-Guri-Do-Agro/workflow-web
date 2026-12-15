@@ -98,7 +98,7 @@ const PNG = Buffer.from(
   const nicolasId = (await one(`SELECT id FROM "User" WHERE email='nicolas@nevo.test'`)).id
   const monthNumber = new Date().getMonth() + 1
   const month = await one(
-    `SELECT m.id, m."quarterId" FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2`,
+    `SELECT m.id, m."quarterId" FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int`,
     [pet, monthNumber],
   )
   const token = await login('nicolas@nevo.test')

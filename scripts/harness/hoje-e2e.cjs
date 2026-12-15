@@ -172,7 +172,7 @@ async function shot(page, name) {
     return d.toISOString().slice(0, 7)
   })()
   const prevMonthName = MONTHS[Number(prevMonthKey.slice(5, 7)) - 1]
-  const monthPet = (await one(`SELECT m.id FROM "Month" m JOIN "Quarter" qq ON qq.id=m."quarterId" WHERE qq."companyId"=$1 AND m.number=$2`, [C.pet, monthNumber])).id
+  const monthPet = (await one(`SELECT m.id FROM "Month" m JOIN "Quarter" qq ON qq.id=m."quarterId" WHERE qq."companyId"=$1 AND m.number=$2 AND qq.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int`, [C.pet, monthNumber])).id
 
   // ── Cenário ──────────────────────────────────────────────────────────────
   const daily = await one(`SELECT id, "startDate", "endDate" FROM "Event" WHERE title='Daily do time' LIMIT 1`)

@@ -181,7 +181,7 @@ let restore = async () => {}
 
   // 5. Nova tarefa da home vai para o mês atual
   const monthNow = (await db.query(
-    `SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2`,
+    `SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int`,
     [company, new Date().getMonth() + 1],
   )).rows[0].id
   await p.click('.new-btn')

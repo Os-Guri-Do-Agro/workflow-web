@@ -94,7 +94,7 @@ const PNG = Buffer.from(
   const pet = (await one(`SELECT id FROM "Company" WHERE name='PetJourney'`)).id
   const users = Object.fromEntries((await rows(`SELECT id, email FROM "User"`)).map((u) => [u.email.split('@')[0], u.id]))
   const month = await one(
-    `SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2`,
+    `SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int`,
     [pet, new Date().getMonth() + 1],
   )
   const hasNewColumns = !!(await one(

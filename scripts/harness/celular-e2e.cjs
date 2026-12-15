@@ -188,7 +188,7 @@ async function statusOf(db, id) {
       // O mês que o seed preenche é o CORRENTE (seed.mjs, `now.getMonth()`): o
       // nome fixo ("Novembro") quebrava o roteiro a cada virada de mês.
       `SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId"
-       WHERE q."companyId"=$1 AND m.number=$2`,
+       WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int`,
       [company, new Date().getMonth() + 1],
     )
   ).rows[0].id

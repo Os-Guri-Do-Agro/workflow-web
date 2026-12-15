@@ -184,7 +184,7 @@ const itemText = (page) => section(page).locator('.mct__item').allInnerTexts().c
   // Mês corrente de cada empresa (o board do Nevo é por mês).
   const monthNumber = Number(new Intl.DateTimeFormat('en', { timeZone: 'America/Sao_Paulo', month: 'numeric' }).format(new Date()))
   const monthOf = async (companyId) =>
-    (await one(`SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2`, [companyId, monthNumber])).id
+    (await one(`SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int`, [companyId, monthNumber])).id
   const M = { pet: await monthOf(C.pet), emmitec: await monthOf(C.emmitec) }
 
   // Tarefas Em andamento criadas pela API (o seed compartilhado fica como está).

@@ -228,7 +228,7 @@ const pressed = (page, order) => page.locator(`.group-by [data-order="${order}"]
   await db.connect()
   const q = (sql, p) => db.query(sql, p)
   const monthOf = async (company) =>
-    (await q(`SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2`, [company, monthNumber])).rows[0].id
+    (await q(`SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int`, [company, monthNumber])).rows[0].id
   const M = { nevo: await monthOf(C.nevo), pet: await monthOf(C.pet) }
   const rowsOf = async (month, status) =>
     (

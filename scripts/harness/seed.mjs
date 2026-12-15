@@ -55,13 +55,15 @@ for (const c of ['sentia', 'emmitec', 'nevo']) await member('luis', c, 'WORKER')
 await member('ana', 'pet', 'WORKER')
 await member('ana', 'nevo', 'WORKER')
 
+// O trimestre tem ano (spec q4-3/tarefas-com-ano.md): o seed cria o ano corrente de São Paulo.
+const YEAR = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric' }).format(new Date()))
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 const M = {} // M[company][number]
 for (const c of Object.keys(C)) {
   M[c] = {}
   for (let qi = 1; qi <= 4; qi++) {
     const qid = id()
-    await q('INSERT INTO "Quarter"(id,label,"companyId") VALUES ($1,$2,$3)', [qid, 'Q' + qi, C[c]])
+    await q('INSERT INTO "Quarter"(id,label,"companyId",year) VALUES ($1,$2,$3,$4)', [qid, 'Q' + qi, C[c], YEAR])
     for (let k = 0; k < 3; k++) {
       const n = (qi - 1) * 3 + k + 1
       const mid = id()
