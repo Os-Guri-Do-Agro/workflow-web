@@ -1,6 +1,6 @@
 # Notas à vista e Nevo que se atualiza sozinho
 
-- **Status:** Concluída (falta publicar)
+- **Status:** Concluída e em produção (15/12/2026, front 372ff58)
 - **Criada em:** 15/12/2026
 - **Versão:** 1.0
 - **Origem:** depois da publicação das notas v2 (spec [notas-v2-deliciosa.md](notas-v2-deliciosa.md)), o Nicolas disse: "eu não notei diferença nas notas".
@@ -83,3 +83,5 @@ Decisões fora do que a spec previa:
 - Só TROCA DE TELA vira carregamento completo; query e parâmetro da mesma tela não (a nota nova ganha id pelo `router.replace` no meio da digitação).
 - O `vite:preloadError` só recarrega dentro de uma troca de tela (até 3 s depois): o pré-carregamento no hover também dispara o evento, e recarregar por passar o mouse num link seria pior que o erro.
 - Limite conhecido: trocar de nota pela lista lateral não pega a versão nova (é a mesma tela). A primeira publicação disto não ajuda as abas já abertas, que ainda não têm o código.
+
+**Em produção (15/12/2026, ~19h50 UTC, front 372ff58 junto com 094dbea):** `https://nevo.fluviotec.com/version.json` responde `{"id":"mxp3j0x9-c8g9j1"}` com `Cache-Control: no-store, max-age=0`. A partir desta publicação, toda aba aberta passa a receber a versão nova sozinha nos próximos deploys.

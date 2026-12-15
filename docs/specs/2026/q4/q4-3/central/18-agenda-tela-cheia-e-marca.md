@@ -1,6 +1,6 @@
 # 18. Agenda em tela cheia, com a marca de quem agenda
 
-- **Status:** Concluída (falta publicar)
+- **Status:** Concluída e em produção (15/12/2026, API 6ea2d88, front 094dbea)
 - **Criada em:** 15/12/2026
 - **Épico:** [central-de-ferramentas.md](../../../../epicos/central-de-ferramentas.md)
 - **Antes desta:** [03-agendamento-calendly.md](03-agendamento-calendly.md), [06-reuniao-com-o-time.md](06-reuniao-com-o-time.md)
@@ -174,10 +174,20 @@ São 10 colunas, todas com `ADD COLUMN IF NOT EXISTS`.
 
 ## Resultado
 
-Concluída em 15/12/2026, falta publicar.
+Concluída e publicada em 15/12/2026.
+
+**Publicação:**
+1. A migration foi aplicada com `run-prod-migration.mjs` às 19h23 UTC. As 10 colunas foram conferidas por leitura em `information_schema`.
+2. A API 6ea2d88 está em SUCCESS na Railway. O front 094dbea está na Vercel.
+3. O `migrate resolve --applied` da migration ainda não foi rodado. A API não depende dele, mas o `migrate status` lista a migration como pendente até ele rodar.
 
 **Critérios:**
-- **AC1:** atendido no código. `DEFAULT_FRONTEND_URL` e o CORS estão na API, e o redirecionamento 308 está no `vercel.json` (`booking-og-vercel.test.mjs`). A conferência em produção fica para depois da publicação.
+- **AC1:** atendido e conferido em produção.
+  - `srhub.vercel.app/agendar/nicolas` responde 308 para `nevo.fluviotec.com/agendar/nicolas`, e `/reuniao/*` também.
+  - Com `?embed=1`, o srhub responde 200 e não redireciona.
+  - O `og:url` da API (`/public/booking/og/nicolas`) sai com `https://nevo.fluviotec.com/agendar/nicolas`.
+  - A página pública abre em tela cheia a 1440 e 375 px, sem erro de JS, sem 5xx e sem rolagem lateral.
+  - As duas agendas de produção (`nicolas`, `luis`) mostram "Agenda temporariamente indisponível" porque nenhum dos dois anfitriões tem o Google conectado (`accepting` é o Google conectado, regra que esta rodada não mexeu).
 - **AC2 a AC6:** atendidos. `booking-marca-e2e.cjs` dá 91 OK e 0 falhas contra a API real, o storage falso e o banco, nas larguras 375, 768, 1280, 1440 e 1920, nos temas claro e escuro.
 - **AC8:** atendido, no mesmo roteiro (nome, negrito, link, HTML, 81 e 1001 caracteres, `og:title`). O `og:image` é o JPEG do bucket `booking-og`, com 1200x630 declarados e conferidos no arquivo, abaixo de 300 KB; removida a logo, as colunas zeram e o arquivo sai do storage.
 - **AC9:** atendido. O `calendar-pick.test.mjs` dá 7 de 7. Os prints da confirmação foram feitos com Gmail, Hotmail e e-mail de empresa. O `booking-calendly-e2e.cjs` confere as quatro opções e o UID do `.ics`.
@@ -200,3 +210,5 @@ Concluída em 15/12/2026, falta publicar.
 **Follow-ups:**
 - **Bucket `booking-og` em produção:** a API cria o bucket sozinha no primeiro envio de logo. Não deu para conferir se a chave do storage de produção tem permissão de criar bucket. Se não tiver, a logo entra normalmente, a prévia cai na foto e o log mostra `booking.brand_og_failed`. Nesse caso, crie o bucket `booking-og` como público no Supabase.
 - **E-mail de confirmação:** a logo e o nome da agenda no e-mail de confirmação seguem fora do escopo.
+- **Agendas de produção sem Google:** `nicolas` e `luis` só passam a aceitar horário quando o anfitrião conectar o Google em Agendamentos.
+- **Registro da migration:** falta rodar `npx prisma migrate resolve --applied 20261215180000_booking_page_brand`. Neste ambiente a permissão do comando foi negada.
