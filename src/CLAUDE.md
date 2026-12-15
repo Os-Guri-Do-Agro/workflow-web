@@ -730,6 +730,20 @@ features/notes/
 
 Especificações: [épico](../docs/specs/epicos/notas-colaborativas-premium.md) · [P1](../docs/specs/notas-p1-editor-premium.md) · [P2](../docs/specs/notas-p2-compartilhamento.md) · [P3](../docs/specs/notas-p3-edicao-ao-vivo.md) · [P4](../docs/specs/notas-p4-rabisco.md)
 
+### Tarefas com ano (dez/2026)
+
+Spec: [tarefas-com-ano.md](../docs/specs/2026/q4/q4-3/tarefas-com-ano.md).
+
+- **O trimestre tem ano.** A API tem `Quarter.year`, e o ano nasce sob demanda (`ensureYear`) entre 2026 e o ano corrente mais 1. Cada mês de cada ano tem id próprio, então `/tasks/:monthId` continua valendo. O prazo acompanha o mês E o ano: mover de Dezembro de 2026 para Janeiro de 2027 leva 31/12/2026 para 31/01/2027.
+- **Lógica pura:** `features/tasks/task-years.ts` (teste em `scripts/harness/task-years.test.mjs`).
+- **`useNavQuarters()`** devolve `quarters`, só do ano em vista (para a árvore), e `allQuarters`, de todos os anos. Quem calcula o mês corrente ou procura um mês por id usa `allQuarters`. O mês corrente (`current-month.ts`) olha `year` e `number`, nunca só o nome.
+- **Ano em vista:** `useTasksYear`, compartilhado. Ele segue o mês aberto, e o seletor é o `TasksYearPicker` (`data-testid="tasks-year"`, `data-year`, `aria-pressed`). O `localStorage` `tasks.year` só guarda ano diferente do corrente, para a virada não prender o menu.
+- **Chaves do Vue Query:** `['quarters', empresa, ano]` e `['quarters', empresa, 'years']`. Invalidar `['quarters', empresa]` pega as duas.
+- **Rótulos:** o ano aparece sempre no título do quadro ("Janeiro de 2027", `month-title`, setas `month-prev` e `month-next`, que atravessam o ano). No menu, no breadcrumb, no relatório e no cartão do assistente, só fora do ano corrente ("Q1 2027").
+- `dateOnlyInMonth(data, mês, ano?)`.
+- O `AppSelect` aceita `group` nos itens; os meses aparecem agrupados por ano.
+- **Roteiro:** `scripts/harness/tarefas-ano-e2e.cjs`. As buscas de mês por número nos roteiros prendem o ano corrente (`q.year = ...`).
+
 ### Board de tarefas: card, coluna, status e prioridade
 
 Spec: [board-tarefas-redesign.md](../docs/specs/2026/q3/q3-3/board-tarefas-redesign.md) (fatias S0 a S6 entregues).
