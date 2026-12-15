@@ -21,6 +21,7 @@ import type { Editor } from '@tiptap/vue-3'
 import {
   Bold,
   Heading2,
+  Image as ImageIcon,
   Italic,
   KeyboardOff,
   Link as LinkIcon,
@@ -28,6 +29,7 @@ import {
   ListChecks,
   ListOrdered,
   Redo2,
+  SquareSlash,
   Strikethrough,
   Undo2,
 } from 'lucide-vue-next'
@@ -39,7 +41,7 @@ const props = defineProps<{
   active: boolean
 }>()
 
-const emit = defineEmits<{ link: [] }>()
+const emit = defineEmits<{ link: []; image: [] }>()
 
 // ── Onde fica a borda de baixo da área visível ──
 const vv = typeof window !== 'undefined' ? window.visualViewport : null
@@ -111,9 +113,21 @@ interface BarAction {
   run: () => void
 }
 
-// A ordem da D3: o que mais se usa ao anotar no celular vem primeiro.
+/** "/" no cursor (com espaço antes se cair grudado numa palavra): abre o menu de blocos. */
+function openSlash() {
+  const ed = props.editor
+  if (!ed) return
+  const { from } = ed.state.selection
+  const before = from > 1 ? ed.state.doc.textBetween(from - 1, from, '\n', '\n') : ''
+  ed.chain().focus().insertContent(before && !/\s/.test(before) ? ' /' : '/').run()
+}
+
+// A ordem da D3: o que mais se usa ao anotar no celular vem primeiro. O "/"
+// abre na frente porque dá acesso a todo o resto (notas-v2, item 11).
 const actions: BarAction[] = [
+  { key: 'slash', label: 'Inserir bloco', icon: SquareSlash, run: openSlash },
   { key: 'taskList', label: 'Checklist', icon: ListChecks, active: () => is('taskList'), run: () => chain()?.toggleTaskList().run() },
+  { key: 'image', label: 'Imagem', icon: ImageIcon, run: () => emit('image') },
   { key: 'bulletList', label: 'Lista', icon: List, active: () => is('bulletList'), run: () => chain()?.toggleBulletList().run() },
   { key: 'orderedList', label: 'Lista numerada', icon: ListOrdered, active: () => is('orderedList'), run: () => chain()?.toggleOrderedList().run() },
   { key: 'heading', label: 'Título', icon: Heading2, active: () => is('heading', { level: 2 }), run: () => chain()?.toggleHeading({ level: 2 }).run() },

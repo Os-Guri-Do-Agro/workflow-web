@@ -8,7 +8,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
-  ChevronLeft, ImagePlus, Loader2, MoreHorizontal, Palette, Smile, Sparkles, Trash2, X,
+  ChevronLeft, ClipboardCopy, FileDown, History, ImagePlus, Keyboard, Loader2, MoreHorizontal, Palette, Printer, Search,
+  Smile, Sparkles, Trash2, X,
 } from 'lucide-vue-next'
 import { NOTE_COLORS, NOTE_EMOJIS } from '../note-palette'
 
@@ -18,6 +19,8 @@ const props = defineProps<{
   coverImage: string
   canDelete: boolean
   improving: boolean
+  /** Só leitura: some o que edita, ficam buscar, markdown e atalhos. */
+  canEdit?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -26,6 +29,12 @@ const emit = defineEmits<{
   'update:coverImage': [string]
   improve: []
   remove: []
+  find: []
+  copyMarkdown: []
+  downloadMarkdown: []
+  shortcuts: []
+  exportPdf: []
+  history: []
 }>()
 
 const EMOJIS = NOTE_EMOJIS
@@ -48,6 +57,32 @@ function toggle() {
 function show() {
   open.value = true
   view.value = 'root'
+  void nextTick(() => items()[0]?.focus())
+}
+
+const editable = computed(() => props.canEdit !== false)
+
+/** Itens da vista aberta, para as setas do teclado. */
+function items(): HTMLElement[] {
+  return Array.from(root.value?.querySelectorAll<HTMLElement>('.meta__panel button:not(:disabled)') ?? [])
+}
+
+function onPanelKeydown(event: KeyboardEvent) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const list = items()
+  if (!list.length) return
+  event.preventDefault()
+  const at = list.indexOf(document.activeElement as HTMLElement)
+  let i = 0
+  if (event.key === 'ArrowDown') i = (at + 1) % list.length
+  else if (event.key === 'ArrowUp') i = (at - 1 + list.length) % list.length
+  else if (event.key === 'End') i = list.length - 1
+  list[i]?.focus()
+}
+
+function pick(action: () => void) {
+  action()
+  close(false)
 }
 
 function close(focusTrigger = true) {
@@ -102,7 +137,8 @@ function applyCover() {
       type="button"
       class="meta__trigger"
       :class="{ 'meta__trigger--on': hasMeta }"
-      aria-label="Propriedades da nota"
+      aria-label="Mais opções da nota"
+      data-testid="note-meta-trigger"
       aria-haspopup="menu"
       :aria-expanded="open"
       @click="toggle"
@@ -110,8 +146,9 @@ function applyCover() {
       <MoreHorizontal :size="17" />
     </button>
 
-    <div v-if="open" class="meta__panel" role="menu">
+    <div v-if="open" class="meta__panel" role="menu" aria-label="Opções da nota" @keydown="onPanelKeydown">
       <template v-if="view === 'root'">
+        <template v-if="editable">
         <button type="button" class="meta__row" role="menuitem" @click="view = 'emoji'">
           <span class="meta__row-icon"><Smile :size="15" /></span>
           <span>Emoji</span>
@@ -132,8 +169,39 @@ function applyCover() {
         </button>
 
         <span class="meta__sep" />
+        </template>
+
+        <button type="button" class="meta__row" role="menuitem" data-testid="note-meta-find" @click="pick(() => emit('find'))">
+          <span class="meta__row-icon"><Search :size="15" /></span>
+          <span>Buscar na nota</span>
+          <kbd class="meta__kbd">Ctrl+F</kbd>
+        </button>
+        <button type="button" class="meta__row" role="menuitem" data-testid="note-meta-copy-md" @click="pick(() => emit('copyMarkdown'))">
+          <span class="meta__row-icon"><ClipboardCopy :size="15" /></span>
+          <span>Copiar como Markdown</span>
+        </button>
+        <button type="button" class="meta__row" role="menuitem" data-testid="note-meta-download-md" @click="pick(() => emit('downloadMarkdown'))">
+          <span class="meta__row-icon"><FileDown :size="15" /></span>
+          <span>Baixar .md</span>
+        </button>
+        <button type="button" class="meta__row" role="menuitem" data-testid="note-menu-pdf" @click="pick(() => emit('exportPdf'))">
+          <span class="meta__row-icon"><Printer :size="15" /></span>
+          <span>Exportar PDF</span>
+        </button>
+        <button type="button" class="meta__row" role="menuitem" data-testid="note-menu-history" @click="pick(() => emit('history'))">
+          <span class="meta__row-icon"><History :size="15" /></span>
+          <span>Histórico de versões</span>
+        </button>
+        <button type="button" class="meta__row" role="menuitem" data-testid="note-meta-shortcuts" @click="pick(() => emit('shortcuts'))">
+          <span class="meta__row-icon"><Keyboard :size="15" /></span>
+          <span>Atalhos e markdown</span>
+          <kbd class="meta__kbd">Ctrl+/</kbd>
+        </button>
+
+        <span v-if="editable" class="meta__sep" />
 
         <button
+          v-if="editable"
           type="button" class="meta__row" role="menuitem" :disabled="improving"
           @click="emit('improve'); close(false)"
         >
@@ -149,7 +217,7 @@ function applyCover() {
           @click="emit('remove'); close(false)"
         >
           <span class="meta__row-icon"><Trash2 :size="15" /></span>
-          <span>Excluir nota</span>
+          <span>Mover para a lixeira</span>
         </button>
       </template>
 
@@ -317,6 +385,23 @@ function applyCover() {
 
 .meta__row--danger .meta__row-icon {
   color: var(--err);
+}
+
+.meta__kbd {
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs, 4px);
+  background: var(--surface);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.meta__row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .meta__row-value {

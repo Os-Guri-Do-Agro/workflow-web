@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Barra superior do editor: voltar, estado do salvamento, contadores, fixar,
- * modo imersivo e o slot de ações (menu de propriedades).
+ * Barra superior do editor: voltar, estado do salvamento, sumário (slot
+ * `tools`, só na tela estreita), fixar, modo imersivo e o slot de ações (menu
+ * da nota). A contagem de palavras mora no rodapé (notas-v2, item 10).
  *
  * O título não vive aqui - ele é o primeiro elemento do papel, como em Bear e
  * Craft. Esta barra existe só para o que é meta.
@@ -24,8 +25,6 @@ defineProps<{
   pinning: boolean
   immersive: boolean
   isNew: boolean
-  wordCount: number
-  charCount: number
   /** Dono da nota vê o botão Compartilhar. */
   canShare: boolean
   /** Só o dono fixa (a API recusa os outros; o botão sempre falhava para eles). */
@@ -81,11 +80,7 @@ const phone = usePhoneViewport()
         <span v-if="!phone">Compartilhar</span>
       </button>
 
-      <span class="note-header__count">
-        {{ wordCount }} {{ wordCount === 1 ? 'palavra' : 'palavras' }}
-        <span class="note-header__count-sep">·</span>
-        {{ charCount }}
-      </span>
+      <slot name="tools" />
 
       <button
         v-if="!isNew && canPin"
@@ -174,18 +169,6 @@ const phone = usePhoneViewport()
   outline-offset: 1px;
 }
 
-.note-header__count {
-  margin-right: 6px;
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.note-header__count-sep {
-  margin: 0 3px;
-}
-
 .note-header__icon {
   display: inline-flex;
   align-items: center;
@@ -224,12 +207,6 @@ const phone = usePhoneViewport()
 .note-header__icon:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-@media (max-width: 720px) {
-  .note-header__count {
-    display: none;
-  }
 }
 
 /* Celular: uma linha de alvos de 44px (o "…" das propriedades segue a mesma

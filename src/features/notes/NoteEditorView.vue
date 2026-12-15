@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
+import { useElementSize } from '@vueuse/core'
 import { EditorContent } from '@tiptap/vue-3'
 import { DragHandle } from '@tiptap/extension-drag-handle-vue-3'
 import { GripVertical, Plus, X } from 'lucide-vue-next'
@@ -18,14 +19,24 @@ import TipTapToolbar from '@/components/ui/TipTapToolbar.vue'
 import NoteHeader from './components/NoteHeader.vue'
 import NoteMetaMenu from './components/NoteMetaMenu.vue'
 import NoteBubbleMenu from './components/NoteBubbleMenu.vue'
-import NoteSlashMenu from './components/NoteSlashMenu.vue'
+import NoteSuggestMenu from './components/NoteSuggestMenu.vue'
 import NoteShareDialog from './components/NoteShareDialog.vue'
 import NoteKeyboardBar from './components/NoteKeyboardBar.vue'
+import NoteFindBar from './components/NoteFindBar.vue'
+import NoteToc from './components/NoteToc.vue'
+import NoteInsertDialog from './components/NoteInsertDialog.vue'
+import NoteShortcutsDialog from './components/NoteShortcutsDialog.vue'
+import NoteHistoryDialog from './components/NoteHistoryDialog.vue'
+import NoteBacklinks from './components/NoteBacklinks.vue'
+import NoteQuickSwitcher from './components/NoteQuickSwitcher.vue'
+import { printNote } from './note-print'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { useShellChrome } from '@/composables/useShellChrome'
 import { useNote } from './composables/useNote'
-import { noteKeys, useNoteFolders, useNoteMutations } from './composables/useNotes'
-import { useNoteEditor } from './composables/useNoteEditor'
+import { noteKeys, useNoteFolders, useNotesList, useNoteTrashActions } from './composables/useNotes'
+import { useNoteEditor, type NoteDialog, type TocItem } from './composables/useNoteEditor'
+import { NOTE_VIEW_CONTEXT } from './note-view-context'
+import { readingStats } from './note-reading'
 import { useNoteAutosave } from './composables/useNoteAutosave'
 import { useNoteImmersive } from './composables/useNoteImmersive'
 import { describeLoadError } from '@/lib/load-error'
@@ -54,7 +65,8 @@ const openError = computed(() =>
     : null,
 )
 const { data: folders } = useNoteFolders()
-const { removeNote } = useNoteMutations()
+// Apagar manda para a lixeira (30 dias, com Desfazer no aviso): spec notas v2, Parte B.
+const { trash } = useNoteTrashActions()
 
 const title = ref('')
 const content = ref('')
@@ -68,9 +80,9 @@ const pinning = ref(false)
 const improving = ref(false)
 const newTag = ref('')
 const hydratedId = ref<string | null>(null)
-const confirmDelete = ref(false)
 const confirmImprove = ref(false)
 const shareOpen = ref(false)
+const historyOpen = ref(false)
 const titleEl = ref<HTMLTextAreaElement | null>(null)
 
 /** Nível do usuário sobre esta nota. Convidado VIEW não edita. */
@@ -253,13 +265,140 @@ const {
 })
 
 // O editor é criado depois do autosave porque cada alteração dele marca a nota
-// como suja. A configuração das extensões vive em `useNoteEditor`.
-const { editor, slash } = useNoteEditor({
+// como suja. A configuração das extensões vive em `useNoteEditor` (a lista
+// única fica em `extensions/note-extensions.ts`).
+const {
+  editor,
+  menus,
+  ui,
+  toc,
+  loadFailed: editorLoadFailed,
+  retryLoad: retryEditorLoad,
+  actions: editorActions,
+  insertVideo,
+  insertImageUrl,
+  saveMath,
+  taskById,
+} = useNoteEditor({
+  noteId,
   onUpdate: (html) => {
     content.value = html
     markDirty()
   },
 })
+
+// ── O que as NodeViews leem da tela (chips, imagem, sumário) ─────────────────
+const { data: allNotes } = useNotesList({})
+const noteById = computed(() => (allNotes.value ? new Map(allNotes.value.map((n) => [n.id, n])) : null))
+
+/** Rola a área da nota até o título, sem tirar o foco de quem clicou. */
+function scrollToHeading(item: TocItem) {
+  const ed = editor.value
+  const box = scrollEl.value
+  if (!ed || !box) return
+  const dom = ed.view.nodeDOM(item.pos) as HTMLElement | null
+  if (!dom?.getBoundingClientRect) return
+  const offset = immersive.value ? 96 : 16
+  const top = box.scrollTop + dom.getBoundingClientRect().top - box.getBoundingClientRect().top - offset
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  box.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
+  activeHeading.value = item.id
+}
+
+provide(NOTE_VIEW_CONTEXT, { readOnly, taskById, noteById, toc, scrollToHeading })
+
+// ── Sumário (spec notas-v2, item 9) ─────────────────────────────────────────
+// Coluna à direita quando a página tem largura para o papel (72ch) e ela;
+// abaixo disso, o botão "Sumário" no topo. Só com 3 títulos ou mais.
+const pageEl = ref<HTMLElement | null>(null)
+const { width: pageWidth } = useElementSize(pageEl)
+const showToc = computed(() => toc.value.length >= 3 && !isLoading.value && !isError.value)
+const tocAsRail = computed(() => showToc.value && pageWidth.value >= 1180 && !phone.value)
+const activeHeading = ref<string | null>(null)
+
+let tocRaf = 0
+function trackActiveHeading() {
+  cancelAnimationFrame(tocRaf)
+  tocRaf = requestAnimationFrame(() => {
+    const ed = editor.value
+    const box = scrollEl.value
+    if (!ed || !box || !showToc.value) return
+    const limit = box.getBoundingClientRect().top + (immersive.value ? 110 : 90)
+    let current: string | null = null
+    for (const item of toc.value) {
+      const dom = ed.view.nodeDOM(item.pos) as HTMLElement | null
+      if (!dom?.getBoundingClientRect) continue
+      if (dom.getBoundingClientRect().top <= limit) current = item.id
+      else break
+    }
+    activeHeading.value = current ?? toc.value[0]?.id ?? null
+  })
+}
+watch(toc, trackActiveHeading)
+
+// ── Buscar e substituir, ajuda, link (spec notas-v2, itens 7 e 8) ───────────
+const findOpen = ref(false)
+const replaceOpen = ref(false)
+const findBar = ref<InstanceType<typeof NoteFindBar> | null>(null)
+const shortcutsOpen = ref(false)
+
+function openFind(withReplace: boolean) {
+  if (!editor.value) return
+  if (withReplace && canEdit.value) replaceOpen.value = true
+  if (findOpen.value) void findBar.value?.focusFind()
+  else findOpen.value = true
+}
+
+// ── Markdown (spec notas-v2, item 2) ────────────────────────────────────────
+function noteMarkdown(): string {
+  const body = (editor.value?.getMarkdown() ?? '').trim()
+  const heading = title.value.trim()
+  return `${heading ? `# ${heading}\n\n` : ''}${body}\n`
+}
+
+function fileSlug(text: string): string {
+  const slug = text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+  return slug || 'nota'
+}
+
+async function copyMarkdown() {
+  if (!editor.value) return
+  try {
+    await navigator.clipboard.writeText(noteMarkdown())
+    success('Markdown copiado')
+  } catch {
+    showError('Não deu para copiar. Use "Baixar .md".')
+  }
+}
+
+function downloadMarkdown() {
+  if (!editor.value) return
+  const blob = new Blob([noteMarkdown()], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${fileSlug(title.value)}.md`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// ── Diálogos do "/" (vídeo, imagem por link, fórmula) ──────────────────────
+function submitDialog(dialog: NoteDialog, value: string): string | null {
+  const max = editor.value?.state.doc.content.size ?? 0
+  const pos = Math.min(dialog.pos, max)
+  if (dialog.kind === 'video') return insertVideo(value, pos)
+  if (dialog.kind === 'imageUrl') return insertImageUrl(value, pos)
+  saveMath({ ...dialog, pos }, value)
+  return null
+}
 
 // ── Celular (spec v2-celular-roadmap-notas, D3) ─────────────────────────────
 // Com o editor em foco no celular: a toolbar do topo não existe (nem sem foco:
@@ -352,6 +491,9 @@ if (typeof window !== 'undefined' && window.visualViewport) {
 
 const wordCount = computed(() => editor.value?.storage.characterCount?.words() ?? 0)
 const charCount = computed(() => editor.value?.storage.characterCount?.characters() ?? 0)
+/** Rodapé: palavras, tempo de leitura e caracteres (spec notas-v2, item 10). */
+const stats = computed(() => readingStats(wordCount.value))
+const charLabel = computed(() => `${new Intl.NumberFormat('pt-BR').format(charCount.value)} ${charCount.value === 1 ? 'caractere' : 'caracteres'}`)
 
 function isAxiosConflict(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 409
@@ -536,47 +678,84 @@ async function runImprove() {
   }
 }
 
+/** Vai para a lixeira na hora; o aviso tem Desfazer, que reabre a nota. */
 async function handleDelete() {
   if (!noteId.value) return
-  try {
-    const id = noteId.value
-    await removeNote.mutateAsync(id)
+  const id = noteId.value
+  if (await trash({ id, title: title.value }, { onUndone: () => void router.push(`/notes/${id}`) })) {
     clearNoteDraft(id)
-    confirmDelete.value = false
-    success('Nota excluída')
     await router.push('/notes')
-  } catch (err) {
-    showError(getApiErrorMessage(err, 'Não foi possível excluir a nota'))
   }
 }
 
+/** Versão restaurada pelo Histórico: o editor recarrega com ela, mantendo o nível de acesso de quem está aqui. */
+function onVersionRestored(restored: Note) {
+  clearNoteDraft(restored.id)
+  hydratedId.value = null
+  hydrate({ ...(note.value ?? restored), ...restored, accessLevel: accessLevel.value }, { recoverDraft: false })
+}
+
+function exportPdf() {
+  void printNote({ title: title.value, html: content.value, emoji: emoji.value, updatedAt: note.value?.updatedAt })
+}
+
 // ── Ações da toolbar fixa do header ──────────────────────────────────────────
-// A toolbar dá as opções fáceis sem exigir "/". Link e imagem por URL (mesmo
-// padrão do slash menu); a seleção continua tendo o bubble menu com input inline.
+// A toolbar dá as opções fáceis sem exigir "/". Com texto selecionado, o link
+// é editado no bubble menu; sem seleção (e no celular), pelo prompt de sempre.
+// A imagem abre o seletor de arquivos e sobe para o Drive.
 function toolbarLink() {
-  if (!editor.value) return
-  const previous = editor.value.getAttributes('link').href ?? ''
+  const ed = editor.value
+  if (!ed) return
+  if (!ed.state.selection.empty && !phone.value) {
+    ui.linkRequest += 1
+    return
+  }
+  const previous = ed.getAttributes('link').href ?? ''
   const url = window.prompt('Endereço do link:', previous)
   if (url === null) return
-  const chain = editor.value.chain().focus().extendMarkRange('link')
-  if (url.trim()) chain.setLink({ href: url.trim() }).run()
-  else chain.unsetLink().run()
+  const href = url.trim()
+  const chain = ed.chain().focus().extendMarkRange('link')
+  if (!href) chain.unsetLink().run()
+  else if (ed.state.selection.empty && !ed.isActive('link')) {
+    chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run()
+  } else chain.setLink({ href }).run()
 }
 
 function toolbarImage() {
-  const url = window.prompt('URL da imagem:')
-  if (url?.trim()) editor.value?.chain().focus().setImage({ src: url.trim() }).run()
+  const ed = editor.value
+  if (ed) editorActions.pickImage(ed.state.selection.from)
 }
 
 function toolbarTable() {
   editor.value?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
 }
 
-/** Ctrl+S grava na hora; a página inteira responde, não só o corpo do editor. */
+/**
+ * Atalhos da página inteira (não só do corpo do editor): Ctrl+S grava na hora,
+ * Ctrl+F busca, Ctrl+H (ou Ctrl+Alt+F) busca e substitui, Ctrl+K edita o link
+ * da seleção e Ctrl+/ abre a ajuda. Com outro diálogo aberto, nada disso.
+ */
 function onKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+  if (!(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
+  const key = event.key.toLowerCase()
+  if (key === 's') {
     event.preventDefault()
     void flush()
+    return
+  }
+  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+  if (key === 'f' && !event.shiftKey) {
+    event.preventDefault()
+    openFind(event.altKey)
+  } else if (key === 'h' && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    openFind(true)
+  } else if (key === '/') {
+    event.preventDefault()
+    shortcutsOpen.value = true
+  } else if (key === 'k' && editor.value?.view.hasFocus() && canEdit.value) {
+    event.preventDefault()
+    toolbarLink()
   }
 }
 
@@ -653,6 +832,7 @@ onBeforeUnmount(() => {
   // Saiu da tela (inclusive sem rede, com a gravação falhando): o texto fica.
   persistDraftNow()
   if (blurTimer) clearTimeout(blurTimer)
+  cancelAnimationFrame(tocRaf)
   // Saiu da nota com o teclado aberto: a tab bar não pode ficar presa fora.
   showTabbar('note-editor')
 })
@@ -665,7 +845,7 @@ onBeforeUnmount(() => {
     z-index daqui de dentro passa por cima da topbar.
   -->
   <Teleport to="body" :disabled="!immersive">
-  <div class="note-page" :class="{ 'note-page--immersive': immersive }">
+  <div ref="pageEl" class="note-page" :class="{ 'note-page--immersive': immersive }">
     <!-- Região fixa: header + toolbar não rolam com o conteúdo. -->
     <div class="note-topbar glass">
       <NoteHeader
@@ -676,8 +856,6 @@ onBeforeUnmount(() => {
         :pinning="pinning"
         :immersive="immersive"
         :is-new="!noteId"
-        :word-count="wordCount"
-        :char-count="charCount"
         :can-share="isOwner && !!noteId"
         :can-pin="isOwner && !!noteId"
         :read-only="readOnly"
@@ -687,19 +865,28 @@ onBeforeUnmount(() => {
         @toggle-immersive="toggleImmersive"
         @share="shareOpen = true"
       >
+        <template #tools>
+          <NoteToc v-if="showToc && !tocAsRail" variant="menu" :items="toc" :active-id="activeHeading" @go="scrollToHeading" />
+        </template>
         <template #actions>
           <NoteMetaMenu
-            v-if="canEdit"
             :emoji="emoji"
             :note-color="noteColor"
             :cover-image="coverImage"
             :can-delete="isOwner && !!noteId"
+            :can-edit="canEdit"
             :improving="improving"
             @update:emoji="setMeta('emoji', $event)"
             @update:note-color="setMeta('noteColor', $event)"
             @update:cover-image="setMeta('coverImage', $event)"
             @improve="confirmImprove = true"
-            @remove="confirmDelete = true"
+            @remove="handleDelete"
+            @history="historyOpen = true"
+            @export-pdf="exportPdf"
+            @find="openFind(false)"
+            @copy-markdown="copyMarkdown"
+            @download-markdown="downloadMarkdown"
+            @shortcuts="shortcutsOpen = true"
           />
         </template>
       </NoteHeader>
@@ -719,7 +906,16 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div ref="scrollEl" class="note-scroll">
+    <div class="note-body">
+    <NoteFindBar
+      v-if="editor"
+      ref="findBar"
+      v-model:open="findOpen"
+      v-model:replace="replaceOpen"
+      :editor="editor"
+      :read-only="!canEdit"
+    />
+    <div ref="scrollEl" class="note-scroll" @scroll.passive="trackActiveHeading">
       <div v-if="conflict" class="note-conflict" role="alert">
         <p>
           <strong>Esta nota mudou em outro lugar enquanto você escrevia.</strong>
@@ -763,7 +959,8 @@ onBeforeUnmount(() => {
         </template>
       </EmptyState>
 
-      <article v-else class="note-paper">
+      <div v-else class="note-grid">
+      <article class="note-paper">
         <img v-if="coverImage" :src="coverImage" alt="" class="note-cover" />
 
         <div class="note-title-row">
@@ -822,18 +1019,45 @@ onBeforeUnmount(() => {
         </div>
 
         <div
+          v-if="editorLoadFailed"
+          class="note-editor-error"
+          role="alert"
+          data-testid="note-editor-load-error"
+        >
+          <p>Não deu para carregar o editor. Nada foi alterado na nota.</p>
+          <button type="button" class="note-retry" @click="retryEditorLoad()">Tentar de novo</button>
+        </div>
+        <div
+          v-else
           class="note-prose"
           :style="noteColor ? { '--note-accent': noteColor } : undefined"
           :class="{ 'note-prose--accent': !!noteColor }"
         >
-          <EditorContent :editor="editor" />
+          <EditorContent v-if="editor" :editor="editor" />
+          <Skeleton v-else type="block" height="240px" />
         </div>
+        <NoteBacklinks v-if="noteId" :note-id="noteId" />
       </article>
+      <aside v-if="tocAsRail" class="note-toc-rail">
+        <NoteToc variant="rail" :items="toc" :active-id="activeHeading" @go="scrollToHeading" />
+      </aside>
+      </div>
+    </div>
     </div>
 
+    <footer v-if="editor && !isLoading && !isError && !keyboardBarActive" class="note-footer" data-testid="note-footer">
+      <span>{{ stats.label }}</span>
+      <span class="note-footer__sep" aria-hidden="true">·</span>
+      <span>{{ charLabel }}</span>
+    </footer>
+
     <template v-if="canEdit">
-      <NoteBubbleMenu :editor="editor" />
-      <NoteSlashMenu :state="slash" @hover="slash.index = $event" />
+      <NoteBubbleMenu :editor="editor" :link-request="ui.linkRequest" />
+      <NoteSuggestMenu :state="menus.slash" @hover="menus.slash.index = $event" :width="320" hint />
+      <NoteSuggestMenu :state="menus.mention" @hover="menus.mention.index = $event" />
+      <NoteSuggestMenu :state="menus.task" @hover="menus.task.index = $event" :width="360" />
+      <NoteSuggestMenu :state="menus.note" @hover="menus.note.index = $event" :width="340" />
+      <NoteSuggestMenu :state="menus.emoji" @hover="menus.emoji.index = $event" :width="260" />
       <!-- A alça aparece no hover e arrasta com o mouse; no toque ela só
            atrapalhava o cursor (aparecia ao tocar e não arrastava). -->
       <DragHandle v-if="editor && !phone" :editor="editor" class="note-drag">
@@ -844,18 +1068,12 @@ onBeforeUnmount(() => {
         :editor="editor"
         :active="keyboardBarActive"
         @link="toolbarLink"
+        @image="toolbarImage"
       />
+      <NoteInsertDialog :dialog="ui.dialog" :submit="submitDialog" @close="ui.dialog = null" />
     </template>
 
-    <ConfirmDialog
-      v-model="confirmDelete"
-      title="Excluir nota"
-      message="A nota e todo o conteúdo dela serão apagados. Não dá para desfazer."
-      confirm-label="Excluir"
-      danger
-      :loading="removeNote.isPending.value"
-      @confirm="handleDelete"
-    />
+    <NoteShortcutsDialog v-model="shortcutsOpen" />
 
     <ConfirmDialog
       v-model="confirmImprove"
@@ -866,6 +1084,17 @@ onBeforeUnmount(() => {
     />
 
     <NoteShareDialog v-model="shareOpen" :note-id="noteId" />
+    <NoteHistoryDialog
+      v-if="noteId"
+      v-model="historyOpen"
+      :note-id="noteId"
+      :current-title="title"
+      :current-content="content"
+      :can-restore="canEdit"
+      :before-restore="flush"
+      @restored="onVersionRestored"
+    />
+    <NoteQuickSwitcher />
   </div>
   </Teleport>
 </template>
@@ -1010,6 +1239,15 @@ onBeforeUnmount(() => {
   display: none;
 }
 
+/* Corpo: a busca flutua no canto de cima dele; a nota rola por baixo. */
+.note-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .note-scroll {
   flex: 1;
   min-height: 0;
@@ -1017,11 +1255,74 @@ onBeforeUnmount(() => {
   padding: 40px 24px 25vh;
 }
 
-/* Coluna de leitura: largura fixa em ch para a linha não passar do confortável. */
+/*
+ * Coluna de leitura: ~72 caracteres por linha (o `ch` da fonte do corpo).
+ * Com o sumário, a grade abre uma coluna à direita do papel sem tirá-lo do
+ * centro; o sumário gruda no topo enquanto a nota rola.
+ */
+.note-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 72ch) minmax(0, 1fr);
+}
+
+.note-grid > .note-paper {
+  grid-column: 2;
+}
+
 .note-paper {
   width: 100%;
   max-width: 72ch;
   margin: 0 auto;
+}
+
+.note-toc-rail {
+  grid-column: 3;
+  align-self: start;
+  position: sticky;
+  top: 16px;
+  width: 220px;
+  max-height: calc(100vh - 200px);
+  margin-left: 40px;
+  display: flex;
+}
+
+/* Rodapé: palavras, tempo de leitura e caracteres. Fica à esquerda: o canto
+   de baixo à direita é do mascote (src/CLAUDE.md, "Canto do mascote"). */
+.note-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 16px;
+  padding-right: calc(16px + var(--launcher-clearance, 0px));
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.note-page--immersive .note-footer {
+  border-top-color: transparent;
+  opacity: 0.6;
+}
+
+.note-editor-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--err) 7%, var(--surface));
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.note-editor-error p {
+  flex: 1 1 240px;
+  margin: 0;
 }
 
 /*

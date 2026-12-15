@@ -51,9 +51,12 @@ export function useNoteImmersive() {
 
   const toggleImmersive = () => (immersive.value ? exit() : enter())
 
-  /** Esc sai do modo mesmo quando o fullscreen do navegador não chegou a abrir. */
+  /**
+   * Esc sai do modo mesmo quando o fullscreen do navegador não chegou a abrir.
+   * Esc já usado (fechar a busca, um menu de sugestão, o link) não sai.
+   */
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && immersive.value) {
+    if (event.key === 'Escape' && immersive.value && !event.defaultPrevented) {
       event.preventDefault()
       void exit()
     }

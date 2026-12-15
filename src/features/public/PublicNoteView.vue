@@ -5,7 +5,7 @@
  * por DOMPurify (o servidor não sanitiza). Sem isso, `<img onerror>` de uma
  * nota executaria aqui.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DOMPurify from 'dompurify'
 import { Loader2, Lock } from 'lucide-vue-next'
@@ -32,6 +32,27 @@ const updatedLabel = computed(() =>
       })
     : '',
 )
+
+/**
+ * Fórmulas (notas-v2): o HTML guarda só o LaTeX no `data-latex`; aqui o KaTeX
+ * desenha, e só desce quando a nota tem fórmula. Erro de LaTeX mostra o texto.
+ */
+const prose = ref<HTMLElement | null>(null)
+watch(safeHtml, async (html) => {
+  if (!html.includes('data-latex')) return
+  await nextTick()
+  const nodes = prose.value?.querySelectorAll<HTMLElement>('[data-type="inline-math"], [data-type="block-math"]')
+  if (!nodes?.length) return
+  const [{ default: katex }] = await Promise.all([import('katex'), import('katex/dist/katex.min.css')])
+  nodes.forEach((el) => {
+    const latex = el.getAttribute('data-latex') ?? ''
+    try {
+      katex.render(latex, el, { displayMode: el.dataset.type === 'block-math', throwOnError: false })
+    } catch {
+      el.textContent = latex
+    }
+  })
+})
 
 onMounted(async () => {
   try {
@@ -72,7 +93,7 @@ onMounted(async () => {
       </header>
 
       <!-- eslint-disable-next-line vue/no-v-html - sanitizado por DOMPurify acima -->
-      <div class="note-prose" v-html="safeHtml" />
+      <div ref="prose" class="note-prose" v-html="safeHtml" />
     </article>
   </div>
 </template>

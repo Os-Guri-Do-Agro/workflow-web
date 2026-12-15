@@ -1,251 +1,151 @@
 import { Extension, type Editor, type Range } from '@tiptap/core'
+import { PluginKey } from '@tiptap/pm/state'
 import Suggestion from '@tiptap/suggestion'
-import {
-  AlignLeft,
-  ChevronRight,
-  Code2,
-  Heading1,
-  Heading2,
-  Heading3,
-  Image as ImageIcon,
-  List,
-  ListChecks,
-  ListOrdered,
-  Minus,
-  Quote,
-  Table as TableIcon,
-} from 'lucide-vue-next'
-import type { Component } from 'vue'
-
-export interface SlashItem {
-  id: string
-  title: string
-  description: string
-  icon: Component
-  /** Termos extras de busca, para "titulo" achar "Título 1". */
-  keywords: string[]
-  run: (editor: Editor, range: Range) => void
-}
+import { searchSlash, type SlashCatalogItem } from './slash-catalog'
+import { suggestRender, type MenuEntry, type SuggestState } from './suggestion'
+import type { CalloutTone } from './callout'
 
 /**
- * Estado compartilhado entre a extensão (que vive no ProseMirror) e o
- * componente Vue que desenha o menu. A extensão só escreve aqui; a renderização
- * inteira é do componente, o que evita montar Vue dentro de um plugin.
+ * Menu "/" (spec notas-v2, item 1). O catálogo (grupos, sinônimos, atalhos)
+ * é puro e mora em `slash-catalog.ts`; aqui fica o que cada item FAZ.
+ *
+ * Itens que pedem algo da tela (escolher arquivo, colar o link do vídeo,
+ * digitar a fórmula) chamam `actions`, com a posição onde inserir depois.
+ * Itens que abrem outra sugestão (`@`, `#`, `[[`, `:`) escrevem o gatilho e
+ * pedem que o menu dele abra mesmo sem busca (`openNext`).
  */
-export interface SlashState {
-  open: boolean
-  items: SlashItem[]
-  index: number
-  rect: DOMRect | null
-  select: (item: SlashItem) => void
+
+export interface SlashActions {
+  pickImage: (pos: number) => void
+  pickFile: (pos: number) => void
+  promptImageUrl: (pos: number) => void
+  promptVideo: (pos: number) => void
+  editMath: (kind: 'inline' | 'block', pos: number) => void
 }
 
-export function createSlashState(): SlashState {
+/** Gatilho que acabou de ser escrito pelo slash: o menu dele abre sem busca. */
+export interface PendingTrigger {
+  value: '' | 'emoji' | 'task' | 'note' | 'mention'
+}
+
+const NOOP_ACTIONS: SlashActions = {
+  pickImage: () => {},
+  pickFile: () => {},
+  promptImageUrl: () => {},
+  promptVideo: () => {},
+  editMath: () => {},
+}
+
+const clear = (editor: Editor, range: Range) => editor.chain().focus().deleteRange(range)
+
+export function todayText(now = new Date()): string {
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now)
+}
+
+type Runner = (editor: Editor, range: Range, ctx: { actions: SlashActions; pending: PendingTrigger }) => void
+
+function trigger(text: string, kind: PendingTrigger['value']): Runner {
+  return (editor, range, { pending }) => {
+    pending.value = kind
+    // Espaço antes quando o gatilho cairia grudado numa palavra.
+    const before = range.from > 1 ? editor.state.doc.textBetween(range.from - 1, range.from, '\n', '\n') : ''
+    const prefix = before && !/\s/.test(before) ? ' ' : ''
+    clear(editor, range).insertContent(prefix + text).run()
+  }
+}
+
+const callout = (tone: CalloutTone): Runner => (editor, range) => clear(editor, range).setCallout({ tone }).run()
+
+const at = (editor: Editor, range: Range) => {
+  clear(editor, range).run()
+  return editor.state.selection.from
+}
+
+export const SLASH_RUNNERS: Record<string, Runner> = {
+  paragraph: (e, r) => clear(e, r).setParagraph().run(),
+  h1: (e, r) => clear(e, r).setNode('heading', { level: 1 }).run(),
+  h2: (e, r) => clear(e, r).setNode('heading', { level: 2 }).run(),
+  h3: (e, r) => clear(e, r).setNode('heading', { level: 3 }).run(),
+  blockquote: (e, r) => clear(e, r).toggleBlockquote().run(),
+  horizontalRule: (e, r) => clear(e, r).setHorizontalRule().run(),
+  today: (e, r) => clear(e, r).insertContent(`${todayText()} `).run(),
+  emoji: trigger(':', 'emoji'),
+  bulletList: (e, r) => clear(e, r).toggleBulletList().run(),
+  orderedList: (e, r) => clear(e, r).toggleOrderedList().run(),
+  taskList: (e, r) => clear(e, r).toggleTaskList().run(),
+  image: (e, r, { actions }) => actions.pickImage(at(e, r)),
+  imageUrl: (e, r, { actions }) => actions.promptImageUrl(at(e, r)),
+  file: (e, r, { actions }) => actions.pickFile(at(e, r)),
+  video: (e, r, { actions }) => actions.promptVideo(at(e, r)),
+  callout: callout('note'),
+  'callout-tip': callout('tip'),
+  'callout-warning': callout('warning'),
+  'callout-danger': callout('danger'),
+  codeBlock: (e, r) => clear(e, r).toggleCodeBlock().run(),
+  table: (e, r) => clear(e, r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+  details: (e, r) => clear(e, r).setDetails().run(),
+  math: (e, r, { actions }) => actions.editMath('block', at(e, r)),
+  inlineMath: (e, r, { actions }) => actions.editMath('inline', at(e, r)),
+  toc: (e, r) => clear(e, r).insertContent({ type: 'noteToc' }).run(),
+  mention: trigger('@', 'mention'),
+  taskLink: trigger('#', 'task'),
+  noteLink: trigger('[[', 'note'),
+}
+
+export function slashEntry(item: SlashCatalogItem, grouped: boolean): MenuEntry {
   return {
-    open: false,
-    items: [],
-    index: 0,
-    rect: null,
-    select: () => {},
-  } as SlashState
-}
-
-/** Substitui o "/" digitado antes de aplicar o comando. */
-const replaceRange = (editor: Editor, range: Range) => editor.chain().focus().deleteRange(range)
-
-export const SLASH_ITEMS: SlashItem[] = [
-  {
-    id: 'paragraph',
-    title: 'Texto',
-    description: 'Parágrafo simples',
-    icon: AlignLeft,
-    keywords: ['texto', 'paragrafo', 'p'],
-    run: (editor, range) => replaceRange(editor, range).setParagraph().run(),
-  },
-  {
-    id: 'h1',
-    title: 'Título 1',
-    description: 'Cabeçalho grande',
-    icon: Heading1,
-    keywords: ['titulo', 'h1', 'cabecalho'],
-    run: (editor, range) => replaceRange(editor, range).setNode('heading', { level: 1 }).run(),
-  },
-  {
-    id: 'h2',
-    title: 'Título 2',
-    description: 'Cabeçalho médio',
-    icon: Heading2,
-    keywords: ['titulo', 'h2', 'cabecalho'],
-    run: (editor, range) => replaceRange(editor, range).setNode('heading', { level: 2 }).run(),
-  },
-  {
-    id: 'h3',
-    title: 'Título 3',
-    description: 'Cabeçalho pequeno',
-    icon: Heading3,
-    keywords: ['titulo', 'h3', 'cabecalho'],
-    run: (editor, range) => replaceRange(editor, range).setNode('heading', { level: 3 }).run(),
-  },
-  {
-    id: 'bulletList',
-    title: 'Lista',
-    description: 'Lista com marcadores',
-    icon: List,
-    keywords: ['lista', 'bullet', 'ul'],
-    run: (editor, range) => replaceRange(editor, range).toggleBulletList().run(),
-  },
-  {
-    id: 'orderedList',
-    title: 'Lista numerada',
-    description: 'Lista ordenada',
-    icon: ListOrdered,
-    keywords: ['lista', 'numerada', 'ol'],
-    run: (editor, range) => replaceRange(editor, range).toggleOrderedList().run(),
-  },
-  {
-    id: 'taskList',
-    title: 'Lista de tarefas',
-    description: 'Caixas de seleção',
-    icon: ListChecks,
-    keywords: ['tarefa', 'todo', 'checkbox', 'check'],
-    run: (editor, range) => replaceRange(editor, range).toggleTaskList().run(),
-  },
-  {
-    id: 'blockquote',
-    title: 'Citação',
-    description: 'Bloco de citação',
-    icon: Quote,
-    keywords: ['citacao', 'quote'],
-    run: (editor, range) => replaceRange(editor, range).toggleBlockquote().run(),
-  },
-  {
-    id: 'codeBlock',
-    title: 'Código',
-    description: 'Bloco de código com destaque',
-    icon: Code2,
-    keywords: ['codigo', 'code', 'snippet'],
-    run: (editor, range) => replaceRange(editor, range).toggleCodeBlock().run(),
-  },
-  {
-    id: 'details',
-    title: 'Bloco recolhível',
-    description: 'Conteúdo que abre e fecha',
-    icon: ChevronRight,
-    keywords: ['recolhivel', 'details', 'toggle', 'acordeao'],
-    run: (editor, range) => replaceRange(editor, range).setDetails().run(),
-  },
-  {
-    id: 'table',
-    title: 'Tabela',
-    description: 'Tabela 3x3 com cabeçalho',
-    icon: TableIcon,
-    keywords: ['tabela', 'table', 'grade'],
-    run: (editor, range) =>
-      replaceRange(editor, range).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
-  },
-  {
-    id: 'image',
-    title: 'Imagem',
-    description: 'Inserir imagem por URL',
-    icon: ImageIcon,
-    keywords: ['imagem', 'image', 'foto'],
-    run: (editor, range) => {
-      const url = window.prompt('URL da imagem:')
-      const chain = replaceRange(editor, range)
-      if (url) chain.setImage({ src: url }).run()
-      else chain.run()
-    },
-  },
-  {
-    id: 'horizontalRule',
-    title: 'Divisória',
-    description: 'Linha horizontal',
-    icon: Minus,
-    keywords: ['divisoria', 'linha', 'hr', 'separador'],
-    run: (editor, range) => replaceRange(editor, range).setHorizontalRule().run(),
-  },
-]
-
-/** Busca sem acento, para "codigo" achar "Código". */
-const normalize = (value: string) =>
-  value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-
-export function filterSlashItems(query: string): SlashItem[] {
-  const term = normalize(query.trim())
-  if (!term) return SLASH_ITEMS
-  return SLASH_ITEMS.filter((item) =>
-    [item.title, ...item.keywords].some((candidate) => normalize(candidate).includes(term)),
-  )
+    key: item.id,
+    label: item.title,
+    description: item.description,
+    group: grouped ? item.group : undefined,
+    shortcut: item.shortcut,
+    leading: { kind: 'icon', icon: item.icon },
+    payload: item.id,
+  }
 }
 
 /**
- * Menu de blocos acionado por "/". A navegação por teclado é resolvida aqui
- * (`onKeyDown` roda antes do ProseMirror), e o desenho fica no componente.
+ * Os objetos de estado entram por REFERÊNCIA: o `configure` do Tiptap funde
+ * objeto com objeto (cópia) e só passa direto o que tem padrão `null`. Por isso
+ * `state` e `pending` nascem nulos aqui; com cópia, o slash escreveria num
+ * "pendente" que ninguém lê.
  */
-export function SlashCommand(state: SlashState) {
-  return Extension.create({
-    name: 'slashCommand',
-
-    addProseMirrorPlugins() {
-      return [
-        Suggestion<SlashItem>({
-          editor: this.editor,
-          char: '/',
-          // Só dispara em início de bloco ou após espaço, para não abrir o menu
-          // no meio de uma URL ou de uma data.
-          allowSpaces: false,
-          startOfLine: false,
-          items: ({ query }) => filterSlashItems(query),
-          command: ({ editor, range, props }) => props.run(editor, range),
-          render: () => ({
-            onStart: (props) => {
-              state.items = props.items
-              state.index = 0
-              state.rect = props.clientRect?.() ?? null
-              state.select = (item) => props.command(item)
-              state.open = props.items.length > 0
-            },
-            onUpdate: (props) => {
-              state.items = props.items
-              state.index = 0
-              state.rect = props.clientRect?.() ?? null
-              state.select = (item) => props.command(item)
-              state.open = props.items.length > 0
-            },
-            onKeyDown: (props) => {
-              if (!state.open) return false
-              const { event } = props
-
-              if (event.key === 'Escape') {
-                state.open = false
-                return true
-              }
-              if (event.key === 'ArrowDown') {
-                state.index = (state.index + 1) % state.items.length
-                return true
-              }
-              if (event.key === 'ArrowUp') {
-                state.index = (state.index + state.items.length - 1) % state.items.length
-                return true
-              }
-              if (event.key === 'Enter' || event.key === 'Tab') {
-                const item = state.items[state.index]
-                if (!item) return false
-                state.select(item)
-                return true
-              }
-              return false
-            },
-            onExit: () => {
-              state.open = false
-              state.items = []
-            },
-          }),
-        }),
-      ]
-    },
-  })
+export interface SlashOptions {
+  state: SuggestState | null
+  actions: SlashActions | null
+  pending: PendingTrigger | null
 }
+
+export const SlashCommand = Extension.create<SlashOptions>({
+  name: 'slashCommand',
+
+  addOptions() {
+    return { state: null, actions: null, pending: null }
+  },
+
+  addProseMirrorPlugins() {
+    const state = this.options.state
+    const actions = this.options.actions ?? NOOP_ACTIONS
+    const pending = this.options.pending ?? { value: '' }
+    return [
+      Suggestion<MenuEntry, MenuEntry>({
+        editor: this.editor,
+        char: '/',
+        pluginKey: new PluginKey('noteSlash'),
+        allowSpaces: false,
+        startOfLine: false,
+        decorationClass: 'note-suggest',
+        allow: ({ state: s, range }) => !s.doc.resolve(range.from).parent.type.spec.code,
+        items: ({ query }) => {
+          const grouped = !query.trim()
+          return searchSlash(query).map((item) => slashEntry(item, grouped))
+        },
+        command: ({ editor, range, props }) => {
+          const run = SLASH_RUNNERS[String(props.payload)]
+          run?.(editor, range, { actions, pending })
+        },
+        ...(state ? { render: suggestRender(state, { showEmpty: (q) => q.trim().length > 0 }) } : {}),
+      }),
+    ]
+  },
+})
