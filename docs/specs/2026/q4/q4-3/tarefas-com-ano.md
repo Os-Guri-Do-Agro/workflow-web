@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Em implementação |
-| Versão | 1.0 |
+| Status | Concluído e em produção (15/12/2026, ~10h35) |
+| Versão | 1.1 |
 | Criada | 15/12/2026 |
 | Pedido | Nicolas, 15/12: "tem que adicionar para ver o ano das atividades, só consigo ver de um ano; já vamos virar, então tem que ter como clicar no ano novo" |
 
@@ -104,6 +104,28 @@ type QuarterYearsDto = { years: number[]; current: number }
   - Depois do apply, o "Janeiro de 2026" da PetJourney fica vazio, o "Janeiro de 2027" fica com 100, e nenhum prazo fica em janeiro de 2026.
 - AC7. **Gates.** `npm test` e `tsc --noEmit` da API, `vue-tsc --build`, e os roteiros de tarefas, modos, Hoje, board, roadmap e assistente verdes. Nenhum travessão na cópia.
 
+## Resultado (15/12/2026)
+
+- **AC1 e AC2, atendidos.** O `tarefas-ano-e2e.cjs` passou com 24 de 24, cobrindo:
+  - seletor com 2026 e 2027;
+  - título com o ano;
+  - Janeiro de 2027 é um quadro diferente de Janeiro de 2026;
+  - as setas atravessam o ano;
+  - a escolha do ano fica guardada.
+- **AC3, atendido.** Mover uma tarefa de Dezembro de 2026 para Janeiro de 2027 levou o prazo de 31/12/2026 para 31/01/2027, e a subtarefa foi junto. Conferido no roteiro e no jest.
+- **AC4, atendido.** A recorrência e a busca de mês já usam o ano (jest). O assistente, rodando com o Claude de verdade, criou a tarefa em Janeiro de 2027 com prazo 15/01/2027.
+- **AC5, atendido.**
+  - Prova em Postgres de verdade: schema anterior, dados no formato antigo, passo 1, passo 2, e o schema final ficou igual ao novo.
+  - Em produção: 40 trimestres em 2026 e 1474 tarefas antes e depois.
+- **AC6, atendido.** Em produção:
+  - 100 tarefas da PetJourney (11 de Propostas e 89 subtarefas) foram para Janeiro de 2027;
+  - 89 prazos foram corrigidos de 31/01/2026 para 31/01/2027;
+  - Janeiro de 2026 ficou vazio, e a segunda rodada do script não moveu nada.
+- **AC7, atendido.** Jest da API com 3530 testes, tsc e vue-tsc limpos, onda de testes verde.
+
 ## Change Log
 
 - 1.0 (15/12/2026): criada.
+- 1.1 (15/12/2026): concluída.
+  - A migration ficou em dois passos: o padrão 2026 só saiu depois do deploy, para o código antigo continuar criando trimestre durante a troca.
+  - O título do quadro ficou "Dezembro 2026", com o ano menor. Com "de 2026", o cabeçalho quebrava em 1280 px.

@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Em implementação (Parte A) |
-| Versão | 1.0 |
+| Status | Concluído e em produção (15/12/2026, Partes A e B) |
+| Versão | 1.1 |
 | Criada | 15/12/2026 |
 | Épico | [notas-colaborativas-premium.md](../../../epicos/notas-colaborativas-premium.md) (P1 e P2 em produção; P3 edição ao vivo e P4 rabisco seguem no épico) |
 | Pedido | Nicolas, 15/12: "tem um pessoal usando notas, melhorar isso em 500%, deixar top e gostoso de usar, nível top de mercado; ache coisas para melhorar, libs, SDKs, o que for" |
@@ -82,6 +82,20 @@
 - AC7. **Notas antigas:** as 32 de produção abrem iguais (nenhuma extensão nova quebra HTML antigo). Teste com amostras reais anonimizadas.
 - AC8. **Gates:** `vue-tsc --build` limpo e roteiro de tela das notas verde. Nenhum travessão.
 
+## Resultado (15/12/2026)
+
+- **AC1 a AC6, atendidos na tela.** O `notas-v2-e2e.cjs` passou com 22 de 22:
+  - "/check" põe lista de tarefas, e @ e [[ viram chip;
+  - colar markdown vira título, lista e código, e "Baixar .md" devolve markdown;
+  - Ctrl+F conta as ocorrências, e o sumário aparece com 3 títulos;
+  - o histórico lista as versões, e a nota mostra "Mencionada em";
+  - Ctrl+P, modelo de reunião, lixeira e restaurar funcionam;
+  - no celular, sem rolagem lateral.
+- **AC7, atendido.** As 32 notas de produção (estrutura anonimizada) abrem e gravam iguais.
+- **AC8, atendido.** `vue-tsc` limpo; testes de unidade com 40 (Parte A) e 16 (Parte B); jest da API com 3530.
+- **Limite conhecido.** A imagem colada vai para o Drive pessoal, então o convidado de uma nota compartilhada não vê a imagem. Hoje há 0 compartilhamentos; fica para a P3 do épico.
+
 ## Change Log
 
 - 1.0 (15/12/2026): criada.
+- 1.1 (15/12/2026): concluída. Tiptap 3.35.2, katex 0.18.11, mammoth 1.13. A migration 20261215140000 (`NoteVersion` e `Note.deletedAt`) foi aplicada antes do deploy.
