@@ -1,0 +1,489 @@
+/*
+ * Página pública de agendamento (/agendar, /reuniao): paleta e peças próprias,
+ * na linha do iOS e do Notion (spec docs/specs/2026/q4/q4-3/central/19-agenda-visual.md).
+ *
+ * - Neutros quentes do Notion na estrutura (coluna, campos, divisórias finas),
+ *   cor só no que é ação ou escolha (botão principal, dia escolhido).
+ * - Sem cor de marca, o acento é o azul do sistema da Apple. A cor da marca de
+ *   quem agenda (`brandStyle`, inline na raiz) passa por cima dele.
+ * - Fonte do sistema: SF no iPhone e no Mac, Segoe no Windows.
+ *
+ * Tudo fica preso na raiz da página (`.pbf`) e nas camadas que abrem fora dela
+ * pelo portal (`.bk-pub-layer`, ex.: a lista de fusos e a prévia do painel).
+ * Nunca no `<html>`: o tema e o acento do app não mudam. As regras de peça
+ * (`.pbf .bk-*`) só valem dentro da página; o painel do anfitrião continua
+ * com a folha `booking.css` como era.
+ */
+
+.pbf,
+.bk-pub-layer {
+  --pb-font:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui,
+    'Helvetica Neue', Arial, sans-serif;
+
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f7f7f5;
+  --surface-3: #efeeeb;
+  /* Coluna da marca: o cinza quente da barra lateral do Notion. */
+  --pb-side: #f7f7f5;
+  /* Preenchimento de campo e botão secundário (o "fill" do iOS). */
+  --pb-fill: rgba(55, 53, 47, 0.06);
+  --pb-fill-strong: rgba(55, 53, 47, 0.1);
+  /* Segmento aceso do controle segmentado. */
+  --pb-seg: #ffffff;
+  --border: rgba(55, 53, 47, 0.1);
+  --border-strong: rgba(55, 53, 47, 0.17);
+
+  --text: #1d1d1f;
+  --text-2: #4a4946;
+  --text-3: #6f6e6a;
+  --text-4: #aeada9;
+
+  --accent: #0071e3;
+  --accent-fg: #ffffff;
+  --accent-soft: #e9f2fc;
+  --accent-ink: #0062c4;
+  --accent-wash: #f5f9fe;
+
+  --success: #248a3d;
+  --warn: #a65c00;
+  --err: #d70015;
+  --info: #0062c4;
+
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+  --pb-ring: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+
+  color: var(--text);
+  font-family: var(--pb-font);
+  font-feature-settings: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+[data-theme='dark'] .pbf,
+[data-theme='dark'] .bk-pub-layer {
+  --bg: #191919;
+  --surface: #191919;
+  --surface-2: #202020;
+  --surface-3: #2a2a2a;
+  --pb-side: #202020;
+  --pb-fill: rgba(255, 255, 255, 0.07);
+  --pb-fill-strong: rgba(255, 255, 255, 0.11);
+  --pb-seg: #3a3a3c;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text: #f1f1ef;
+  --text-2: #c9c8c4;
+  --text-3: #9b9a97;
+  --text-4: #6c6b68;
+
+  --accent: #0071e3;
+  --accent-fg: #ffffff;
+  --accent-soft: #15283c;
+  --accent-ink: #4aa3ff;
+  --accent-wash: #1a1f26;
+
+  --success: #30d158;
+  --warn: #ff9f0a;
+  --err: #ff6961;
+  --info: #4aa3ff;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+/* Fundo da borda elástica da rolagem com a página aberta (classe posta pela moldura). */
+html.bk-public,
+html.bk-public body {
+  background: #ffffff;
+}
+
+html.bk-public[data-theme='dark'],
+html.bk-public[data-theme='dark'] body {
+  background: #191919;
+}
+
+/* ─── Botões ──────────────────────────────────────────────────────────────── */
+
+.pbf .bk-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--pb-fill);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.pbf .bk-btn:hover:not(:disabled) {
+  background: var(--pb-fill-strong);
+}
+
+.pbf .bk-btn--primary,
+.pbf .bk-btn--primary:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.pbf .bk-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.pbf .bk-btn--danger,
+.pbf .bk-btn--danger:hover:not(:disabled) {
+  background: var(--err);
+  color: #ffffff;
+}
+
+.pbf .bk-btn--danger-quiet {
+  background: transparent;
+  color: var(--err);
+}
+
+.pbf .bk-btn--danger-quiet:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--err) 9%, transparent);
+}
+
+.pbf .bk-btn--lg {
+  min-height: 50px;
+  padding: 0 24px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.pbf .bk-btn--sm {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.pbf .bk-btn:focus-visible,
+.pbf .bk-link:focus-visible,
+.pbf .bk-back:focus-visible {
+  outline: none;
+  box-shadow: var(--pb-ring);
+}
+
+/* Link de texto e "voltar" no jeito do iOS: a cor de ação, sem sublinhado. */
+.pbf .bk-link {
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+.pbf .bk-back {
+  gap: 2px;
+  margin: 0 0 12px -6px;
+  padding: 6px 10px 6px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--accent-ink);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.pbf .bk-back:hover:not(:disabled) {
+  background: var(--pb-fill);
+  color: var(--accent-ink);
+}
+
+/* ─── Campos ──────────────────────────────────────────────────────────────── */
+
+.pbf .bk-field {
+  gap: 8px;
+}
+
+.pbf .bk-label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.pbf .bk-label__opt {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.pbf .bk-hint {
+  font-size: 13px;
+}
+
+/* Campo preenchido (o do iOS): sem borda até o foco. */
+.pbf .bk-input {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--pb-fill);
+  font-size: 15px;
+  transition:
+    border-color var(--motion-fast) var(--motion-ease),
+    background var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+.pbf .bk-input--lg {
+  min-height: 50px;
+  font-size: 16px;
+}
+
+.pbf textarea.bk-input,
+.pbf textarea.bk-input--lg {
+  padding: 13px 14px;
+  line-height: 1.5;
+}
+
+.pbf .bk-input::placeholder {
+  color: var(--text-4);
+}
+
+.pbf .bk-input:hover:not(:disabled):not(:focus) {
+  border-color: transparent;
+  background: var(--pb-fill-strong);
+}
+
+.pbf .bk-input:focus,
+.pbf .bk-input:focus-within {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: var(--pb-ring);
+}
+
+.pbf .bk-input[aria-invalid='true'] {
+  border-color: var(--err);
+  background: color-mix(in srgb, var(--err) 5%, var(--surface));
+}
+
+.pbf .bk-check {
+  min-height: 50px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 15px;
+}
+
+.pbf .bk-check:hover {
+  border-color: var(--border-strong);
+}
+
+.pbf .bk-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.pbf .bk-check:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Durações: controle segmentado do iOS. */
+.pbf .bk-choices {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--pb-fill);
+}
+
+.pbf .bk-choice,
+.pbf .bk-choice--soft {
+  min-height: 34px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.pbf .bk-choice:hover:not(:disabled):not(.is-active) {
+  color: var(--text);
+}
+
+.pbf .bk-choice.is-active,
+.pbf .bk-choice--soft.is-active {
+  border: none;
+  background: var(--pb-seg);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.1),
+    0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+
+/* ─── Selos e avisos ──────────────────────────────────────────────────────── */
+
+.pbf .bk-chip {
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pbf .bk-chip > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pbf .bk-alert {
+  gap: 10px;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.pbf .bk-alert > svg {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+}
+
+.pbf .bk-alert--warn {
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
+}
+
+.pbf .bk-alert--err {
+  background: color-mix(in srgb, var(--err) 9%, transparent);
+}
+
+.pbf .bk-alert--info {
+  background: var(--accent-soft);
+}
+
+.pbf .bk-alert--info > svg {
+  color: var(--accent-ink);
+}
+
+.pbf .bk-alert--success {
+  background: color-mix(in srgb, var(--success) 11%, transparent);
+}
+
+/* ─── Fatos da reunião ────────────────────────────────────────────────────── */
+
+.pbf .bk-facts {
+  gap: 14px;
+}
+
+.pbf .bk-fact {
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.pbf .bk-fact > svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--text-3);
+  stroke-width: 1.75;
+}
+
+.pbf .bk-fact__sub {
+  margin-top: 1px;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.pbf .bk-fact--key > svg {
+  color: var(--accent-ink);
+}
+
+.pbf .bk-skel {
+  border-radius: var(--radius-sm);
+  background: var(--pb-fill);
+}
+
+.pbf .bk-btn > svg {
+  flex-shrink: 0;
+}
+
+/* ─── Lista de fusos (abre pelo portal, fora da página) ───────────────────── */
+
+.bk-pub-layer.tzs__content {
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.bk-pub-layer .tzs__search {
+  gap: 10px;
+  margin: 8px 8px 4px;
+  padding: 0 12px;
+  min-height: 40px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--pb-fill);
+}
+
+.bk-pub-layer .tzs__input {
+  font-size: 15px;
+}
+
+.bk-pub-layer .tzs__viewport {
+  max-height: 320px;
+  padding: 4px 6px 6px;
+}
+
+.bk-pub-layer .tzs__item {
+  min-height: 40px;
+  padding: 0 12px 0 34px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 15px;
+}
+
+.bk-pub-layer .tzs__item[data-highlighted] {
+  background: var(--pb-fill);
+}
+
+.bk-pub-layer .tzs__item[data-current] {
+  font-weight: 600;
+}
+
+.bk-pub-layer .tzs__indicator {
+  left: 11px;
+}
+
+.bk-pub-layer .tzs__region {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.bk-pub-layer .tzs__offset {
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.bk-pub-layer .tzs__empty {
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .pbf .bk-btn--lg {
+    min-height: 52px;
+  }
+}

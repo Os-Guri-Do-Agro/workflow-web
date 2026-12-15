@@ -37,9 +37,14 @@ export const BRAND_SWATCHES: ReadonlyArray<{ hex: string; name: string }> = [
   { hex: '#334155', name: 'Grafite' },
 ]
 
-/** Mesmas superfícies e textos do `plugins/tokens.ts` (`--surface`, `--text`). */
-const SURFACE: Record<BrandTheme, string> = { light: '#ffffff', dark: '#181b21' }
-const TEXT: Record<BrandTheme, string> = { light: '#0b0b0c', dark: '#f0f3f7' }
+/**
+ * Superfícies e textos da página pública (`styles/public-page.css`): a página
+ * (`--surface`), a coluna da marca e os blocos cinza (`--pb-side`,
+ * `--surface-2`) e o texto (`--text`). A tinta da marca passa AA em todas.
+ */
+const SURFACE: Record<BrandTheme, string> = { light: '#ffffff', dark: '#191919' }
+const SIDE: Record<BrandTheme, string> = { light: '#f7f7f5', dark: '#202020' }
+const TEXT: Record<BrandTheme, string> = { light: '#1d1d1f', dark: '#f1f1ef' }
 const ON_DARK = '#ffffff'
 const ON_LIGHT = '#0a0c11'
 
@@ -139,7 +144,7 @@ export function brandTokens(hex: string, theme: BrandTheme): BrandTokens {
     accent,
     accentFg: foregroundFor(accent),
     soft,
-    ink: inkOver(accent, theme, [surface, soft, wash]),
+    ink: inkOver(accent, theme, [surface, SIDE[theme], soft, wash]),
     wash,
   }
 }

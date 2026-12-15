@@ -53,7 +53,7 @@ onMounted(async () => {
 
   <PublicBookingFrame v-else-if="error || !page" compact :embed="embedMode === 'inline'" :popup="embedMode === 'popup'" :force-theme="forceTheme">
     <div class="pb-state">
-      <span class="pb-state__icon"><CalendarOff :size="22" /></span>
+      <span class="pb-state__icon"><CalendarOff :size="24" :stroke-width="1.75" /></span>
       <h1>Agenda indisponível</h1>
       <p>{{ error }}</p>
     </div>
@@ -76,11 +76,11 @@ onMounted(async () => {
         </p>
         <ul class="bk-facts">
           <li class="bk-fact">
-            <Video :size="16" />
+            <Video :size="18" />
             <span>Convite por e-mail <span class="bk-fact__sub">Com o local ou o link da reunião</span></span>
           </li>
           <li class="bk-fact">
-            <Globe :size="16" />
+            <Globe :size="18" />
             <span>Horários no seu fuso <span class="bk-fact__sub">{{ visitorZone }}</span></span>
           </li>
         </ul>
@@ -88,7 +88,7 @@ onMounted(async () => {
     </template>
 
     <div v-if="!page.accepting" class="pb-state">
-      <span class="pb-state__icon"><CalendarOff :size="22" /></span>
+      <span class="pb-state__icon"><CalendarOff :size="24" :stroke-width="1.75" /></span>
       <h2>Agenda temporariamente indisponível</h2>
       <p>
         {{ page.host.name }} não está recebendo agendamentos por aqui no momento. Tente de novo mais
@@ -97,7 +97,7 @@ onMounted(async () => {
     </div>
 
     <div v-else-if="!page.eventTypes.length" class="pb-state">
-      <span class="pb-state__icon"><CalendarOff :size="22" /></span>
+      <span class="pb-state__icon"><CalendarOff :size="24" :stroke-width="1.75" /></span>
       <h2>Nenhum tipo de reunião disponível</h2>
       <p>Volte mais tarde ou fale direto com {{ page.host.name }}.</p>
     </div>
@@ -120,17 +120,20 @@ onMounted(async () => {
               <small v-if="badge(type.durationMin).unit">{{ badge(type.durationMin).unit }}</small>
             </span>
             <span class="pb-type__body">
-              <span class="pb-type__title">{{ type.title }}</span>
+              <span class="pb-type__title">
+                <span v-if="typeColor(type)" class="pb-type__dot" aria-hidden="true" />
+                {{ type.title }}
+              </span>
               <span class="pb-type__meta">
-                {{ durationsLabel(durationsOf(type)) }}
+                <span>{{ durationsLabel(durationsOf(type)) }}</span>
                 <span class="pb-type__loc">
-                  <component :is="locationIcon(type.location?.kind)" :size="12" />
+                  <component :is="locationIcon(type.location?.kind)" :size="14" :stroke-width="1.75" />
                   {{ type.location?.title ?? 'Google Meet' }}
                 </span>
               </span>
               <span v-if="type.description" class="pb-type__desc">{{ type.description }}</span>
             </span>
-            <ChevronRight :size="18" class="pb-type__go" />
+            <ChevronRight :size="20" :stroke-width="2" class="pb-type__go" />
           </RouterLink>
         </li>
       </ul>
@@ -142,83 +145,92 @@ onMounted(async () => {
 .pb-intro {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding-top: 18px;
+  gap: 18px;
+  padding-top: 22px;
   border-top: 1px solid var(--border);
 }
 
 .pb-intro__lead {
   margin: 0;
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.55;
 }
 
 .pb-head {
-  margin-bottom: 18px;
+  margin-bottom: 24px;
 }
 
 .pb-head h2 {
   margin: 0;
   color: var(--text);
-  font-size: 18px;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
 .pb-head p {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
+/*
+ * Lista agrupada do iOS: um bloco só de cantos arredondados, linhas separadas
+ * por fio fino que começa no texto (não na borda), seta cinza no fim.
+ */
 .pb-types {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  max-width: 720px;
   margin: 0;
   padding: 0;
-  list-style: none;
-}
-
-.pb-type {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 16px 16px 16px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  color: inherit;
-  text-decoration: none;
-  transition:
-    border-color var(--motion-fast) var(--motion-ease),
-    background var(--motion-fast) var(--motion-ease),
-    box-shadow var(--motion-fast) var(--motion-ease);
+  list-style: none;
 }
 
-/* Cor do tipo como sinal: o traço na borda esquerda. */
-.pb-type::before {
+.pb-types li + li {
+  position: relative;
+}
+
+.pb-types li + li::before {
   content: '';
   position: absolute;
-  top: 14px;
-  bottom: 14px;
-  left: -1px;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: var(--type-color, transparent);
+  top: 0;
+  right: 0;
+  left: 86px;
+  height: 1px;
+  background: var(--border);
+}
+
+.pb-type {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 84px;
+  padding: 16px 16px 16px 18px;
+  color: inherit;
+  text-decoration: none;
+  transition: background var(--motion-fast) var(--motion-ease);
 }
 
 .pb-type:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: color-mix(in srgb, var(--accent) 3%, var(--surface));
-  box-shadow: var(--shadow-sm);
+  background: var(--pb-fill);
+}
+
+.pb-type:active {
+  background: var(--pb-fill-strong);
 }
 
 .pb-type:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: var(--radius-lg);
 }
 
 /* Duração em destaque: é o que mais diferencia um tipo do outro. */
@@ -228,61 +240,76 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 54px;
-  height: 54px;
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--pb-fill);
+  color: var(--text);
   line-height: 1;
 }
 
 .pb-type__dur strong {
-  font-size: 17px;
-  font-weight: 750;
+  font-size: 18px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 
 .pb-type__dur small {
-  margin-top: 2px;
-  font-size: 11px;
-  font-weight: 650;
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
 .pb-type__body {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 
 .pb-type__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: var(--text);
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+
+/* Cor do tipo como sinal: um ponto antes do nome. */
+.pb-type__dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--type-color, transparent);
 }
 
 .pb-type__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 10px;
+  gap: 2px 12px;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .pb-type__loc {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .pb-type__desc {
   display: -webkit-box;
-  margin-top: 3px;
+  margin-top: 2px;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -290,15 +317,11 @@ onMounted(async () => {
 
 .pb-type__go {
   flex-shrink: 0;
-  color: var(--text-3);
-  transition:
-    color var(--motion-fast) var(--motion-ease),
-    transform var(--motion-fast) var(--motion-ease);
+  color: var(--text-4);
 }
 
 .pb-type:hover .pb-type__go {
-  color: var(--accent-ink);
-  transform: translateX(2px);
+  color: var(--text-3);
 }
 
 .pb-state {
@@ -308,7 +331,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 32px 8px;
+  padding: 40px 8px;
   text-align: center;
 }
 
@@ -316,11 +339,11 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 6px;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
   border-radius: 50%;
-  background: var(--surface-2);
+  background: var(--pb-fill);
   color: var(--text-3);
 }
 
@@ -328,42 +351,38 @@ onMounted(async () => {
 .pb-state h2 {
   margin: 0;
   color: var(--text);
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
 }
 
 .pb-state p {
-  max-width: 380px;
+  max-width: 360px;
   margin: 0;
   color: var(--text-3);
-  font-size: 13.5px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
-/* Tela cheia: duas colunas quando o passo é largo (a partir de ~1200 px de janela). */
-@container bk-step (min-width: 680px) {
-  .pb-types {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+@container bk-step (min-width: 820px) {
+  .pb-head h2 {
+    font-size: 28px;
+  }
+}
+
+@container bk-step (max-width: 480px) {
+  .pb-type {
+    align-items: flex-start;
+    gap: 14px;
+    padding: 14px 12px 14px 14px;
   }
 
-  .pb-type {
-    height: 100%;
-    align-items: flex-start;
+  .pb-types li + li::before {
+    left: 80px;
   }
 
   .pb-type__go {
     align-self: center;
-  }
-
-  .pb-head h2 {
-    font-size: 20px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pb-type:hover .pb-type__go {
-    transform: none;
   }
 }
 </style>

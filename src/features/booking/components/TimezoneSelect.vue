@@ -61,7 +61,13 @@ watch(open, () => {
     </ComboboxAnchor>
 
     <ComboboxPortal>
-      <ComboboxContent class="tzs__content" position="popper" :side-offset="6" align="start">
+      <ComboboxContent
+        class="tzs__content"
+        :class="{ 'bk-pub-layer': variant === 'inline' }"
+        position="popper"
+        :side-offset="6"
+        align="start"
+      >
         <div class="tzs__search">
           <Search :size="14" />
           <ComboboxInput
@@ -135,20 +141,27 @@ watch(open, () => {
    `max-width: 100%` cortava o "(GMT-3)". Quem quer alinhar o texto pela
    borda puxa o contêiner (ver .sp__tz no SlotPicker). */
 .tzs__trigger--inline {
-  padding: 5px 8px;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px 6px 12px;
   margin: 0;
   border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
+  border-radius: 10px;
+  background: var(--pb-fill, var(--surface-2));
   color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
 }
 
 .tzs__trigger--inline:hover,
 .tzs__trigger--inline[data-state='open'] {
   color: var(--text);
-  background: var(--surface-2);
+  background: var(--pb-fill-strong, var(--surface-3));
+}
+
+.tzs__trigger--inline:focus-visible {
+  box-shadow: var(--pb-ring, 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent));
 }
 
 .tzs__trigger:focus-visible {
@@ -260,7 +273,7 @@ watch(open, () => {
   position: absolute;
   left: 9px;
   display: inline-flex;
-  color: var(--accent);
+  color: var(--text);
 }
 
 .tzs__city {

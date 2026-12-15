@@ -19,7 +19,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
 import {
-  ArrowLeft,
+  ChevronLeft,
   CalendarCheck2,
   CalendarOff,
   Check,
@@ -256,7 +256,7 @@ function startRedirect(url: string) {
 
   <PublicBookingFrame v-else-if="loadError || !info" compact :embed="embedMode === 'inline'" :popup="embedMode === 'popup'" :force-theme="forceTheme">
     <div class="ev-state">
-      <span class="ev-state__icon"><component :is="linkGone ? Link2Off : CalendarOff" :size="22" /></span>
+      <span class="ev-state__icon"><component :is="linkGone ? Link2Off : CalendarOff" :size="24" :stroke-width="1.75" /></span>
       <h1>{{ linkGone ? 'Link encerrado' : 'Agenda indisponível' }}</h1>
       <p>{{ loadError }}</p>
     </div>
@@ -313,14 +313,14 @@ function startRedirect(url: string) {
 
     <template v-if="step === 'pick' && cameFromList" #aside-foot>
       <RouterLink class="bk-back" :to="{ name: 'public-booking', params: { slug: info.slug }, query: embedQuery(route.query) }">
-        <ArrowLeft :size="14" />
+        <ChevronLeft :size="20" :stroke-width="2.25" />
         Outros tipos de reunião
       </RouterLink>
     </template>
 
     <!-- Indisponível (anfitrião sem Google) -->
     <div v-if="!info.accepting" class="ev-state">
-      <span class="ev-state__icon"><CalendarOff :size="22" /></span>
+      <span class="ev-state__icon"><CalendarOff :size="24" :stroke-width="1.75" /></span>
       <h2>Agenda temporariamente indisponível</h2>
       <p>{{ info.host.name }} não está recebendo agendamentos por aqui no momento.</p>
     </div>
@@ -366,7 +366,7 @@ function startRedirect(url: string) {
       <header class="ev-head">
         <BookingSteps :current="2" />
         <button type="button" class="bk-back ev-back" :disabled="submitting" @click="backToPick">
-          <ArrowLeft :size="14" />
+          <ChevronLeft :size="20" :stroke-width="2.25" />
           Trocar horário
         </button>
         <h2>Seus dados</h2>
@@ -387,7 +387,7 @@ function startRedirect(url: string) {
 
     <!-- 3. Confirmado -->
     <div v-else-if="booking" class="ev-done">
-      <span class="ev-done__icon"><Check :size="26" :stroke-width="2.6" /></span>
+      <span class="ev-done__icon"><Check :size="32" :stroke-width="3" /></span>
       <h2>Reunião confirmada</h2>
       <p class="ev-done__lead">{{ doneLead }}</p>
       <p v-if="redirecting" class="bk-alert bk-alert--info ev-redirect" role="status">
@@ -442,55 +442,56 @@ function startRedirect(url: string) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .ev-head h2 {
-  margin: 16px 0 0;
+  margin: 18px 0 0;
   color: var(--text);
-  font-size: 18px;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
 .ev-back {
-  margin: 14px 0 -6px -6px;
+  margin: 16px 0 -8px -4px;
 }
 
 .ev-sub {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   color: var(--text-3);
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .ev-durations {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin: -6px 0 18px;
+  gap: 8px 14px;
+  margin: -8px 0 24px;
 }
 
 .ev-notice {
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 
 .ev-extra {
-  padding-top: 14px;
+  padding-top: 20px;
   border-top: 1px solid var(--border);
 }
 
-/* Formulário não estica até 1100 px: campo largo demais é difícil de ler. */
+/* Formulário não estica até a largura do passo: campo largo demais é difícil de ler. */
 .ev-form {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 640px;
+  max-width: 560px;
 }
 
 .ev-form .ev-head {
-  margin-bottom: 16px;
+  margin-bottom: 24px;
 }
 
 /* ─── Confirmado ──────────────────────────────────────────────────────────── */
@@ -502,45 +503,47 @@ function startRedirect(url: string) {
   align-items: center;
   justify-content: center;
   width: 100%;
-  max-width: 540px;
+  max-width: 520px;
   margin: 0 auto;
-  padding: 12px 0;
+  padding: 16px 0;
   text-align: center;
 }
 
+/* O check verde cheio do iOS. */
 .ev-done__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 60px;
-  height: 60px;
-  margin-bottom: 16px;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 20px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--success) 15%, transparent);
-  color: var(--success);
+  background: var(--success);
+  color: #ffffff;
   animation: ev-pop var(--motion-slow) var(--motion-ease);
 }
 
 .ev-done h2 {
   margin: 0;
   color: var(--text);
-  font-size: 21px;
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.015em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
 .ev-done__lead {
-  max-width: 440px;
-  margin: 8px 0 0;
+  max-width: 420px;
+  margin: 10px 0 0;
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 .ev-redirect {
   align-self: stretch;
   align-items: center;
-  margin-top: 16px;
+  margin-top: 20px;
   text-align: left;
 }
 
@@ -550,12 +553,12 @@ function startRedirect(url: string) {
 
 .ev-done__summary {
   align-self: stretch;
-  margin-top: 22px;
+  margin-top: 28px;
 }
 
 .ev-done__calendar {
   align-self: stretch;
-  margin-top: 16px;
+  margin-top: 12px;
   text-align: left;
 }
 
@@ -564,13 +567,14 @@ function startRedirect(url: string) {
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  margin-top: 22px;
+  margin-top: 24px;
 }
 
 .ev-done__tip {
-  margin: 16px 0 0;
+  max-width: 380px;
+  margin: 18px 0 0;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -583,7 +587,7 @@ function startRedirect(url: string) {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 32px 8px;
+  padding: 40px 8px;
   text-align: center;
 }
 
@@ -591,11 +595,11 @@ function startRedirect(url: string) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 6px;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
   border-radius: 50%;
-  background: var(--surface-2);
+  background: var(--pb-fill);
   color: var(--text-3);
 }
 
@@ -603,16 +607,17 @@ function startRedirect(url: string) {
 .ev-state h2 {
   margin: 0;
   color: var(--text);
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
 }
 
 .ev-state p {
-  max-width: 380px;
+  max-width: 360px;
   margin: 0;
   color: var(--text-3);
-  font-size: 13.5px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 @keyframes ev-pop {
@@ -637,11 +642,11 @@ function startRedirect(url: string) {
 
 @container bk-step (min-width: 820px) {
   .ev-head h2 {
-    font-size: 21px;
+    font-size: 28px;
   }
 
   .ev-done h2 {
-    font-size: 24px;
+    font-size: 30px;
   }
 }
 </style>

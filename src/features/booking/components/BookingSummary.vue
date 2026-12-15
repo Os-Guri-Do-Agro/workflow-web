@@ -62,7 +62,7 @@ async function copyMeet() {
 <template>
   <dl class="bs" :class="{ 'bs--canceled': canceled }">
     <div class="bs__row">
-      <dt><CalendarDays :size="15" /><span class="bk-sr">Quando</span></dt>
+      <dt><CalendarDays :size="18" :stroke-width="1.75" /><span class="bk-sr">Quando</span></dt>
       <dd>
         <span class="bs__when">{{ formatDayOf(startAt, timezone) }}</span>
         <span class="bs__time">{{ formatTimeRange(startAt, endAt, timezone) }}</span>
@@ -72,18 +72,18 @@ async function copyMeet() {
       </dd>
     </div>
     <div class="bs__row">
-      <dt><Globe :size="15" /><span class="bk-sr">Fuso</span></dt>
+      <dt><Globe :size="18" :stroke-width="1.75" /><span class="bk-sr">Fuso</span></dt>
       <dd>{{ zoneLabel(timezone, Date.parse(startAt)) }}</dd>
     </div>
     <div v-if="inviteeName" class="bs__row">
-      <dt><User :size="15" /><span class="bk-sr">Convidado</span></dt>
+      <dt><User :size="18" :stroke-width="1.75" /><span class="bk-sr">Convidado</span></dt>
       <dd>
         {{ inviteeName }}
         <span v-if="inviteeEmail" class="bs__note">{{ inviteeEmail }}</span>
       </dd>
     </div>
     <div v-if="where && !canceled" class="bs__row">
-      <dt><component :is="WhereIcon" :size="15" /><span class="bk-sr">Local</span></dt>
+      <dt><component :is="WhereIcon" :size="18" :stroke-width="1.75" /><span class="bk-sr">Local</span></dt>
       <dd class="bs__meet">
         <span class="bs__where">
           <span v-if="where.kind !== 'google_meet'" class="bs__note">{{ where.title }}</span>
@@ -97,12 +97,12 @@ async function copyMeet() {
           :aria-label="copied ? 'Copiado' : `Copiar ${where.kind === 'google_meet' ? 'link do Meet' : where.title.toLowerCase()}`"
           @click="copyMeet"
         >
-          <component :is="copied ? Check : Copy" :size="13" />
+          <component :is="copied ? Check : Copy" :size="15" />
         </button>
       </dd>
     </div>
     <div v-if="guests?.length" class="bs__row">
-      <dt><Users :size="15" /><span class="bk-sr">Convidados</span></dt>
+      <dt><Users :size="18" :stroke-width="1.75" /><span class="bk-sr">Convidados</span></dt>
       <dd>
         <span v-for="guest in guests" :key="guest" class="bs__guest">{{ guest }}</span>
       </dd>
@@ -111,31 +111,41 @@ async function copyMeet() {
 </template>
 
 <style scoped>
+/*
+ * Resumo da reunião como lista agrupada (iOS) no cinza quente do Notion: um
+ * bloco sem borda, fio fino entre as linhas começando no texto.
+ */
 .bs {
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 4px 18px;
-  border: 1px solid var(--border);
+  padding: 2px 18px;
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+  background: var(--surface-2);
   text-align: left;
 }
 
 .bs__row {
+  position: relative;
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 14px;
   align-items: start;
-  padding: 12px 0;
+  padding: 14px 0;
 }
 
-.bs__row + .bs__row {
-  border-top: 1px solid var(--border);
+.bs__row + .bs__row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 34px;
+  height: 1px;
+  background: var(--border);
 }
 
 .bs dt {
-  padding-top: 2px;
+  padding-top: 1px;
   color: var(--text-3);
 }
 
@@ -146,12 +156,12 @@ async function copyMeet() {
   margin: 0;
   min-width: 0;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.45;
 }
 
 .bs__when {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .bs__when::first-letter {
@@ -159,7 +169,7 @@ async function copyMeet() {
 }
 
 .bs__time {
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -171,20 +181,20 @@ async function copyMeet() {
 
 .bs__note {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .bs__meet {
   flex-direction: row !important;
   align-items: center;
-  gap: 8px !important;
+  gap: 10px !important;
 }
 
 .bs__meet a {
   min-width: 0;
   overflow: hidden;
   color: var(--accent-ink);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -192,10 +202,12 @@ async function copyMeet() {
 
 .bs__meet a:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .bs__where {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
@@ -203,12 +215,12 @@ async function copyMeet() {
 
 .bs__where-text {
   overflow-wrap: anywhere;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .bs__guest {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
@@ -217,23 +229,23 @@ async function copyMeet() {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-3);
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px -4px 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent-ink);
   cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease);
 }
 
 .bs__copy:hover {
-  border-color: var(--border-strong);
-  color: var(--text);
+  background: var(--pb-fill-strong, var(--surface-3));
 }
 
 .bs__copy:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--pb-ring, 0 0 0 2px var(--accent));
 }
-
 </style>

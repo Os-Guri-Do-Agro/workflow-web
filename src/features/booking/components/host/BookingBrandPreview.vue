@@ -13,6 +13,8 @@ import { useUiPreferences } from '@/composables/useUiPreferences'
 import BookingAvatar from '../BookingAvatar.vue'
 import BrandText from '../BrandText'
 import { brandStyle } from '../../brand-tokens'
+// A prévia usa a paleta da página pública (`.bk-pub-layer`), não a do painel.
+import '../../styles/public-page.css'
 
 const props = withDefaults(
   defineProps<{
@@ -46,7 +48,7 @@ const days = Array.from({ length: 28 }, (_, i) => i + 1)
 
 <template>
   <!-- `inert`: link da descrição não recebe foco nem clique dentro da prévia. -->
-  <div class="bp" :class="{ 'is-off': paused }" :style="style" data-testid="brand-preview" aria-hidden="true" inert>
+  <div class="bp bk-pub-layer" :class="{ 'is-off': paused }" :style="style" data-testid="brand-preview" aria-hidden="true" inert>
     <div class="bp__brand">
       <img v-if="logoUrl" :src="logoUrl" alt="" class="bp__logo" />
       <div v-if="showAvatar || name" class="bp__host">
@@ -107,7 +109,7 @@ const days = Array.from({ length: 28 }, (_, i) => i + 1)
   gap: 12px;
   padding: 16px;
   border-bottom: 1px solid var(--border);
-  background: var(--accent-wash, var(--surface-2));
+  background: var(--pb-side, var(--surface-2));
 }
 
 .bp__logo {

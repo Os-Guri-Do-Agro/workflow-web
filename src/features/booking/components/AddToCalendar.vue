@@ -75,8 +75,8 @@ const others = computed(() => plan.value.others.map(linkOf))
   <section class="atc" aria-labelledby="atc-title" :data-provider="plan.provider ?? 'none'">
     <div class="atc__head">
       <span class="atc__icon" aria-hidden="true">
-        <MailCheck v-if="email" :size="17" />
-        <CalendarPlus v-else :size="17" />
+        <MailCheck v-if="email" :size="18" :stroke-width="1.75" />
+        <CalendarPlus v-else :size="18" :stroke-width="1.75" />
       </span>
       <div class="atc__text">
         <p id="atc-title" class="atc__title">
@@ -131,8 +131,8 @@ const others = computed(() => plan.value.others.map(linkOf))
 .atc {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 14px;
+  padding: 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -146,7 +146,7 @@ const others = computed(() => plan.value.others.map(linkOf))
 .atc__head {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: 12px;
 }
 
 .atc__icon {
@@ -154,8 +154,8 @@ const others = computed(() => plan.value.others.map(linkOf))
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent-ink);
@@ -165,38 +165,42 @@ const others = computed(() => plan.value.others.map(linkOf))
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .atc__title {
   color: var(--text);
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: 1.45;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .atc__title strong {
-  font-weight: 700;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .atc__hint {
   color: var(--text-3);
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
-.atc__primary {
+/* Ação principal tingida (o botão "tinted" do iOS): cor de ação sem gritar. */
+.atc .atc__primary {
   align-self: flex-start;
-  min-height: 40px;
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.atc__primary:hover {
-  border-color: var(--accent);
+.atc .atc__primary:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
 }
 
 .atc__out {
@@ -211,22 +215,22 @@ const others = computed(() => plan.value.others.map(linkOf))
 }
 
 .atc__others-label {
-  margin-right: 2px;
+  margin-right: 4px;
   color: var(--text-3);
-  font-size: 12px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .atc__tip {
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
   color: var(--text-3);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
 @media (max-width: 520px) {
-  .atc__primary {
+  .atc .atc__primary {
     align-self: stretch;
     justify-content: center;
   }

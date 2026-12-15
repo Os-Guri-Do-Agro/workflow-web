@@ -1,3 +1,8 @@
+<script lang="ts">
+/** Molduras públicas montadas agora (a classe `bk-public` do `<html>` é de todas). */
+const publicFrames = { count: 0 }
+</script>
+
 <script setup lang="ts">
 /**
  * Moldura das páginas públicas de agendamento, em tela cheia (spec
@@ -47,6 +52,7 @@ import { formatDuration } from '../booking-time'
 import { locationIcon, postToHost } from '../booking-calendly'
 import { brandStyle, type BrandTheme } from '../brand-tokens'
 import '../styles/booking.css'
+import '../styles/public-page.css'
 
 const props = defineProps<{
   hostName?: string
@@ -104,8 +110,8 @@ const narrow = ref(false)
 let narrowQuery: MediaQueryList | null = null
 const syncNarrow = () => (narrow.value = !!narrowQuery?.matches)
 const avatarSize = computed(() => {
-  if (props.embed || props.popup) return narrow.value ? 52 : 64
-  return narrow.value ? 56 : 88
+  if (props.embed || props.popup) return narrow.value ? 48 : 56
+  return narrow.value ? 52 : 72
 })
 
 // ─── Descrição longa ────────────────────────────────────────────────────────
@@ -140,6 +146,12 @@ function onPopupKey(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  // Fundo da borda elástica da rolagem na cor da página (public-page.css).
+  // Contador: na troca de tela uma moldura pode montar antes da outra sair.
+  if (!props.embed) {
+    publicFrames.count += 1
+    document.documentElement.classList.add('bk-public')
+  }
   if (typeof window.matchMedia === 'function') {
     narrowQuery = window.matchMedia(props.embed || props.popup ? '(max-width: 899px)' : '(max-width: 1023px)')
     syncNarrow()
@@ -169,6 +181,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (!props.embed) {
+    publicFrames.count = Math.max(0, publicFrames.count - 1)
+    if (!publicFrames.count) document.documentElement.classList.remove('bk-public')
+  }
   window.removeEventListener('keydown', onPopupKey)
   media?.removeEventListener('change', followSystem)
   narrowQuery?.removeEventListener('change', syncNarrow)
@@ -196,19 +212,19 @@ onBeforeUnmount(() => {
         <div class="pbf__host">
           <span class="bk-skel pbf__skel-avatar" />
           <div class="pbf__skel-lines">
-            <span class="bk-skel" style="width: 150px; height: 15px" />
-            <span class="bk-skel" style="width: 110px; height: 12px" />
+            <span class="bk-skel" style="width: 150px; height: 16px" />
+            <span class="bk-skel" style="width: 110px; height: 13px" />
           </div>
         </div>
-        <div class="pbf__event">
-          <span class="bk-skel" style="width: 80%; height: 22px" />
-          <span class="bk-skel" style="width: 50%; height: 13px" />
-          <span class="bk-skel" style="width: 42%; height: 13px" />
+        <div class="pbf__skel-lines pbf__skel-about">
+          <span class="bk-skel" style="width: 85%; height: 24px" />
+          <span class="bk-skel" style="width: 100%; height: 13px" />
+          <span class="bk-skel" style="width: 70%; height: 13px" />
         </div>
       </aside>
       <section class="pbf__main">
         <div class="pbf__step">
-          <span class="bk-skel" style="width: 220px; height: 18px" />
+          <span class="bk-skel" style="width: 240px; height: 26px" />
           <span class="bk-skel pbf__skel-block" />
         </div>
       </section>
@@ -258,16 +274,16 @@ onBeforeUnmount(() => {
 
         <div v-if="title" class="pbf__event">
           <h1 class="pbf__title">
-            <span v-if="color" class="pbf__mark" :style="{ background: color }" aria-hidden="true" />
-            {{ title }}
+            <span v-if="color" class="pbf__dot" :style="{ background: color }" aria-hidden="true" />
+            <span>{{ title }}</span>
           </h1>
           <ul class="bk-facts">
             <li v-if="durationText || durationMin" class="bk-fact">
-              <Clock3 :size="16" />
+              <Clock3 :size="18" :stroke-width="1.75" />
               <span>{{ durationText || formatDuration(durationMin!) }}</span>
             </li>
             <li class="bk-fact">
-              <component :is="LocationIcon" :size="16" />
+              <component :is="LocationIcon" :size="18" :stroke-width="1.75" />
               <span>
                 {{ location?.title ?? 'Google Meet' }}
                 <span class="bk-fact__sub">{{ location?.hint ?? 'O link chega no convite' }}</span>
@@ -296,7 +312,7 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="pbf__foot pbf__foot--aside">
-          <img src="/brand/marca.svg" alt="" width="16" height="16" />
+          <img src="/brand/marca.svg" alt="" width="14" height="14" />
           Agendamento pelo Nevo
         </footer>
       </aside>
@@ -309,7 +325,7 @@ onBeforeUnmount(() => {
     </div>
 
     <footer class="pbf__foot pbf__foot--page">
-      <img src="/brand/marca.svg" alt="" width="16" height="16" />
+      <img src="/brand/marca.svg" alt="" width="14" height="14" />
       Agendamento pelo Nevo
     </footer>
   </main>
@@ -318,7 +334,9 @@ onBeforeUnmount(() => {
 <style scoped>
 /*
  * Celular primeiro: a marca é o cabeçalho e o passo vem embaixo. A partir de
- * 1024 px (`.pbf--full`) a marca vira a coluna da altura da janela.
+ * 1024 px (`.pbf--full`) a marca vira a coluna da altura da janela, no cinza
+ * quente da barra lateral do Notion, e o passo fica no branco. Paleta e peças
+ * em `public-page.css`.
  */
 .pbf {
   display: flex;
@@ -341,11 +359,11 @@ onBeforeUnmount(() => {
 .pbf__brand {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
   min-width: 0;
-  padding: 20px;
+  padding: 24px 20px 22px;
   border-bottom: 1px solid var(--border);
-  background: var(--accent-wash);
+  background: var(--surface);
 }
 
 /* A logo mantém a proporção e a transparência; nunca passa de 48 px de altura. */
@@ -353,20 +371,23 @@ onBeforeUnmount(() => {
   display: block;
   align-self: flex-start;
   width: auto;
-  max-width: min(100%, 240px);
+  max-width: min(100%, 200px);
   height: auto;
-  max-height: 36px;
+  max-height: 32px;
   object-fit: contain;
 }
 
 .pbf__host {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 
 .pbf__host-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -374,16 +395,17 @@ onBeforeUnmount(() => {
   margin: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .pbf__headline {
-  margin: 2px 0 0;
+  margin: 0;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.4;
 }
 
@@ -391,25 +413,25 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
 .pbf__page-title {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: 22px;
   font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
   overflow-wrap: anywhere;
 }
 
 .pbf__welcome {
   margin: 0;
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -423,12 +445,16 @@ onBeforeUnmount(() => {
 
 .pbf__welcome :deep(strong) {
   color: var(--text);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .pbf__welcome :deep(a) {
   color: var(--accent-ink);
-  font-weight: 600;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.pbf__welcome :deep(a:hover) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -436,9 +462,9 @@ onBeforeUnmount(() => {
 .pbf__event {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--accent) 14%, var(--border));
+  gap: 16px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
 }
 
 .pbf__title {
@@ -448,19 +474,19 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--text);
   font-size: 19px;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.018em;
   overflow-wrap: anywhere;
 }
 
-/* Cor do tipo como sinal: um traço vertical, nunca o título pintado. */
-.pbf__mark {
+/* Cor do tipo como sinal: um ponto na altura da primeira linha. */
+.pbf__dot {
   flex-shrink: 0;
-  width: 4px;
-  align-self: stretch;
-  min-height: 22px;
-  border-radius: 2px;
+  width: 10px;
+  height: 10px;
+  margin-top: 0.42em;
+  border-radius: 50%;
 }
 
 .pbf__desc-wrap {
@@ -473,8 +499,8 @@ onBeforeUnmount(() => {
 .pbf__desc {
   margin: 0;
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -487,7 +513,7 @@ onBeforeUnmount(() => {
 }
 
 .pbf__more {
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 /* ─── Passo ───────────────────────────────────────────────────────────────── */
@@ -497,7 +523,7 @@ onBeforeUnmount(() => {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  padding: 22px 20px 28px;
+  padding: 24px 20px 32px;
 }
 
 .pbf__step {
@@ -506,7 +532,7 @@ onBeforeUnmount(() => {
   flex: 1;
   flex-direction: column;
   width: 100%;
-  max-width: 1100px;
+  max-width: 1040px;
   margin: 0 auto;
 }
 
@@ -515,18 +541,19 @@ onBeforeUnmount(() => {
 .pbf__foot {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   color: var(--text-4);
   font-size: 12px;
+  font-weight: 500;
 }
 
 .pbf__foot img {
-  opacity: 0.75;
+  opacity: 0.7;
 }
 
 .pbf__foot--page {
   justify-content: center;
-  padding: 4px 20px 22px;
+  padding: 8px 20px 28px;
 }
 
 .pbf__foot--aside {
@@ -536,55 +563,47 @@ onBeforeUnmount(() => {
 /* ─── Esqueleto ───────────────────────────────────────────────────────────── */
 
 .pbf__skel-avatar {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 50% !important;
 }
 
 .pbf__skel-lines {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
 .pbf__skel-block {
   width: 100%;
   height: 320px;
-  margin-top: 24px;
-  border-radius: var(--radius-lg);
+  margin-top: 28px;
+  border-radius: var(--radius-lg) !important;
 }
 
-/* ─── Estado de erro (sem marca) ──────────────────────────────────────────── */
-
-.pbf--compact {
-  background: var(--bg);
-}
+/* ─── Estado de erro (sem marca): só o recado, no meio da página ──────────── */
 
 .pbf--compact .pbf__main {
   align-items: center;
   justify-content: center;
-  padding: 40px 16px;
+  padding: 48px 24px;
 }
 
 .pbf--compact .pbf__step {
   flex: none;
-  max-width: 520px;
-  padding: 36px 32px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  max-width: 440px;
 }
 
 /* ─── Tablet ──────────────────────────────────────────────────────────────── */
 
 @media (min-width: 640px) {
   .pbf__brand {
-    padding: 24px 32px;
+    padding: 28px 32px 26px;
   }
 
   .pbf__main {
-    padding: 28px 32px 32px;
+    padding: 32px 32px 40px;
   }
 }
 
@@ -603,7 +622,7 @@ onBeforeUnmount(() => {
     grid-template-columns: var(--pbf-col) minmax(0, 1fr);
     background: linear-gradient(
       to right,
-      var(--accent-wash) calc(var(--pbf-col) - 1px),
+      var(--pb-side) calc(var(--pbf-col) - 1px),
       var(--border) calc(var(--pbf-col) - 1px) var(--pbf-col),
       var(--surface) var(--pbf-col)
     );
@@ -612,47 +631,41 @@ onBeforeUnmount(() => {
   .pbf--full .pbf__brand {
     position: sticky;
     top: 0;
-    gap: 20px;
+    gap: 24px;
     height: 100vh;
     height: 100dvh;
-    padding: 40px 32px 24px;
+    padding: 48px 32px 24px;
     overflow-y: auto;
     border-right: 1px solid var(--border);
     border-bottom: none;
+    background: var(--pb-side);
     scrollbar-width: thin;
   }
 
   .pbf--full .pbf__logo {
     max-width: 100%;
-    max-height: 48px;
+    max-height: 44px;
   }
 
-  /* Foto grande em cima do nome, como num cartão de visita. */
+  /* Foto grande em cima do nome, como no cartão de contato do iPhone. */
   .pbf--full .pbf__host {
     flex-direction: column;
     align-items: flex-start;
-    gap: 14px;
+    gap: 16px;
   }
 
   .pbf--full .pbf__host-name {
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
+    font-size: 17px;
     white-space: normal;
     overflow-wrap: anywhere;
   }
 
   .pbf--full .pbf__headline {
-    margin-top: 4px;
-    font-size: 14px;
+    font-size: 15px;
   }
 
   .pbf--full .pbf__page-title {
-    font-size: 18px;
-  }
-
-  .pbf--full .pbf__welcome {
-    font-size: 14px;
+    font-size: 26px;
   }
 
   .pbf--full .pbf__welcome.is-clamped {
@@ -660,30 +673,26 @@ onBeforeUnmount(() => {
   }
 
   .pbf--full .pbf__event {
-    gap: 14px;
-    padding-top: 20px;
+    gap: 18px;
+    padding-top: 24px;
   }
 
   .pbf--full .pbf__title {
-    font-size: 22px;
+    font-size: 21px;
   }
 
   .pbf--full .pbf__desc.is-clamped {
     -webkit-line-clamp: 6;
   }
 
-  .pbf--full .pbf__aside-foot {
-    padding-top: 4px;
-  }
-
   .pbf--full .pbf__main {
-    padding: 56px clamp(32px, 4.5vw, 72px) 48px;
+    padding: 64px clamp(32px, 5vw, 80px) 48px;
   }
 
   .pbf--full .pbf__foot--aside {
     display: inline-flex;
     margin-top: auto;
-    padding-top: 12px;
+    padding-top: 16px;
   }
 
   .pbf--full .pbf__foot--page {
@@ -691,8 +700,8 @@ onBeforeUnmount(() => {
   }
 
   .pbf--full .pbf__skel-avatar {
-    width: 88px;
-    height: 88px;
+    width: 72px;
+    height: 72px;
   }
 
   .pbf--full .pbf__brand .pbf__host:has(.pbf__skel-avatar) {
@@ -701,7 +710,7 @@ onBeforeUnmount(() => {
   }
 
   .pbf--full .pbf__skel-block {
-    height: 440px;
+    height: 460px;
   }
 }
 
@@ -711,11 +720,11 @@ onBeforeUnmount(() => {
   }
 
   .pbf--full .pbf__brand {
-    padding: 44px 40px 28px;
+    padding: 56px 44px 28px;
   }
 }
 
-/* ─── Incorporada e popup: como antes, coluna de 320 px ───────────────────── */
+/* ─── Incorporada e popup: coluna de 320 px ───────────────────────────────── */
 
 .pbf--embed {
   min-height: 0;
@@ -727,14 +736,8 @@ onBeforeUnmount(() => {
 }
 
 .pbf--embed .pbf__foot--page {
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   font-size: 11px;
-}
-
-.pbf--embed.pbf--compact .pbf__step {
-  border: none;
-  background: transparent;
-  box-shadow: none;
 }
 
 /* No popup a moldura é o próprio painel do script (cantos e sombra lá). */
@@ -751,7 +754,7 @@ onBeforeUnmount(() => {
 
   .pbf--embed .pbf__brand,
   .pbf--popup .pbf__brand {
-    padding: 30px 28px;
+    padding: 32px 28px;
     border-right: 1px solid var(--border);
     border-bottom: none;
   }
@@ -762,11 +765,12 @@ onBeforeUnmount(() => {
     height: 100vh;
     height: 100dvh;
     overflow-y: auto;
+    background: var(--pb-side);
   }
 
   .pbf--embed .pbf__main,
   .pbf--popup .pbf__main {
-    padding: 30px 34px;
+    padding: 32px 36px;
   }
 }
 </style>

@@ -216,7 +216,7 @@ onMounted(load)
   <div class="sp">
     <section class="sp__cal" aria-label="Escolha o dia">
       <header class="sp__month">
-        <h3 aria-live="polite">{{ formatMonth(view.year, view.month) }}</h3>
+        <h3 aria-live="polite" class="bk-first-up">{{ formatMonth(view.year, view.month) }}</h3>
         <div class="sp__navs">
           <button
             type="button"
@@ -225,7 +225,7 @@ onMounted(load)
             aria-label="Mês anterior"
             @click="shiftMonth(-1)"
           >
-            <ChevronLeft :size="17" />
+            <ChevronLeft :size="20" :stroke-width="2.25" />
           </button>
           <button
             type="button"
@@ -234,13 +234,13 @@ onMounted(load)
             aria-label="Próximo mês"
             @click="shiftMonth(1)"
           >
-            <ChevronRight :size="17" />
+            <ChevronRight :size="20" :stroke-width="2.25" />
           </button>
         </div>
       </header>
 
       <div class="sp__grid" role="grid" :aria-busy="loading">
-        <div class="sp__row" role="row">
+        <div class="sp__row sp__row--head" role="row">
           <span v-for="label in WEEKDAY_SHORT" :key="label" class="sp__wd" role="columnheader">{{ label }}</span>
         </div>
         <div v-for="(week, wi) in weeks" :key="wi" class="sp__row" role="row">
@@ -270,33 +270,33 @@ onMounted(load)
       </div>
 
       <div class="sp__tz">
-        <span class="sp__tz-label"><Globe :size="13" /> Fuso horário</span>
+        <span class="sp__tz-label"><Globe :size="15" :stroke-width="1.75" /> Fuso horário</span>
         <TimezoneSelect v-model="timezone" variant="inline" />
       </div>
     </section>
 
     <section class="sp__times" aria-live="polite">
       <div v-if="error" class="sp__state">
-        <span class="sp__state-icon"><CalendarX2 :size="20" /></span>
+        <span class="sp__state-icon"><CalendarX2 :size="22" :stroke-width="1.75" /></span>
         <p>{{ error }}</p>
         <button type="button" class="bk-btn bk-btn--sm" @click="load">
-          <RotateCw :size="13" />
+          <RotateCw :size="14" />
           Tentar de novo
         </button>
       </div>
 
       <div v-else-if="loading && !daySlots.length" class="sp__skeleton" aria-hidden="true">
-        <span class="bk-skel" style="width: 60%; height: 15px" />
-        <span class="bk-skel" style="width: 40%; height: 12px; margin-bottom: 10px" />
+        <span class="bk-skel" style="width: 55%; height: 18px" />
+        <span class="bk-skel" style="width: 40%; height: 14px; margin-bottom: 12px" />
         <span v-for="n in 6" :key="n" class="bk-skel sp__skel-slot" />
       </div>
 
       <div v-else-if="!byDay.size" class="sp__state">
-        <span class="sp__state-icon"><CalendarX2 :size="20" /></span>
+        <span class="sp__state-icon"><CalendarX2 :size="22" :stroke-width="1.75" /></span>
         <p>Nenhum horário livre em {{ formatMonth(view.year, view.month).toLowerCase() }}.</p>
         <button v-if="canNext" type="button" class="bk-btn bk-btn--sm" @click="shiftMonth(1)">
           Ver o próximo mês
-          <ArrowRight :size="13" />
+          <ArrowRight :size="14" />
         </button>
       </div>
 
@@ -345,9 +345,11 @@ onMounted(load)
           :disabled="busy"
           @click="emit('confirm', selectedSlot)"
         >
-          {{ confirmLabel }}
-          <span class="sp__mobile-chosen">{{ chosenLabel }}</span>
-          <ArrowRight :size="16" />
+          <span class="sp__mobile-text">
+            {{ confirmLabel }}
+            <span class="sp__mobile-chosen">{{ chosenLabel }}</span>
+          </span>
+          <ArrowRight :size="18" />
         </button>
       </template>
     </section>
@@ -355,10 +357,15 @@ onMounted(load)
 </template>
 
 <style scoped>
+/*
+ * Na linha do calendário do iOS: dias em círculo, o que tem horário em azul
+ * claro e o escolhido cheio; horários como botões de contorno fino, e o
+ * escolhido abre o "Próximo" ao lado.
+ */
 .sp {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 232px;
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 36px;
 }
 
 /* ─── Calendário ──────────────────────────────────────────────────────────── */
@@ -372,46 +379,45 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .sp__month h3 {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: 19px;
   font-weight: 650;
+  letter-spacing: -0.018em;
 }
 
 .sp__navs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  margin-right: -8px;
 }
 
 .sp__nav {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-2);
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent-ink);
   cursor: pointer;
   transition:
     background var(--motion-fast) var(--motion-ease),
-    border-color var(--motion-fast) var(--motion-ease),
     color var(--motion-fast) var(--motion-ease);
 }
 
 .sp__nav:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--pb-fill, var(--surface-2));
 }
 
 .sp__nav:disabled {
-  opacity: 0.35;
+  color: var(--text-4);
   cursor: default;
 }
 
@@ -428,12 +434,13 @@ onMounted(load)
   gap: 4px;
 }
 
+/* Dia da semana em caixa alta: aqui é dado de grade, como no calendário do iOS. */
 .sp__wd {
-  padding: 2px 0 6px;
+  padding: 0 0 8px;
   color: var(--text-3);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   text-align: center;
   text-transform: uppercase;
 }
@@ -456,8 +463,10 @@ onMounted(load)
   background: transparent;
   color: var(--text-4);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 16px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
   cursor: default;
 }
 
@@ -470,27 +479,29 @@ onMounted(load)
 .sp__cell.is-available {
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   transition:
     background var(--motion-fast) var(--motion-ease),
-    transform var(--motion-fast) var(--motion-ease);
+    color var(--motion-fast) var(--motion-ease);
 }
 
 .sp__cell.is-available:hover {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
 }
 
 .sp__cell.is-selected,
 .sp__cell.is-selected:hover {
   background: var(--accent);
   color: var(--accent-fg);
+  font-weight: 600;
 }
 
+/* Hoje: um ponto embaixo do número (sem horário, o ponto fica cinza). */
 .sp__cell.is-today::after {
   content: '';
   position: absolute;
-  bottom: 6px;
+  bottom: 15%;
   width: 4px;
   height: 4px;
   border-radius: 50%;
@@ -501,41 +512,40 @@ onMounted(load)
 .sp__slot:focus-visible,
 .sp__confirm:focus-visible,
 .sp__nav:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--pb-ring, 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent));
 }
 
 .sp__veil {
   position: absolute;
-  inset: 26px 0 0;
+  inset: 28px 0 0;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
   animation: sp-pulse 1.2s ease-in-out infinite;
 }
 
 .sp__tz {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  margin-top: 16px;
-  padding-top: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 20px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
-}
-
-/* Alinha o texto do fuso com o rótulo (o gatilho tem respiro interno). */
-.sp__tz :deep(.tzs) {
-  max-width: calc(100% + 8px);
-  margin-left: -8px;
 }
 
 .sp__tz-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   color: var(--text-3);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.sp__tz :deep(.tzs) {
+  max-width: 100%;
 }
 
 /* ─── Horários ────────────────────────────────────────────────────────────── */
@@ -547,7 +557,7 @@ onMounted(load)
 }
 
 .sp__day {
-  margin: 2px 0 12px;
+  margin: 6px 0 16px;
 }
 
 .sp__day p {
@@ -556,14 +566,15 @@ onMounted(load)
 
 .sp__day-weekday {
   color: var(--text);
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .sp__day-date {
-  margin-top: 2px !important;
+  margin-top: 3px !important;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .sp__scroll {
@@ -571,14 +582,14 @@ onMounted(load)
   min-height: 0;
 }
 
-/* Sombra no pé quando ainda há horário para baixo: a lista não parece cortada. */
+/* Esmaecido no pé quando ainda há horário para baixo: a lista não parece cortada. */
 .sp__scroll::after {
   content: '';
   position: absolute;
   right: 6px;
   bottom: 0;
   left: 0;
-  height: 44px;
+  height: 48px;
   background: linear-gradient(to bottom, transparent, var(--surface));
   opacity: 0;
   pointer-events: none;
@@ -592,18 +603,18 @@ onMounted(load)
 .sp__list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-height: 382px;
-  padding: 2px 6px 2px 2px;
+  gap: 18px;
+  max-height: 392px;
+  padding: 3px 6px 3px 3px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
 
 .sp__period-label {
-  margin: 0 0 7px;
+  margin: 0 0 8px;
   color: var(--text-3);
-  font-size: 12px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .sp__slots {
@@ -618,7 +629,7 @@ onMounted(load)
 .sp__slot-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 8px;
 }
 
 .sp__slot-row.is-picked {
@@ -627,19 +638,20 @@ onMounted(load)
 
 .sp__slot,
 .sp__confirm {
-  min-height: 44px;
-  border-radius: var(--radius);
+  min-height: 48px;
+  border-radius: 12px;
   font-family: inherit;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
   cursor: pointer;
 }
 
 .sp__slot {
-  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  border: 1px solid var(--border-strong);
   background: var(--surface);
-  color: var(--accent-ink);
+  color: var(--text);
   transition:
     border-color var(--motion-fast) var(--motion-ease),
     background var(--motion-fast) var(--motion-ease),
@@ -648,12 +660,13 @@ onMounted(load)
 
 .sp__slot:hover {
   border-color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
-.is-picked .sp__slot {
+.is-picked .sp__slot,
+.is-picked .sp__slot:hover {
   border-color: transparent;
-  background: var(--surface-3);
+  background: var(--pb-fill-strong, var(--surface-3));
   color: var(--text);
 }
 
@@ -662,6 +675,10 @@ onMounted(load)
   background: var(--accent);
   color: var(--accent-fg);
   animation: sp-in var(--motion) var(--motion-ease);
+}
+
+.sp__confirm:hover:not(:disabled) {
+  filter: brightness(1.08);
 }
 
 .sp__confirm:disabled {
@@ -673,14 +690,18 @@ onMounted(load)
   display: none;
 }
 
-.sp__mobile-chosen {
-  font-weight: 500;
-  opacity: 0.85;
+.sp__mobile-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 8px;
 }
 
-.sp__mobile-chosen::before {
-  content: '·';
-  margin-right: 6px;
+.sp__mobile-chosen {
+  font-size: 15px;
+  font-weight: 500;
+  opacity: 0.85;
 }
 
 /* ─── Estados ─────────────────────────────────────────────────────────────── */
@@ -689,12 +710,12 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 2px;
+  padding-top: 6px;
 }
 
 .sp__skel-slot {
-  height: 44px;
-  border-radius: var(--radius);
+  height: 48px;
+  border-radius: 12px !important;
 }
 
 .sp__state {
@@ -703,8 +724,8 @@ onMounted(load)
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 240px;
+  gap: 12px;
+  min-height: 260px;
   padding: 16px 8px;
   color: var(--text-3);
   text-align: center;
@@ -714,18 +735,18 @@ onMounted(load)
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background: var(--surface-2);
+  background: var(--pb-fill, var(--surface-2));
   color: var(--text-3);
 }
 
 .sp__state p {
-  max-width: 220px;
+  max-width: 230px;
   margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.45;
 }
 
 @keyframes sp-pulse {
@@ -758,17 +779,17 @@ onMounted(load)
 
 @container bk-step (min-width: 820px) {
   .sp {
-    grid-template-columns: minmax(0, 560px) 280px;
-    gap: 56px;
+    grid-template-columns: minmax(0, 540px) 272px;
+    gap: 64px;
   }
 
   .sp__month h3 {
-    font-size: 16.5px;
+    font-size: 21px;
   }
 
   .sp__cell {
-    max-width: 62px;
-    font-size: 15px;
+    max-width: 54px;
+    font-size: 17px;
   }
 
   .sp__row,
@@ -776,19 +797,13 @@ onMounted(load)
     gap: 6px;
   }
 
-  .sp__day-weekday {
-    font-size: 15px;
+  .sp__day {
+    margin-top: 8px;
   }
 
   /* A lista acompanha a altura da janela (e a do calendário ao lado). */
   .sp__list {
-    max-height: clamp(382px, calc(100dvh - 330px), 560px);
-  }
-
-  .sp__slot,
-  .sp__confirm {
-    min-height: 48px;
-    font-size: 15px;
+    max-height: clamp(392px, calc(100dvh - 340px), 560px);
   }
 }
 
@@ -797,12 +812,24 @@ onMounted(load)
 @container bk-step (max-width: 559px) {
   .sp {
     grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+    gap: 24px;
+  }
+
+  .sp__navs {
+    margin-right: -10px;
+  }
+
+  .sp__cell {
+    font-size: 17px;
   }
 
   .sp__times {
-    padding-top: 18px;
+    padding-top: 20px;
     border-top: 1px solid var(--border);
+  }
+
+  .sp__day {
+    margin-top: 0;
   }
 
   .sp__list {
@@ -824,7 +851,8 @@ onMounted(load)
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .is-picked .sp__slot {
+  .is-picked .sp__slot,
+  .is-picked .sp__slot:hover {
     background: var(--accent);
     color: var(--accent-fg);
   }
@@ -836,11 +864,16 @@ onMounted(load)
   /* Gruda no pé da tela: depois de rolar a grade, o botão continua à mão. */
   .sp__mobile-confirm {
     position: sticky;
-    bottom: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
     z-index: 2;
     display: inline-flex;
-    margin-top: 16px;
-    box-shadow: var(--shadow-overlay);
+    justify-content: space-between;
+    margin-top: 20px;
+    padding: 0 18px 0 20px;
+    border-radius: 14px;
+    box-shadow:
+      0 8px 24px rgba(0, 0, 0, 0.14),
+      0 1px 3px rgba(0, 0, 0, 0.1);
   }
 }
 </style>

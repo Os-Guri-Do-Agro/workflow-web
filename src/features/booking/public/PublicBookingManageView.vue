@@ -12,7 +12,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
 import {
-  ArrowLeft,
+  ChevronLeft,
   CalendarCheck2,
   CalendarClock,
   CalendarOff,
@@ -147,7 +147,7 @@ async function confirmCancel() {
 
   <PublicBookingFrame v-else-if="loadError || !booking" compact>
     <div class="mg-state">
-      <span class="mg-state__icon"><CalendarOff :size="22" /></span>
+      <span class="mg-state__icon"><CalendarOff :size="24" :stroke-width="1.75" /></span>
       <h1>Reunião não encontrada</h1>
       <p>{{ loadError }}</p>
     </div>
@@ -180,7 +180,7 @@ async function confirmCancel() {
     <template v-if="mode === 'reschedule'">
       <header class="mg-head">
         <button type="button" class="bk-back" :disabled="working" @click="open('view')">
-          <ArrowLeft :size="14" />
+          <ChevronLeft :size="20" :stroke-width="2.25" />
           Voltar
         </button>
         <h2>Escolha o novo horário</h2>
@@ -210,7 +210,7 @@ async function confirmCancel() {
     <div v-else-if="mode === 'cancel'" class="mg-body">
       <header class="mg-head">
         <button type="button" class="bk-back" :disabled="working" @click="open('view')">
-          <ArrowLeft :size="14" />
+          <ChevronLeft :size="20" :stroke-width="2.25" />
           Voltar
         </button>
         <h2>Cancelar a reunião?</h2>
@@ -342,11 +342,12 @@ async function confirmCancel() {
 }
 
 .mg-head h2 {
-  margin: 12px 0 0;
+  margin: 14px 0 0;
   color: var(--text);
-  font-size: 18px;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
 .mg-head .bk-back + h2 {
@@ -354,26 +355,26 @@ async function confirmCancel() {
 }
 
 .mg-sub {
-  margin: 5px 0 0;
+  margin: 6px 0 0;
   color: var(--text-3);
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .mg-gap {
-  margin: 16px 0 0;
+  margin: 20px 0 0;
 }
 
 .mg-picker {
-  margin-top: 20px;
+  margin-top: 28px;
 }
 
 .mg-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 540px;
+  gap: 20px;
+  max-width: 520px;
 }
 
 .mg-actions {
@@ -391,7 +392,7 @@ async function confirmCancel() {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 32px 8px;
+  padding: 40px 8px;
   text-align: center;
 }
 
@@ -399,27 +400,34 @@ async function confirmCancel() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 6px;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
   border-radius: 50%;
-  background: var(--surface-2);
+  background: var(--pb-fill);
   color: var(--text-3);
 }
 
 .mg-state h1 {
   margin: 0;
   color: var(--text);
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
 }
 
 .mg-state p {
-  max-width: 380px;
+  max-width: 360px;
   margin: 0;
   color: var(--text-3);
-  font-size: 13.5px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+@container bk-step (min-width: 820px) {
+  .mg-head h2 {
+    font-size: 28px;
+  }
 }
 
 @media (max-width: 520px) {

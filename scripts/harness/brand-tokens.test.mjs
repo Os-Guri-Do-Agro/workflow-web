@@ -5,7 +5,9 @@ import assert from 'node:assert/strict'
 import * as m from '../../src/features/booking/brand-tokens.ts'
 
 const THEMES = ['light', 'dark']
-const SURFACE = { light: '#ffffff', dark: '#181b21' }
+const SURFACE = { light: '#ffffff', dark: '#191919' }
+// Coluna da marca e blocos cinza da página pública (`--pb-side`, `--surface-2`).
+const SIDE = { light: '#f7f7f5', dark: '#202020' }
 // Cores difíceis: amarelo claro, quase branco, quase preto, meio-termo, as sugestões.
 const HARD = ['#ffe600', '#fafafa', '#0a0a0a', '#777777', '#ff8800', '#00ff00', '#1e3a8a', ...m.BRAND_SWATCHES.map((s) => s.hex)]
 
@@ -34,11 +36,11 @@ test('texto em cima da cor passa AA em qualquer cor', () => {
   }
 })
 
-test('tinta da marca passa AA sobre a superfície, o suave e o toque, nos dois temas', () => {
+test('tinta da marca passa AA sobre a superfície, a coluna, o suave e o toque, nos dois temas', () => {
   for (const hex of HARD) {
     for (const theme of THEMES) {
       const t = m.brandTokens(hex, theme)
-      for (const bg of [SURFACE[theme], t.soft, t.wash]) {
+      for (const bg of [SURFACE[theme], SIDE[theme], t.soft, t.wash]) {
         assert.ok(m.contrast(t.ink, bg) >= m.AA, `${hex} ${theme} sobre ${bg}: ${m.contrast(t.ink, bg).toFixed(2)}`)
       }
     }

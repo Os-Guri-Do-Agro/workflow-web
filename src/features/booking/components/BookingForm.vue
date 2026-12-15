@@ -256,7 +256,7 @@ defineExpose({ focus: () => nameInput.value?.focus({ preventScroll: true }) })
         :disabled="submitting"
         @click="showGuests = true"
       >
-        <Plus :size="14" />
+        <Plus :size="16" />
         Adicionar convidados
       </button>
       <template v-else>
@@ -317,7 +317,7 @@ defineExpose({ focus: () => nameInput.value?.focus({ preventScroll: true }) })
       {{ submitting ? 'Confirmando...' : 'Confirmar reunião' }}
     </button>
     <p class="bf__privacy">
-      <Lock :size="12" />
+      <Lock :size="13" />
       {{ inviteHint }}
     </p>
   </form>
@@ -327,8 +327,8 @@ defineExpose({ focus: () => nameInput.value?.focus({ preventScroll: true }) })
 .bf {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 460px;
+  gap: 20px;
+  max-width: 480px;
 }
 
 .bf__group {
@@ -344,7 +344,7 @@ defineExpose({ focus: () => nameInput.value?.focus({ preventScroll: true }) })
 .bf__options {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .bf__add-guests {
@@ -352,28 +352,28 @@ defineExpose({ focus: () => nameInput.value?.focus({ preventScroll: true }) })
   align-items: center;
   gap: 6px;
   align-self: flex-start;
-  font-size: 13px;
+  font-size: 15px;
 }
 
-.bf__guests {
+.bf .bf__guests {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
+  min-height: 50px;
   height: auto;
-  padding: 6px 8px;
+  padding: 7px 10px;
 }
 
 .bf__guests input {
   flex: 1;
   min-width: 160px;
-  height: 30px;
+  height: 34px;
   border: none;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 16px;
   outline: none;
 }
 
@@ -397,22 +397,21 @@ defineExpose({ focus: () => nameInput.value?.focus({ preventScroll: true }) })
 }
 
 .bf__guest-x:hover {
-  background: var(--surface-3);
+  background: var(--pb-fill-strong, var(--surface-3));
 }
 
 .bf__privacy {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: -4px 0 0;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -6px 0 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
-  text-align: center;
 }
 
 .bf__privacy :deep(svg) {
   flex-shrink: 0;
+  margin-top: 2px;
 }
 </style>

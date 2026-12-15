@@ -20,14 +20,21 @@ const API = process.env.API ?? 'http://127.0.0.1:3671'
 const DB = process.env.HARNESS_DB ?? 'wf_bk'
 mkdirSync(out, { recursive: true })
 
-const seed = JSON.parse(readFileSync(new URL(`./seed-out.${DB}.json`, import.meta.url)))
-const login = await fetch(`${API}/auth/login`, {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ email: 'nicolas@nevo.test', password: 'nevo1234' }),
-}).then((r) => r.json())
-const token = login.accessToken
-if (!token) throw new Error(`login falhou: ${JSON.stringify(login)}`)
+// Só o painel precisa de sessão (e da API e do banco do harness). Os cenários
+// públicos (`pub-*`) rodam só com o Vite: a API de agendamento é simulada aqui.
+const needsHost = !only || only.some((o) => o.startsWith('host'))
+let seed = { companies: {} }
+let token = null
+if (needsHost) {
+  seed = JSON.parse(readFileSync(new URL(`./seed-out.${DB}.json`, import.meta.url)))
+  const login = await fetch(`${API}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'nicolas@nevo.test', password: 'nevo1234' }),
+  }).then((r) => r.json())
+  token = login.accessToken
+  if (!token) throw new Error(`login falhou: ${JSON.stringify(login)}`)
+}
 
 // ─── Dados simulados ─────────────────────────────────────────────────────────
 

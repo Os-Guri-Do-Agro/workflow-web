@@ -43,6 +43,26 @@ export const KIND_LABEL: Record<ReleaseKind, string> = {
 /** Da mais nova para a mais antiga. */
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-15-agenda-visual',
+    date: '2026-12-15',
+    title: 'Agenda com visual novo',
+    summary: 'A página que o seu cliente abre para marcar com você ficou mais limpa e mais fácil de ler.',
+    items: [
+      {
+        kind: 'melhoria',
+        title: 'Página de agendamento redesenhada',
+        text: 'Fundo branco, coluna cinza clara com a sua foto e a reunião, calendário com os dias livres em destaque e horários maiores. Sem cor de marca, a página usa azul; com a cor da marca, ela vale no botão, no dia escolhido e nos horários.',
+        to: '/agendamentos?tab=pagina',
+        cta: 'Ver minha página',
+      },
+      {
+        kind: 'melhoria',
+        title: 'Passos e confirmação mais claros',
+        text: 'Quem agenda vê em que passo está ("Passo 1 de 3"), os tipos de reunião numa lista só e, no fim, a confirmação com o resumo da reunião e os botões para pôr na agenda.',
+      },
+    ],
+  },
+  {
     id: '2026-12-15-agenda',
     date: '2026-12-15',
     title: 'Sua agenda com a sua cara',

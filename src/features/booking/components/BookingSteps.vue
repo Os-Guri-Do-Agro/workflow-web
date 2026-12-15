@@ -2,10 +2,9 @@
 /**
  * Onde o convidado está no fluxo (Horário → Seus dados → Confirmação). Diz,
  * antes do primeiro clique, que são só três passos e que nada é marcado até o
- * último. Passo feito ganha o check; o atual, o número em destaque.
+ * último. Na linha do iOS: "Passo 1 de 3" e uma barra de três segmentos, os
+ * feitos e o atual na cor de ação.
  */
-import { Check } from 'lucide-vue-next'
-
 const props = defineProps<{ current: 1 | 2 | 3 }>()
 
 const STEPS = ['Horário', 'Seus dados', 'Confirmação']
@@ -15,93 +14,76 @@ const state = (index: number) =>
 </script>
 
 <template>
-  <ol class="bst" aria-label="Etapas do agendamento">
-    <li
-      v-for="(label, i) in STEPS"
-      :key="label"
-      class="bst__step"
-      :class="`is-${state(i)}`"
-      :aria-current="state(i) === 'current' ? 'step' : undefined"
-    >
-      <span class="bst__num" aria-hidden="true">
-        <Check v-if="state(i) === 'done'" :size="11" :stroke-width="3" />
-        <template v-else>{{ i + 1 }}</template>
-      </span>
-      <span class="bst__label">{{ label }}</span>
-      <span v-if="state(i) === 'done'" class="bk-sr">(concluída)</span>
-    </li>
-  </ol>
+  <div class="bst">
+    <p class="bst__caption" aria-hidden="true">
+      Passo {{ current }} de {{ STEPS.length }}
+      <span class="bst__now">{{ STEPS[current - 1] }}</span>
+    </p>
+    <ol class="bst__bar" aria-label="Etapas do agendamento">
+      <li
+        v-for="(label, i) in STEPS"
+        :key="label"
+        class="bst__step"
+        :class="`is-${state(i)}`"
+        :aria-current="state(i) === 'current' ? 'step' : undefined"
+      >
+        <span class="bk-sr">{{ label }}<template v-if="state(i) === 'done'"> (concluída)</template></span>
+      </li>
+    </ol>
+  </div>
 </template>
 
 <style scoped>
 .bst {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
+  width: 168px;
+  max-width: 100%;
+}
+
+.bst__caption {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bst__now {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.bst__now::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--text-4);
+  font-weight: 500;
+}
+
+.bst__bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .bst__step {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--text-4);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--pb-fill-strong, var(--surface-3));
+  transition: background var(--motion) var(--motion-ease);
 }
 
-/* Fio entre os passos. */
-.bst__step + .bst__step::before {
-  content: '';
-  width: 18px;
-  height: 1px;
-  margin-right: 1px;
-  background: var(--border-strong);
-}
-
-.bst__num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
+.bst__step.is-done,
 .bst__step.is-current {
-  color: var(--text);
-}
-
-.bst__step.is-current .bst__num {
-  border-color: transparent;
   background: var(--accent);
-  color: var(--accent-fg);
-}
-
-.bst__step.is-done {
-  color: var(--text-3);
-}
-
-.bst__step.is-done .bst__num {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-
-/* No celular só o passo atual leva o nome; os outros ficam no número. */
-@media (max-width: 520px) {
-  .bst__step:not(.is-current) .bst__label {
-    display: none;
-  }
-
-  .bst__step + .bst__step::before {
-    width: 12px;
-  }
 }
 </style>
