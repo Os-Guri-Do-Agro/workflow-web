@@ -12,5 +12,6 @@ fake-storage-data/
 prints/
 
 # saídas do seed por banco (marketing-db.sh)
+schema.*.sql
 seed-out.*.json
 seed-marketing-out*.json
