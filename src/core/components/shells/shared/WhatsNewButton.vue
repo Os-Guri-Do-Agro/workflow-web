@@ -18,6 +18,8 @@ import { useCompactViewport } from '@/composables/useCompactViewport'
 import { KIND_LABEL, releaseDateLabel, type ReleaseItem } from '@/features/whats-new/releases'
 import { useWhatsNew } from '@/features/whats-new/useWhatsNew'
 
+/** `bare`: só a folha e o painel, sem o botão no topo (celular: abre pelo menu do avatar). */
+const props = defineProps<{ bare?: boolean }>()
 const router = useRouter()
 const compact = useCompactViewport()
 const news = useWhatsNew()
@@ -86,6 +88,7 @@ const sheetOpen = news.isOpen
     </DefineBody>
 
     <button
+      v-if="!props.bare"
       class="wn-trigger"
       :class="{ 'wn-trigger--active': news.isOpen.value }"
       type="button"

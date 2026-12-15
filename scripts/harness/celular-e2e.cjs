@@ -718,7 +718,7 @@ async function statusOf(db, id) {
       // Gravou: o autosave leva o HTML formatado ao banco.
       const saved = await waitFor(async () => {
         const r = (await db.query(`SELECT content FROM "Note" WHERE id=$1`, [noteId])).rows[0]
-        return r && r.content.includes('<strong>palavra</strong>') && r.content.includes('<h2>') ? r.content : null
+        return r && r.content.includes('<strong>palavra</strong>') && /<h2[\s>]/.test(r.content) ? r.content : null
       }, 8000)
       check('formatação gravada na nota (banco)', !!saved)
       hl = await headerLine()

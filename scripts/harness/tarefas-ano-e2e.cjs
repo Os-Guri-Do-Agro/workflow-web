@@ -183,18 +183,22 @@ const bodyText = (page) => page.locator('main').first().innerText().catch(() => 
       check(`setas: o anterior volta a Dezembro de ${Y}`, page.url().includes(dezNow.id), page.url())
     }
 
-    // guardado
-    await page.goto(`${WEB}/`, { waitUntil: 'domcontentloaded' })
-    await sleep(2000)
+    // guardado: escolhe o ano seguinte com um quadro aberto (a árvore de Tarefas está aberta ali),
+    // sai para o Hoje e recarrega. Fora de Tarefas a escolha vale (dentro, o menu segue o mês aberto).
+    await page.goto(`${WEB}/tasks/${dezNow.id}`, { waitUntil: 'domcontentloaded' })
+    await sleep(2500)
     const seg2 = page.locator('[data-testid="tasks-year"]').first()
     if (await seg2.count()) {
       await seg2.locator(`[data-year="${NEXT}"]`).click()
       await sleep(500)
+      await page.screenshot({ path: path.join(SHOTS, 'menu-ano-1440.png') })
+      const stored = await page.evaluate(() => localStorage.getItem('tasks.year'))
+      check(`guardado: a escolha de ${NEXT} fica guardada`, stored === String(NEXT), stored)
+      await page.goto(`${WEB}/`, { waitUntil: 'domcontentloaded' })
       await page.reload({ waitUntil: 'domcontentloaded' })
       await sleep(2500)
       const pressed = await page.locator(`[data-testid="tasks-year"] [data-year="${NEXT}"]`).first().getAttribute('aria-pressed').catch(() => null)
-      check('guardado: o ano escolhido no menu volta depois do reload', pressed === 'true', pressed)
-      await page.screenshot({ path: path.join(SHOTS, 'menu-ano-1440.png') })
+      check('guardado: fora de Tarefas, depois do reload, o menu continua no ano escolhido', pressed === 'true', pressed)
     }
     check('sem erro de página', page.errors.length === 0, page.errors.join(' | '))
     await ctx.close()

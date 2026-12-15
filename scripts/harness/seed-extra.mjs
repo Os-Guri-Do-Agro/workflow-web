@@ -21,7 +21,7 @@ for (const [key, name] of [['bia', 'Beatriz Lima'], ['caio', 'Caio Prado']]) {
   await db.query('INSERT INTO "UserCompany"("userId","companyId",role) VALUES ($1,$2,$3)', [uid, seed.companies.pet, 'WORKER'])
   if (key === 'bia') {
     const month = await db.query(
-      'SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE 'America/Sao_Paulo')::int',
+      'SELECT m.id FROM "Month" m JOIN "Quarter" q ON q.id=m."quarterId" WHERE q."companyId"=$1 AND m.number=$2 AND q.year=EXTRACT(YEAR FROM now() AT TIME ZONE \'America/Sao_Paulo\')::int',
       [seed.companies.pet, new Date().getMonth() + 1],
     )
     const aid = id()

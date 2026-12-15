@@ -278,9 +278,9 @@ onBeforeUnmount(() => {
       <div class="m-actions">
         <CmdKButton variant="icon" @open="$emit('open-command-palette')" />
         <StreakChip compact />
-        <WhatsNewButton />
+        <WhatsNewButton bare />
         <InboxBell />
-        <UserMenu :show-name="false" />
+        <UserMenu :show-name="false" news />
       </div>
     </header>
 

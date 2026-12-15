@@ -115,17 +115,22 @@ async function ctxFor(browser, tk, { width = 1440, height = 900, theme = 'light'
     check('molduras: o botão está na moldura Focus', (await fp.locator('[data-testid="whats-new"]').count()) > 0)
     await fctx.close()
 
-    // Celular
+    // Celular: no topo de 375 px não cabe um botão a mais (cortava o nome da empresa). As
+    // novidades moram no menu do avatar, com o ponto no avatar, e abrem na folha de baixo.
     const mctx = await ctxFor(browser, tk, { width: 375, height: 812, theme: 'dark' })
     const mp = await mctx.newPage()
     await mp.goto(WEB + '/', { waitUntil: 'domcontentloaded' })
-    await mp.waitForSelector('[data-testid="whats-new"]', { timeout: 30000 })
+    const avatar = mp.locator('button[aria-label^="Abrir menu do usuário"]').first()
+    await avatar.waitFor({ timeout: 30000 })
     await sleep(800)
     const over1 = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     check('celular: o topo cabe em 375 px (sem rolagem lateral)', over1 <= 1, over1)
-    await mp.locator('[data-testid="whats-new"]').first().click()
+    check('celular: sem botão de novidades no topo (só no menu do avatar)', (await mp.locator('header [data-testid="whats-new"]:visible').count()) === 0)
+    check('celular: o avatar tem o ponto de novidade', (await mp.locator('[data-testid="whats-new-dot"]').count()) > 0)
+    await avatar.click()
+    await mp.locator('[data-action="user-news"]').first().click()
     await mp.locator('[data-testid="whats-new-sheet"]').waitFor({ timeout: 5000 })
-    check('celular: abre na folha de baixo', true)
+    check('celular: pelo menu do avatar abre na folha de baixo', true)
     await sleep(500)
     await mp.screenshot({ path: path.join(SHOTS, 'novidades-375-escuro.png') })
     await mctx.close()

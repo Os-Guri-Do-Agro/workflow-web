@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { AppWindow, Camera, CircleHelp, LogOut, Moon, Settings, Sun } from 'lucide-vue-next'
+import { AppWindow, Camera, CircleHelp, Gift, LogOut, Moon, Settings, Sun } from 'lucide-vue-next'
+import { useWhatsNew } from '@/features/whats-new/useWhatsNew'
 import { getUserToken } from '@/utils/authContent'
 import { requestLogout } from '@/composables/useLogout'
 import { useUiPreferences } from '@/composables/useUiPreferences'
@@ -19,15 +20,20 @@ import PersonAvatar from '@/components/ui/PersonAvatar.vue'
  *   não monta).
  * - `xp`: o Modo XP existe nesta moldura. No celular ele nunca aparece (o
  *   chrome do XP não existe abaixo de 900 px).
+ * - `news`: "O que há de novo" mora AQUI (com o ponto no avatar), não ao lado
+ *   do sino. É o celular: no topo de 375 px um botão a mais cortava o nome da
+ *   empresa. A folha continua sendo a do `WhatsNewButton bare` da moldura.
  */
 const props = withDefaults(
   defineProps<{
     showName?: boolean
     help?: boolean
     xp?: boolean
+    news?: boolean
   }>(),
-  { showName: true, help: true, xp: true },
+  { showName: true, help: true, xp: true, news: false },
 )
+const whatsNew = useWhatsNew()
 
 const router = useRouter()
 const menu = ref(false)
@@ -55,10 +61,11 @@ const handleLogout = () => requestLogout(router)
         class="user-btn"
         :class="{ 'user-btn--icon': !showName }"
         type="button"
-        aria-label="Abrir menu do usuário"
+        :aria-label="news && whatsNew.unseen.value ? 'Abrir menu do usuário, tem novidade no Nevo' : 'Abrir menu do usuário'"
         aria-haspopup="menu"
       >
         <PersonAvatar :id="user?.sub" :name="userName" :size="32" decorative />
+        <span v-if="news && whatsNew.unseen.value" class="user-news-dot" data-testid="whats-new-dot" aria-hidden="true" />
         <span v-if="showName" class="user-name">{{ firstName }}</span>
       </button>
     </template>
@@ -86,6 +93,15 @@ const handleLogout = () => requestLogout(router)
           <v-list-item-title class="menu-title">Tema</v-list-item-title>
           <template #append>
             <span class="menu-value">{{ themeLabel }}</span>
+          </template>
+        </v-list-item>
+        <v-list-item v-if="news" density="compact" data-action="user-news" data-testid="whats-new" @click="whatsNew.open()">
+          <template #prepend>
+            <Gift :size="15" class="menu-icon" />
+          </template>
+          <v-list-item-title class="menu-title">O que há de novo</v-list-item-title>
+          <template #append>
+            <span v-if="whatsNew.unseen.value" class="menu-new">Novo</span>
           </template>
         </v-list-item>
         <v-list-item v-if="help" density="compact" data-action="user-help" @click="onboarding.open()">
@@ -193,5 +209,29 @@ const handleLogout = () => requestLogout(router)
 
 .menu-value--on {
   color: var(--accent-ink);
+}
+
+.user-btn {
+  position: relative;
+}
+/* Novidade não vista (só no celular, `news`): ponto no canto do avatar. */
+.user-news-dot {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}
+.menu-new {
+  margin-left: 12px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11px;
+  font-weight: 700;
 }
 </style>

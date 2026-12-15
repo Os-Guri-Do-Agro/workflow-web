@@ -184,7 +184,8 @@ async function pasteText(page, text) {
     await page.locator('[data-testid="note-menu-history"]').click()
     const hist = page.locator('[data-testid="note-history"]')
     await waitFor(() => hist.isVisible(), 5000)
-    check('historico: o Histórico lista as versões', (await hist.locator('[data-testid="note-history-version"]').count()) > 0)
+    const nVers = await waitFor(async () => (await hist.locator('[data-testid="note-history-version"]').count()) || null, 8000)
+    check('historico: o Histórico lista as versões', (nVers ?? 0) > 0, nVers)
     await page.keyboard.press('Escape')
 
     // ── ligacoes: o alvo mostra "Mencionada em" ──────────────────────────

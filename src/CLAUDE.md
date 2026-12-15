@@ -191,7 +191,7 @@ Na home: `features/dashboard/components/StreakHero.vue` (primeiro módulo, ânco
 
 ## O que há de novo (dez/2026)
 
-Botão de presente ao lado do sino em todas as molduras (`core/components/shells/shared/WhatsNewButton.vue`). No computador abre um popover; no celular, a folha de baixo.
+Botão de presente ao lado do sino nas molduras do computador (`core/components/shells/shared/WhatsNewButton.vue`), que abre um popover. No celular o topo de 375 px não comporta mais um botão (cortava o nome da empresa). Lá a moldura monta `<WhatsNewButton bare />`, que tem só a folha, e as novidades ficam no menu do avatar (`<UserMenu news />`): o item "O que há de novo" (`data-action="user-news"`) e o ponto no avatar.
 
 - O ponto verde aparece quando há entrada não vista. A última vista fica em `localStorage` `whatsNew.seen`, por aparelho, e abrir o painel marca tudo como visto.
 - Catálogo: `features/whats-new/releases.ts` (`RELEASES`, da mais nova para a mais antiga).
