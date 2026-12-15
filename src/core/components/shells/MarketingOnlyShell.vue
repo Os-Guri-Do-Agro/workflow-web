@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { Megaphone, Wallet } from 'lucide-vue-next'
 import BrandMark from './shared/BrandMark.vue'
 import InboxBell from './shared/InboxBell.vue'
+import WhatsNewButton from './shared/WhatsNewButton.vue'
 import UserMenu from './shared/UserMenu.vue'
 import { marketingOnlyFinanceMenu, toolById } from '@/config/nav-catalog'
 import { navFinanceAccessOf, useFinanceMe } from '@/features/finance/composables/useFinanceMe'
@@ -72,6 +73,7 @@ function isActiveItem(to: string | undefined): boolean {
         </RouterLink>
       </nav>
       <span class="mo-shell__spacer" />
+      <WhatsNewButton />
       <InboxBell />
       <!-- O tema mora no menu da conta, como nas outras molduras (spec
            central/15, D3). Aqui não há guia de primeiros passos nem Modo XP. -->

@@ -26,6 +26,7 @@ import MobileContextSheet from './shared/MobileContextSheet.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
 import InboxBell from './shared/InboxBell.vue'
+import WhatsNewButton from './shared/WhatsNewButton.vue'
 import StreakChip from './shared/StreakChip.vue'
 import MobileMoreSheet from './shared/MobileMoreSheet.vue'
 import { useTimeTracking } from '@/composables/useTimeTracking'
@@ -277,6 +278,7 @@ onBeforeUnmount(() => {
       <div class="m-actions">
         <CmdKButton variant="icon" @open="$emit('open-command-palette')" />
         <StreakChip compact />
+        <WhatsNewButton />
         <InboxBell />
         <UserMenu :show-name="false" />
       </div>
