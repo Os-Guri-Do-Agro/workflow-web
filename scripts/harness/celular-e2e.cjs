@@ -834,7 +834,7 @@ async function statusOf(db, id) {
       const ctxD = await newContext(browser, token, company, { width: 1440, height: 900, mobile: false })
       const pd = await open(ctxD, `/notes/${noteId}`)
       await pd.waitForSelector('.ProseMirror p')
-      check('1440: toolbar do topo presente', (await pd.locator('.note-toolbar-row .tt-toolbar').count()) === 1)
+      check('1440: toolbar do topo presente', (await pd.locator('.note-toolbar-row [data-testid="note-toolbar"]').count()) === 1)
       const pb = await pd.locator('.ProseMirror p', { hasText: 'Primeira linha' }).boundingBox()
       await pd.mouse.move(pb.x + 4, pb.y + pb.height / 2)
       await pd.mouse.down()

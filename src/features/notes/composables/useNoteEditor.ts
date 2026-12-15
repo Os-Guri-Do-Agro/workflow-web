@@ -10,6 +10,7 @@ import { useToast } from '@/composables/useToast'
 import { buildNoteExtensions, type NoteMenus } from '../extensions/note-extensions'
 import { createSuggestState, fold, type MenuEntry } from '../extensions/suggestion'
 import type { PendingTrigger, SlashActions } from '../extensions/slash-command'
+import { openMenu, type MenuTrigger } from '../extensions/open-menu'
 import { parseVideoUrl } from '../extensions/video'
 import { presentEmoji, searchEmojis } from '../extensions/emoji-search'
 import { noteKeys } from './useNotes'
@@ -374,6 +375,11 @@ export function useNoteEditor(options: NoteEditorOptions = {}) {
     editor.value?.destroy()
   })
 
+  /** Abre o menu "/", "@", "#" ou "[[" sem tecla (barra, "+" da alça, rodapé). */
+  function openMenuFor(kind: MenuTrigger, after?: number) {
+    if (editor.value) openMenu(editor.value, pending, kind, after)
+  }
+
   return {
     editor,
     menus,
@@ -381,6 +387,7 @@ export function useNoteEditor(options: NoteEditorOptions = {}) {
     toc,
     loadFailed,
     retryLoad: create,
+    openMenu: openMenuFor,
     actions,
     insertVideo,
     insertImageUrl,

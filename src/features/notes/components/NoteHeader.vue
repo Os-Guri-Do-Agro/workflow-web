@@ -49,6 +49,7 @@ const phone = usePhoneViewport()
     <button type="button" class="note-header__icon" aria-label="Voltar para as notas" @click="emit('back')">
       <ArrowLeft :size="18" />
     </button>
+    <slot name="lead" />
 
     <span
       v-if="readOnly"

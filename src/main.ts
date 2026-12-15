@@ -33,6 +33,7 @@ import press from '@/plugins/press'
 import { queryClient } from '@/service/query-client'
 import { startRealtimeQuerySync } from '@/composables/useRealtimeQuerySync'
 import { startPushNavigation } from '@/composables/usePushNavigation'
+import { startAppUpdates } from '@/composables/useAppUpdate'
 import { hasSession } from '@/composables/useSession'
 import { installPrefetch, vPrefetch, warmRouteCode } from '@/composables/ux/prefetch'
 import { registerRoutePrefetchers } from '@/composables/ux/route-prefetchers'
@@ -93,6 +94,12 @@ startRealtimeQuerySync()
 // Clique no push com o Nevo aberto: o service worker pede e o roteador troca de
 // tela, sem recarregar o app (ala Marketing, R2 C1).
 startPushNavigation(router)
+
+// Aba aberta antes de um deploy (spec notas-a-vista-e-atualizacao, Parte A):
+// confere o version.json, e com versão nova a próxima troca de tela carrega o
+// código novo; pedaço antigo que sumiu recarrega no destino (trava de 30 s).
+// Depois do `app.use(router)`: a guarda dele roda depois das de router/index.ts.
+startAppUpdates(router)
 
 // Sincronizar authStore com localStorage na inicialização
 import('@/stores/authStores').then(({ useActiveCompanyId }) => {

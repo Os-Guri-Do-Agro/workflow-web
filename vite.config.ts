@@ -35,12 +35,39 @@ function preloadFonts(patterns: RegExp[]): Plugin {
   }
 }
 
+/**
+ * Atualização do app (spec docs/specs/2026/q4/q4-3/notas-a-vista-e-atualizacao.md,
+ * A1): cada build tem UM id, embutido no código (`__NEVO_BUILD__`) e gravado em
+ * `dist/version.json`. A aba aberta compara os dois (`composables/useAppUpdate.ts`)
+ * e, quando saiu versão nova, a próxima troca de tela carrega o código novo.
+ * Em `vite dev` o id é `dev` e nada confere.
+ */
+function newBuildId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function versionFile(id: string): Plugin {
+  return {
+    name: 'nevo-version-file',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: `${JSON.stringify({ id })}\n` })
+    },
+  }
+}
+
+/** Um id só, gerado quando o config carrega: o do código e o do version.json são o mesmo. */
+const BUILD_ID = newBuildId()
+
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
   // Harness: dois `vite` no mesmo projeto (agentes em paralelo) não podem
   // dividir o cache de dependências pré-empacotadas, senão um apaga o do outro
   // no meio da otimização. Sem a env, é o padrão do Vite.
   ...(process.env.VITE_CACHE_DIR ? { cacheDir: process.env.VITE_CACHE_DIR } : {}),
+  define: {
+    __NEVO_BUILD__: JSON.stringify(command === 'serve' ? 'dev' : BUILD_ID),
+  },
   plugins: [
     vue(),
     // Só em `vite dev`. No build de produção o plugin não faz sentido e ainda
@@ -48,6 +75,7 @@ export default defineConfig(({ command }) => ({
     ...(command === 'serve' ? [vueDevTools()] : []),
     vuetify({ autoImport: true }),
     preloadFonts([/figtree-latin-wght-normal-[\w-]+\.woff2$/]),
+    versionFile(BUILD_ID),
   ],
   resolve: {
     alias: {

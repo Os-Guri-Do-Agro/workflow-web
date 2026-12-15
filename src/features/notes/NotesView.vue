@@ -14,9 +14,7 @@ import {
   DropdownMenuTrigger,
 } from 'reka-ui'
 import {
-  CalendarClock,
   ChevronDown,
-  ClipboardCheck,
   FilePlus2,
   FileStack,
   FileText,
@@ -24,16 +22,11 @@ import {
   LayoutGrid,
   List,
   Loader2,
-  NotebookPen,
   Plus,
-  RefreshCcw,
-  Rocket,
   RotateCcw,
   Search,
   Trash2,
-  Users,
   X,
-  type LucideIcon,
 } from 'lucide-vue-next'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
@@ -62,6 +55,7 @@ import {
 } from './composables/useNotes'
 import { RECENT_NOTES_KEY, parseRecents, pushRecent, searchTerms } from './note-search'
 import { NOTE_TEMPLATES, type NoteTemplate, type NoteTemplateId } from './templates'
+import { TEMPLATE_ICON } from './template-icons'
 import { checkImport, readImportFile, type ImportKind } from './note-import'
 import type { NoteFolderNode, NoteListItem } from './types'
 import type { NoteTrashItem } from './organize-types'
@@ -212,14 +206,6 @@ async function confirmPurge() {
 
 // ── Nova nota a partir de modelo (spec notas-v2, item 17) ────────────────────
 
-const TEMPLATE_ICON: Record<NoteTemplateId, LucideIcon> = {
-  meeting: CalendarClock,
-  'one-on-one': Users,
-  spec: ClipboardCheck,
-  retro: RefreshCcw,
-  deploy: Rocket,
-  journal: NotebookPen,
-}
 const creatingFrom = ref<NoteTemplateId | null>(null)
 
 /** Cria a nota já com o modelo (na pasta aberta) e abre no editor. */

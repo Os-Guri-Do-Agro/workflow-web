@@ -2,10 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
-import { useElementSize } from '@vueuse/core'
+import { useElementSize, useMediaQuery } from '@vueuse/core'
 import { EditorContent } from '@tiptap/vue-3'
 import { DragHandle } from '@tiptap/extension-drag-handle-vue-3'
-import { GripVertical, Plus, X } from 'lucide-vue-next'
+import { FileUp, GripVertical, History, PanelLeftOpen, Plus, X } from 'lucide-vue-next'
 import notesService from '@/service/notes/notes-service'
 import aiService from '@/service/ai/ai-service'
 import axios from 'axios'
@@ -15,7 +15,8 @@ import AppSelect from '@/components/ui/AppSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
-import TipTapToolbar from '@/components/ui/TipTapToolbar.vue'
+import NoteToolbar from './components/NoteToolbar.vue'
+import NoteSideList from './components/NoteSideList.vue'
 import NoteHeader from './components/NoteHeader.vue'
 import NoteMetaMenu from './components/NoteMetaMenu.vue'
 import NoteBubbleMenu from './components/NoteBubbleMenu.vue'
@@ -30,6 +31,11 @@ import NoteHistoryDialog from './components/NoteHistoryDialog.vue'
 import NoteBacklinks from './components/NoteBacklinks.vue'
 import NoteQuickSwitcher from './components/NoteQuickSwitcher.vue'
 import { printNote } from './note-print'
+import { NOTE_TEMPLATES, type NoteTemplate } from './templates'
+import { TEMPLATE_ICON } from './template-icons'
+import { checkImport, readImportFile } from './note-import'
+import { isEmptyNoteHtml, SIDE_LIST_KEY, SIDE_LIST_MIN_WIDTH, sideListOpenFrom } from './note-a-vista'
+import { safeStorage } from '@/utils/safe-storage'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { useShellChrome } from '@/composables/useShellChrome'
 import { useNote } from './composables/useNote'
@@ -47,7 +53,7 @@ import './styles/note-content.css'
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
-const { success, error: showError } = useToast()
+const { success, error: showError, info: showInfo } = useToast()
 
 const routeId = computed(() => String(route.params.id ?? ''))
 /** Id real: muda de null para o id do servidor quando a nota nova é criada. */
@@ -274,6 +280,7 @@ const {
   toc,
   loadFailed: editorLoadFailed,
   retryLoad: retryEditorLoad,
+  openMenu,
   actions: editorActions,
   insertVideo,
   insertImageUrl,
@@ -347,6 +354,79 @@ function openFind(withReplace: boolean) {
   if (withReplace && canEdit.value) replaceOpen.value = true
   if (findOpen.value) void findBar.value?.focusFind()
   else findOpen.value = true
+}
+
+// ── O novo à vista (spec notas-a-vista, B2 a B6) ────────────────────────────
+const switcher = ref<InstanceType<typeof NoteQuickSwitcher> | null>(null)
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+const modKey = isMac ? '⌘' : 'Ctrl'
+
+/** "+" da alça: o bloco que está sob o ponteiro (a alça informa ao trocar). */
+const handleBlockPos = ref<number | null>(null)
+function onHandleNode(data: { node: unknown; pos: number }) {
+  handleBlockPos.value = data.node ? data.pos : null
+}
+/** Linha nova logo depois do bloco da alça, com o menu "/" aberto. */
+function addBelowHandle() {
+  const ed = editor.value
+  if (!ed || handleBlockPos.value == null) return
+  const doc = ed.state.doc
+  const pos = Math.min(handleBlockPos.value, doc.content.size)
+  const node = doc.nodeAt(pos)
+  openMenu('slash', node ? pos + node.nodeSize : doc.content.size)
+}
+
+/** Nota vazia oferece os modelos (B3); some quando entra texto. */
+const showStarters = computed(
+  () => canEdit.value && !!editor.value && !isLoading.value && !isError.value && !conflict.value && isEmptyNoteHtml(content.value),
+)
+/** Preenche a PRÓPRIA nota: o título só se estiver vazio. */
+function fillNote(html: string, suggestedTitle: string) {
+  if (!editor.value) return
+  if (!title.value.trim() && suggestedTitle) {
+    title.value = suggestedTitle
+    void nextTick(resizeTitle)
+  }
+  editor.value.chain().setContent(html).focus('end').run()
+  markDirty()
+}
+function useTemplate(template: NoteTemplate) {
+  const built = template.build(new Date())
+  fillNote(built.content, built.title)
+}
+const importInput = ref<HTMLInputElement | null>(null)
+async function onImportPicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const check = checkImport(file)
+  if (check.error || !check.kind) {
+    showError(check.error ?? 'Esse arquivo não dá para importar. Use .md ou .docx.')
+    return
+  }
+  try {
+    const imported = await readImportFile(file, check.kind)
+    fillNote(imported.content, imported.title)
+    if (imported.droppedImages) {
+      showInfo(
+        imported.droppedImages === 1
+          ? 'A imagem do arquivo ficou de fora. Cole ou arraste a imagem na nota.'
+          : `${imported.droppedImages} imagens do arquivo ficaram de fora. Cole ou arraste as imagens na nota.`,
+      )
+    }
+  } catch {
+    showError(`Não deu para ler "${file.name}".`)
+  }
+}
+
+/** Lista ao lado do editor (B6): tela larga, fora do imersivo; recolher fica guardado. */
+const wideEnough = useMediaQuery(`(min-width: ${SIDE_LIST_MIN_WIDTH}px)`)
+const sideListOpen = ref(sideListOpenFrom(safeStorage.getItem(SIDE_LIST_KEY)))
+const sideListShown = computed(() => wideEnough.value && !phone.value && !immersive.value && sideListOpen.value)
+function setSideList(open: boolean) {
+  sideListOpen.value = open
+  safeStorage.setItem(SIDE_LIST_KEY, open ? '1' : '0')
 }
 
 // ── Markdown (spec notas-v2, item 2) ────────────────────────────────────────
@@ -516,6 +596,9 @@ function hydrate(data: Note, options: { recoverDraft?: boolean } = {}) {
   conflict.value = null
   syncOriginal()
   editor.value?.commands.setContent(data.content ?? '', { emitUpdate: false })
+  // Cursor no começo (sem focar): senão a barra abre dizendo o estilo do ÚLTIMO
+  // bloco ("Bloco de código") antes de a pessoa clicar em qualquer lugar.
+  editor.value?.commands.setTextSelection(0)
   // `false`: no TipTap 3 o setEditable emite `update` por padrão, e o update
   // marca a nota como suja. Só abrir a nota gravava um PATCH igual ao que veio,
   // mudava o `updatedAt` (a data e a ordem da lista) e, em nota compartilhada,
@@ -845,6 +928,9 @@ onBeforeUnmount(() => {
     z-index daqui de dentro passa por cima da topbar.
   -->
   <Teleport to="body" :disabled="!immersive">
+  <div class="note-layout">
+  <!-- Lista ao lado do editor (spec notas-a-vista, B6): tela larga, fora do imersivo. -->
+  <NoteSideList v-if="sideListShown" :active-id="noteId" @collapse="setSideList(false)" />
   <div ref="pageEl" class="note-page" :class="{ 'note-page--immersive': immersive }">
     <!-- Região fixa: header + toolbar não rolam com o conteúdo. -->
     <div class="note-topbar glass">
@@ -865,8 +951,32 @@ onBeforeUnmount(() => {
         @toggle-immersive="toggleImmersive"
         @share="shareOpen = true"
       >
+        <template #lead>
+          <button
+            v-if="!sideListShown && wideEnough && !phone && !immersive"
+            type="button"
+            class="note-head-btn"
+            aria-label="Mostrar lista de notas"
+            title="Mostrar lista de notas"
+            data-testid="note-side-open"
+            @click="setSideList(true)"
+          >
+            <PanelLeftOpen :size="17" aria-hidden="true" />
+          </button>
+        </template>
         <template #tools>
           <NoteToc v-if="showToc && !tocAsRail" variant="menu" :items="toc" :active-id="activeHeading" @go="scrollToHeading" />
+          <button
+            v-if="noteId && !phone"
+            type="button"
+            class="note-head-btn"
+            aria-label="Histórico de versões"
+            title="Histórico de versões"
+            data-testid="note-history-open"
+            @click="historyOpen = true"
+          >
+            <History :size="17" aria-hidden="true" />
+          </button>
         </template>
         <template #actions>
           <NoteMetaMenu
@@ -894,14 +1004,13 @@ onBeforeUnmount(() => {
       <!-- Toolbar só quando pode editar; o slash menu continua funcionando. No
            celular ela mora acima do teclado (NoteKeyboardBar). -->
       <div v-if="editor && !isLoading && !isError && canEdit && !phone" class="note-toolbar-row">
-        <TipTapToolbar
+        <NoteToolbar
           :editor="editor"
-          :groups="['format', 'heading', 'list', 'block', 'align', 'insert']"
-          size="sm"
-          bare
+          @insert="openMenu('slash')"
           @link="toolbarLink"
           @image="toolbarImage"
           @table="toolbarTable"
+          @find="openFind(false)"
         />
       </div>
     </div>
@@ -1031,11 +1140,50 @@ onBeforeUnmount(() => {
           v-else
           class="note-prose"
           :style="noteColor ? { '--note-accent': noteColor } : undefined"
-          :class="{ 'note-prose--accent': !!noteColor }"
+          :class="{ 'note-prose--accent': !!noteColor, 'note-prose--starters': showStarters }"
         >
           <EditorContent v-if="editor" :editor="editor" />
           <Skeleton v-else type="block" height="240px" />
         </div>
+        <!-- Nota vazia: começar por um modelo ou importar (spec notas-a-vista, B3). -->
+        <section v-if="showStarters" class="note-starters" data-testid="note-starters" aria-label="Comece com um modelo">
+          <p class="note-starters__label">Comece com um modelo</p>
+          <div class="note-starters__list">
+            <button
+              v-for="template in NOTE_TEMPLATES"
+              :key="template.id"
+              type="button"
+              class="note-starter"
+              :data-testid="`note-starter-${template.id}`"
+              @click="useTemplate(template)"
+            >
+              <component :is="TEMPLATE_ICON[template.id]" :size="16" :stroke-width="1.8" aria-hidden="true" />
+              <span class="note-starter__text">
+                <span class="note-starter__name">{{ template.label }}</span>
+                <span class="note-starter__desc">{{ template.description }}</span>
+              </span>
+            </button>
+            <button type="button" class="note-starter" data-testid="note-starter-import" @click="importInput?.click()">
+              <FileUp :size="16" :stroke-width="1.8" aria-hidden="true" />
+              <span class="note-starter__text">
+                <span class="note-starter__name">Importar arquivo</span>
+                <span class="note-starter__desc">.md ou .docx vira esta nota</span>
+              </span>
+            </button>
+          </div>
+          <p class="note-starters__hint">
+            Ou comece a escrever. Digite <kbd>/</kbd> para ver todos os blocos.
+          </p>
+          <input
+            ref="importInput"
+            type="file"
+            class="note-starters__file"
+            accept=".md,.markdown,.txt,.docx,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            tabindex="-1"
+            aria-hidden="true"
+            @change="onImportPicked"
+          />
+        </section>
         <NoteBacklinks v-if="noteId" :note-id="noteId" />
       </article>
       <aside v-if="tocAsRail" class="note-toc-rail">
@@ -1049,6 +1197,29 @@ onBeforeUnmount(() => {
       <span>{{ stats.label }}</span>
       <span class="note-footer__sep" aria-hidden="true">·</span>
       <span>{{ charLabel }}</span>
+      <!-- Atalhos à vista (spec notas-a-vista, B4): cada um funciona com clique. -->
+      <div v-if="!phone" class="note-hints" role="group" aria-label="Atalhos da nota" data-testid="note-hints">
+        <template v-if="canEdit">
+          <button type="button" class="note-hint" data-testid="note-hint-slash" title="Menu de blocos" @click="openMenu('slash')">
+            <kbd>/</kbd> blocos
+          </button>
+          <button type="button" class="note-hint" data-testid="note-hint-mention" title="Mencionar pessoa" @click="openMenu('mention')">
+            <kbd>@</kbd> pessoa
+          </button>
+          <button type="button" class="note-hint" data-testid="note-hint-task" title="Ligar a uma tarefa" @click="openMenu('task')">
+            <kbd>#</kbd> tarefa
+          </button>
+          <button type="button" class="note-hint" data-testid="note-hint-note" title="Ligar a outra nota" @click="openMenu('note')">
+            <kbd>[[</kbd> nota
+          </button>
+        </template>
+        <button type="button" class="note-hint" data-testid="note-hint-switcher" title="Ir para outra nota" @click="switcher?.open()">
+          <kbd>{{ modKey }} P</kbd> ir para nota
+        </button>
+        <button type="button" class="note-hint" data-testid="note-hint-shortcuts" title="Todos os atalhos" @click="shortcutsOpen = true">
+          <kbd>{{ modKey }} /</kbd> atalhos
+        </button>
+      </div>
     </footer>
 
     <template v-if="canEdit">
@@ -1060,8 +1231,23 @@ onBeforeUnmount(() => {
       <NoteSuggestMenu :state="menus.emoji" @hover="menus.emoji.index = $event" :width="260" />
       <!-- A alça aparece no hover e arrasta com o mouse; no toque ela só
            atrapalhava o cursor (aparecia ao tocar e não arrastava). -->
-      <DragHandle v-if="editor && !phone" :editor="editor" class="note-drag">
-        <GripVertical :size="15" />
+      <DragHandle v-if="editor && !phone" :editor="editor" class="note-drag" :on-node-change="onHandleNode">
+        <!-- "+" cria uma linha abaixo com o menu de blocos (spec notas-a-vista, B2). -->
+        <button
+          type="button"
+          class="note-drag__add"
+          aria-label="Adicionar bloco abaixo"
+          title="Adicionar bloco abaixo"
+          data-testid="note-drag-add"
+          draggable="false"
+          @mousedown.prevent
+          @click="addBelowHandle"
+        >
+          <Plus :size="15" aria-hidden="true" />
+        </button>
+        <span class="note-drag__grip" title="Arrastar para mover">
+          <GripVertical :size="15" aria-hidden="true" />
+        </span>
       </DragHandle>
       <NoteKeyboardBar
         v-if="phone && editor && !isLoading && !isError"
@@ -1094,7 +1280,8 @@ onBeforeUnmount(() => {
       :before-restore="flush"
       @restored="onVersionRestored"
     />
-    <NoteQuickSwitcher />
+    <NoteQuickSwitcher ref="switcher" />
+  </div>
   </div>
   </Teleport>
 </template>
@@ -1300,6 +1487,13 @@ onBeforeUnmount(() => {
   color: var(--text-3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  /* Os atalhos saem pela largura do PRÓPRIO rodapé (com a lista ao lado ele
+     tem 760 px numa tela de 1280), não pela da janela. */
+  container: note-footer / inline-size;
+}
+
+.note-footer > span {
+  white-space: nowrap;
 }
 
 .note-page--immersive .note-footer {
@@ -1407,20 +1601,31 @@ onBeforeUnmount(() => {
   color: var(--text-4);
 }
 
+/* Pasta e tags numa linha discreta, sem cara de formulário (spec notas-a-vista, B7). */
 .note-props {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  margin: 14px 0 26px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--border);
+  gap: 6px 10px;
+  margin: 12px 0 28px;
 }
 
 .note-props__folder {
-  flex: 0 0 200px;
-  width: 200px;
-  max-width: 200px;
+  flex: 0 0 auto;
+  width: 190px;
+  max-width: 190px;
+}
+
+.note-props__folder :deep(.app-select__trigger) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.note-props__folder :deep(.app-select__trigger:hover),
+.note-props__folder :deep(.app-select__trigger[data-state='open']) {
+  background: var(--surface-2);
+  border-color: var(--border);
 }
 
 .note-tags {
@@ -1466,16 +1671,20 @@ onBeforeUnmount(() => {
   width: 92px;
   padding: 4px 8px;
   background: transparent;
-  border: 1px dashed var(--border-strong);
+  border: 1px solid transparent;
   border-radius: 999px;
   color: var(--text);
   font-family: inherit;
   font-size: 11.5px;
 }
 
+.note-tag-add input:hover {
+  background: var(--surface-2);
+}
+
 .note-tag-add input:focus {
   outline: none;
-  border-style: solid;
+  background: transparent;
   border-color: var(--accent);
 }
 
@@ -1507,20 +1716,267 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+/* Alça do bloco: "+" (linha nova com o menu) e a pegada de arrastar. */
 .note-drag {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 20px;
+  gap: 1px;
   height: 24px;
+  margin-right: 4px;
+}
+
+.note-drag__add,
+.note-drag__grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: none;
   border-radius: var(--radius-sm);
   color: var(--text-4);
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+.note-drag__add {
+  cursor: pointer;
+}
+
+.note-drag__grip {
+  width: 18px;
   cursor: grab;
 }
 
-.note-drag:hover {
+.note-drag__add:hover,
+.note-drag__grip:hover {
   background: var(--surface-2);
   color: var(--text-2);
+}
+
+.note-drag__add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Lista ao lado + página da nota. */
+.note-layout {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.note-layout > .note-page {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Botões que a nota põe no topo (lista, histórico): a mesma régua do topo. */
+.note-head-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+.note-head-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.note-head-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Nota vazia: começar por um modelo (B3). Os modelos ficam logo abaixo da
+   primeira linha: a altura mínima do editor volta quando entra texto. */
+.note-prose--starters :deep(.ProseMirror) {
+  min-height: 0;
+}
+
+.note-starters {
+  margin-top: 28px;
+}
+
+.note-starters__label {
+  margin: 0 0 10px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.note-starters__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.note-starter {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
+}
+
+.note-starter svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--accent-ink);
+}
+
+.note-starter:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.note-starter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.note-starter__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.note-starter__name {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.note-starter__desc {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.note-starters__hint {
+  margin: 14px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.note-starters__hint kbd,
+.note-hint kbd {
+  display: inline-flex;
+  align-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.note-starters__file {
+  display: none;
+}
+
+/* Atalhos à vista no rodapé (B4). */
+.note-hints {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.note-hint {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+.note-hint:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.note-hint:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Rodapé estreito: primeiro saem "ir para nota" e "atalhos" (seguem no Ctrl P,
+   na lista ao lado e no "…"), depois as ligações, e por fim os atalhos todos.
+   Nunca cortados pela metade embaixo do mascote. A medida é a caixa de
+   conteúdo (já sem o canto do mascote); as seis dicas pedem ~520 px e a
+   contagem de uma nota comum ~290 px (até ~330 nas grandes). */
+@container note-footer (max-width: 859px) {
+  .note-hint:nth-last-child(-n + 2) {
+    display: none;
+  }
+}
+
+@container note-footer (max-width: 639px) {
+  .note-hint:not(:first-child) {
+    display: none;
+  }
+}
+
+@container note-footer (max-width: 469px) {
+  .note-hints {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-drag__add,
+  .note-drag__grip,
+  .note-head-btn,
+  .note-starter,
+  .note-hint {
+    transition-duration: 1ms;
+  }
 }
 
 @media (max-width: 720px) {
