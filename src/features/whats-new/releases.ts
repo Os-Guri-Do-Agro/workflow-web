@@ -45,8 +45,18 @@ export const RELEASES: Release[] = [
   {
     id: '2026-12-15',
     date: '2026-12-15',
-    title: 'Comentários formatados e esta aba de novidades',
+    title: 'Tarefas com ano, comentários formatados e esta aba de novidades',
     items: [
+      {
+        kind: 'novo',
+        title: 'Tarefas com ano: 2027 já está aqui',
+        text: 'No menu, em Tarefas, escolha o ano (2026 ou 2027) e veja os trimestres daquele ano. O quadro mostra "Janeiro de 2027" no título e as setas passam de dezembro para janeiro do ano seguinte. Mover uma tarefa para outro ano leva o prazo junto, com o ano certo.',
+      },
+      {
+        kind: 'correcao',
+        title: 'Planejamento de janeiro no ano certo',
+        text: 'As tarefas que estavam em Janeiro como planejamento do ano que vem foram para Janeiro de 2027, e os prazos que tinham ficado em 31/01/2026 passaram para 31/01/2027.',
+      },
       {
         kind: 'correcao',
         title: 'Comentários aparecem formatados',
