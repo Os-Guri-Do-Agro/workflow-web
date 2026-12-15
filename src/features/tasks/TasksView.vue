@@ -1729,7 +1729,12 @@ const skeletonLanes = [
         >
           <ChevronLeft :size="16" :stroke-width="1.8" />
         </button>
-        <h1 class="board-title" data-testid="month-title">{{ boardTitle }}</h1>
+        <h1 class="board-title" data-testid="month-title" :aria-label="boardTitle">
+          <template v-if="currentMonthInfo?.month.year">
+            {{ currentMonthInfo.month.name }}<span class="board-title__year">{{ currentMonthInfo.month.year }}</span>
+          </template>
+          <template v-else>{{ boardTitle }}</template>
+        </h1>
         <button
           type="button"
           class="icon-btn hit"
@@ -2257,6 +2262,17 @@ const skeletonLanes = [
   letter-spacing: -0.01em;
   color: var(--text);
   white-space: nowrap;
+}
+/* "Dezembro 2026": o ano em tom secundário e menor, como nos calendários. Com
+   "de 2026" inteiro no peso do título, o cabeçalho quebrava em 1280 px. O
+   nome completo ("Dezembro de 2026") fica no aria-label. */
+.board-title__year {
+  margin-left: 7px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .icon-btn {

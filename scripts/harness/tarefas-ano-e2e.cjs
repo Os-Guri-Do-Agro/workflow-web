@@ -92,7 +92,8 @@ async function newContext(browser, { width = 1440, height = 900, theme = 'light'
   )
   return ctx
 }
-const bodyText = (page) => page.locator('main').first().innerText().catch(() => page.locator('body').innerText())
+/** O título do quadro por inteiro (o aria-label tem 'Dezembro de 2026'; na tela o ano é menor). */
+const bodyText = (page) => page.locator('[data-testid="month-title"]').first().getAttribute('aria-label').then((v) => v ?? '').catch(() => '')
 
 ;(async () => {
   await db.connect()
@@ -162,7 +163,7 @@ const bodyText = (page) => page.locator('main').first().innerText().catch(() => 
         await sleep(1500)
         const txtJan = await bodyText(page)
         check(`titulo: Janeiro abre como "Janeiro de ${NEXT}"`, txtJan.includes(`Janeiro de ${NEXT}`), txtJan.slice(0, 200))
-        check('titulo: a tarefa movida está no quadro do ano seguinte', txtJan.includes('Virada de ano'))
+        check('titulo: a tarefa movida está no quadro do ano seguinte', (await page.locator('main').first().innerText()).includes('Virada de ano'))
       }
     }
     check(`titulo: Janeiro de ${Y} e de ${NEXT} são quadros diferentes`, janNow.id !== janNext.id)
@@ -209,7 +210,7 @@ const bodyText = (page) => page.locator('main').first().innerText().catch(() => 
     await mp.goto(`${WEB}/tasks/${janNext.id}`, { waitUntil: 'domcontentloaded' })
     await sleep(3000)
     await mp.screenshot({ path: path.join(SHOTS, 'janeiro-375-escuro.png') })
-    const mtxt = await mp.locator('body').innerText()
+    const mtxt = await bodyText(mp)
     check(`celular: o quadro diz "Janeiro de ${NEXT}"`, mtxt.includes(`Janeiro de ${NEXT}`), mtxt.slice(0, 160))
     const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     check('celular: sem rolagem lateral', overflow <= 1, overflow)
