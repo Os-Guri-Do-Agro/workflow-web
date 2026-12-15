@@ -145,6 +145,29 @@ function booking(id, start, duration, name, email, tz, typeSlug, extra = {}) {
 
 const host = { name: 'Nicolas Castela', headline: 'Diretor de produto · Nevo', avatarUrl: '/avatars/nicolas.webp' }
 
+// Marca da página (spec central/18). Logo larga com fundo transparente, em SVG
+// numa data URL (o `resolveAvatarSrc` aceita `data:image/`), de uma empresa
+// inventada: nenhuma marca de verdade no roteiro.
+const LOGO = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96">' +
+    '<rect x="4" y="14" width="68" height="68" rx="18" fill="#7c3aed"/>' +
+    '<path d="M22 62 L38 30 L54 62 Z" fill="#ffffff"/>' +
+    '<text x="88" y="62" font-family="Arial, sans-serif" font-size="40" font-weight="700" fill="#7c3aed">Atelier Norte</text>' +
+  '</svg>',
+)}`
+const BRANDS = {
+  marca: { logoUrl: LOGO, color: '#7c3aed', title: 'Diagnóstico de processos', welcome: 'Que bom ter você aqui! Escolha o melhor horário e chego com uma **proposta pronta** para conversarmos.', showPhoto: true },
+  empresa: {
+    logoUrl: LOGO,
+    color: '#ffe600',
+    title: 'Agenda Comercial Atelier Norte',
+    welcome:
+      'A Atelier Norte desenha **identidade visual para marcas que estão crescendo**.\n\nNa conversa a gente entende o momento da sua marca e mostra casos parecidos. Portfólio: https://atelier.example/portfolio',
+    showPhoto: false,
+  },
+}
+const hostOf = (state) => (state.brand?.showPhoto === false ? { ...host, avatarUrl: null } : host)
+
 function publicBooking(state, b, status = 'CONFIRMED') {
   return {
     status,
@@ -160,7 +183,8 @@ function publicBooking(state, b, status = 'CONFIRMED') {
     canceledBy: status === 'CANCELED' ? 'INVITEE' : null,
     cancelReason: status === 'CANCELED' ? 'Surgiu uma viagem.' : null,
     canModify: status === 'CONFIRMED',
-    host: { ...host, timezone: 'America/Sao_Paulo' },
+    host: { ...hostOf(state), timezone: 'America/Sao_Paulo' },
+    brand: state.brand ?? undefined,
     page: { slug: 'nicolas' },
     eventType: publicType(state.page.eventTypes[0]),
   }
@@ -234,8 +258,9 @@ async function mockBooking(page, state, opts = {}) {
 
     // Público
     const types = state.page.eventTypes.filter((t) => t.active)
-    if (p === '/public/booking/pages/nicolas') return json({ slug: 'nicolas', host, timezone: 'America/Sao_Paulo', accepting: state.google.healthy, eventTypes: types.map(publicType) })
-    if (p === '/public/booking/pages/um-tipo') return json({ slug: 'um-tipo', host, timezone: 'America/Sao_Paulo', accepting: true, eventTypes: [publicType(types[0])] })
+    const brand = state.brand ?? undefined
+    if (p === '/public/booking/pages/nicolas') return json({ slug: 'nicolas', host: hostOf(state), brand, timezone: 'America/Sao_Paulo', accepting: state.google.healthy, eventTypes: types.map(publicType) })
+    if (p === '/public/booking/pages/um-tipo') return json({ slug: 'um-tipo', host: hostOf(state), brand, timezone: 'America/Sao_Paulo', accepting: true, eventTypes: [publicType(types[0])] })
     const m = p.match(/^\/public\/booking\/pages\/(nicolas|pausada|um-tipo)\/([^/]+)(\/slots|\/book)?$/)
     if (m) {
       const t = state.page.eventTypes.find((x) => x.slug === m[2]) ?? state.page.eventTypes[0]
@@ -245,7 +270,7 @@ async function mockBooking(page, state, opts = {}) {
         const input = body()
         return json(publicBooking(state, { startAt: input.startAt, endAt: new Date(Date.parse(input.startAt) + t.durationMin * MIN).toISOString(), inviteeName: input.name, inviteeEmail: input.email }))
       }
-      return json({ slug: m[1], host, timezone: 'America/Sao_Paulo', accepting: m[1] !== 'pausada', eventType: publicType(t) })
+      return json({ slug: m[1], host: hostOf(state), brand, timezone: 'America/Sao_Paulo', accepting: m[1] !== 'pausada', eventType: publicType(t) })
     }
     if (p.startsWith('/public/booking/manage/')) {
       const [, , , , tok, action] = p.split('/')
@@ -286,6 +311,18 @@ const SCENARIOS = {
   'pub-pausada': { url: '/agendar/pausada/30min' },
   'pub-404': { url: '/agendar/nao-existe' },
   'pub-carregando': { url: '/agendar/nicolas/30min', opts: { delay: 4000 }, settle: 900 },
+  // Com a marca (spec central/18): logo, cor e boas-vindas; e o uso como empresa
+  // (sem foto, cor clara que exige texto escuro em cima).
+  'pub-marca-lista': { url: '/agendar/nicolas', state: (s) => { s.brand = BRANDS.marca } },
+  'pub-marca-horario': { url: '/agendar/nicolas/30min', state: (s) => { s.brand = BRANDS.marca }, run: async (p) => { await pickFirstSlot(p) } },
+  'pub-marca-dados': { url: '/agendar/nicolas/30min', state: (s) => { s.brand = BRANDS.marca }, run: async (p) => { await pickFirstSlot(p); await p.locator('.sp__confirm:visible, .sp__mobile-confirm:visible').first().click(); await p.fill('input[autocomplete=name]', 'Mariana Lopes') } },
+  'pub-marca-confirmada': { url: '/agendar/nicolas/30min', state: (s) => { s.brand = BRANDS.marca }, run: async (p) => { await pickFirstSlot(p); await p.locator('.sp__confirm:visible, .sp__mobile-confirm:visible').first().click(); await p.fill('input[autocomplete=name]', 'Mariana Lopes'); await p.fill('input[type=email]', 'mariana@fluviotec.com.br'); await p.click('button[type=submit]'); await p.locator('.ev-done').waitFor() } },
+  'pub-empresa-horario': { url: '/agendar/nicolas/30min', state: (s) => { s.brand = BRANDS.empresa }, run: async (p) => { await pickFirstSlot(p) } },
+  'pub-empresa-gerenciar': { url: '/reuniao/tok', state: (s) => { s.brand = BRANDS.empresa } },
+  'pub-empresa-lista': { url: '/agendar/nicolas', state: (s) => { s.brand = BRANDS.empresa } },
+  // "Na sua agenda" (spec central/18, C): o palpite pelo domínio do e-mail.
+  'pub-confirmada-gmail': { url: '/agendar/nicolas/30min', state: (s) => { s.brand = BRANDS.empresa }, run: async (p) => { await pickFirstSlot(p); await p.locator('.sp__confirm:visible, .sp__mobile-confirm:visible').first().click(); await p.fill('input[autocomplete=name]', 'Mariana Lopes'); await p.fill('input[type=email]', 'mariana.lopes@gmail.com'); await p.click('button[type=submit]'); await p.locator('.ev-done').waitFor() } },
+  'pub-confirmada-outlook': { url: '/agendar/nicolas/30min', run: async (p) => { await pickFirstSlot(p); await p.locator('.sp__confirm:visible, .sp__mobile-confirm:visible').first().click(); await p.fill('input[autocomplete=name]', 'Mariana Lopes'); await p.fill('input[type=email]', 'mariana@hotmail.com'); await p.click('button[type=submit]'); await p.locator('.ev-done').waitFor() } },
   // Painel
   'host-reunioes': { url: '/agendamentos', host: true },
   'host-passadas': { url: '/agendamentos', host: true, run: async (p) => { await p.getByRole('tab', { name: /Passadas/ }).click() } },
@@ -309,6 +346,8 @@ const ALL_WIDTHS = [
   { name: 't768', width: 768, height: 1024, mobile: true },
   { name: 'd1440', width: 1440, height: 900, mobile: false },
   { name: 'd1280', width: 1280, height: 800, mobile: false },
+  { name: 'd1024', width: 1024, height: 768, mobile: false },
+  { name: 'd1920', width: 1920, height: 1080, mobile: false },
 ]
 const WIDTHS = ALL_WIDTHS.filter((w) => (process.env.VP ?? 'd1440,m375').split(',').includes(w.name))
 

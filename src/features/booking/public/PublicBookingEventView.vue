@@ -267,6 +267,7 @@ function startRedirect(url: string) {
     :host-name="info.host.name"
     :headline="info.host.headline"
     :avatar-url="info.host.avatarUrl"
+    :brand="info.brand"
     :title="info.eventType.title"
     :duration-min="chosenDuration"
     :duration-text="step === 'pick' && durations.length > 1 ? durationsLabel(durations) : formatDuration(chosenDuration)"
@@ -388,9 +389,7 @@ function startRedirect(url: string) {
     <div v-else-if="booking" class="ev-done">
       <span class="ev-done__icon"><Check :size="26" :stroke-width="2.6" /></span>
       <h2>Reunião confirmada</h2>
-      <p class="ev-done__lead">
-        Enviamos o convite para <strong>{{ booking.inviteeEmail }}</strong>. {{ doneLead }}
-      </p>
+      <p class="ev-done__lead">{{ doneLead }}</p>
       <p v-if="redirecting" class="bk-alert bk-alert--info ev-redirect" role="status">
         <ExternalLink :size="15" />
         <span>Levando você para a próxima página...</span>
@@ -412,6 +411,8 @@ function startRedirect(url: string) {
         class="ev-done__calendar"
         :event="calendarEvent"
         :ics-url="publicBookingService.icsUrl(booking.manageToken)"
+        :email="booking.inviteeEmail"
+        :timezone="timezone"
       />
       <div class="ev-done__actions">
         <a
@@ -480,9 +481,12 @@ function startRedirect(url: string) {
   border-top: 1px solid var(--border);
 }
 
+/* Formulário não estica até 1100 px: campo largo demais é difícil de ler. */
 .ev-form {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 640px;
 }
 
 .ev-form .ev-head {
@@ -531,12 +535,6 @@ function startRedirect(url: string) {
   color: var(--text-2);
   font-size: 13.5px;
   line-height: 1.6;
-}
-
-.ev-done__lead strong {
-  color: var(--text);
-  font-weight: 650;
-  overflow-wrap: anywhere;
 }
 
 .ev-redirect {
@@ -634,6 +632,16 @@ function startRedirect(url: string) {
   .ev-done__actions {
     flex-direction: column;
     align-self: stretch;
+  }
+}
+
+@container bk-step (min-width: 820px) {
+  .ev-head h2 {
+    font-size: 21px;
+  }
+
+  .ev-done h2 {
+    font-size: 24px;
   }
 }
 </style>

@@ -15,6 +15,8 @@
  * horário abre o "Próximo" na própria linha (o gesto do Calendly). No celular,
  * os horários viram grade de três colunas e o "Próximo" é um botão largo
  * embaixo, com o dia e a hora escritos, longe do dedo que acabou de tocar.
+ * Quem decide é a largura do passo (`@container bk-step`, da
+ * `PublicBookingFrame`), não a da janela: fora da moldura nada disso liga.
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowRight, CalendarX2, ChevronLeft, ChevronRight, Globe, RotateCw } from 'lucide-vue-next'
@@ -746,9 +748,53 @@ onMounted(load)
   }
 }
 
-/* ─── Celular ─────────────────────────────────────────────────────────────── */
+/*
+ * O tamanho segue a largura do PASSO (contêiner `bk-step` da
+ * `PublicBookingFrame`), não a da janela: no computador a coluna da marca come
+ * 400 px, e numa página incorporada a janela é o iframe.
+ */
 
-@media (max-width: 760px) {
+/* ─── Passo largo (tela cheia): calendário e horários maiores ─────────────── */
+
+@container bk-step (min-width: 820px) {
+  .sp {
+    grid-template-columns: minmax(0, 560px) 280px;
+    gap: 56px;
+  }
+
+  .sp__month h3 {
+    font-size: 16.5px;
+  }
+
+  .sp__cell {
+    max-width: 62px;
+    font-size: 15px;
+  }
+
+  .sp__row,
+  .sp__grid {
+    gap: 6px;
+  }
+
+  .sp__day-weekday {
+    font-size: 15px;
+  }
+
+  /* A lista acompanha a altura da janela (e a do calendário ao lado). */
+  .sp__list {
+    max-height: clamp(382px, calc(100dvh - 330px), 560px);
+  }
+
+  .sp__slot,
+  .sp__confirm {
+    min-height: 48px;
+    font-size: 15px;
+  }
+}
+
+/* ─── Passo estreito (celular, tablet em pé, iframe pequeno) ──────────────── */
+
+@container bk-step (max-width: 559px) {
   .sp {
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;

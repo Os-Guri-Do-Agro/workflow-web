@@ -158,6 +158,7 @@ async function confirmCancel() {
     :host-name="booking.host.name"
     :headline="booking.host.headline ?? null"
     :avatar-url="booking.host.avatarUrl"
+    :brand="booking.brand"
     :title="booking.eventType.title"
     :duration-min="booking.durationMin ?? booking.eventType.durationMin"
     :duration-text="formatDuration(booking.durationMin ?? booking.eventType.durationMin)"
@@ -317,6 +318,8 @@ async function confirmCancel() {
         v-if="upcoming && calendarEvent"
         :event="calendarEvent"
         :ics-url="publicBookingService.icsUrl(booking.manageToken)"
+        :email="booking.inviteeEmail"
+        :timezone="timezone"
       />
 
       <RouterLink

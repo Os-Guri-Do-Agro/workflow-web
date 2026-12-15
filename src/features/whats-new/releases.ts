@@ -43,6 +43,85 @@ export const KIND_LABEL: Record<ReleaseKind, string> = {
 /** Da mais nova para a mais antiga. */
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-15-agenda',
+    date: '2026-12-15',
+    title: 'Sua agenda com a sua cara',
+    summary: 'A página de agendamento agora ocupa a tela inteira, leva a sua marca e o link certo.',
+    items: [
+      {
+        kind: 'correcao',
+        title: 'Link no endereço certo',
+        text: 'O link da sua agenda, o QR, a assinatura, o código para o site e o "remarcar ou cancelar" do convite agora saem com nevo.fluviotec.com. Quem tinha um link antigo continua chegando na sua agenda.',
+        to: '/agendamentos?tab=divulgar',
+        cta: 'Ver meu link',
+      },
+      {
+        kind: 'melhoria',
+        title: 'Página em tela cheia',
+        text: 'Quem marca com você vê a sua foto, o seu nome e a reunião numa coluna à esquerda, e o calendário e os horários grandes no resto da tela. No celular, tudo em uma coluna.',
+      },
+      {
+        kind: 'novo',
+        title: 'Foto, logo e cor da marca',
+        text: 'Em Agendamentos, aba Página, o card "Aparência" deixa usar outra foto só para a agenda (ou nenhuma), enviar a logo da empresa e escolher a cor da marca. A prévia ao lado mostra como fica antes de salvar.',
+        to: '/agendamentos?tab=pagina',
+        cta: 'Personalizar',
+      },
+      {
+        kind: 'novo',
+        title: 'Nome e descrição da agenda',
+        text: 'No mesmo card, dê um nome para a agenda (como "Agenda Comercial") e escreva a descrição de até 1000 caracteres. Use **assim** para negrito, e links com https:// viram clicáveis.',
+        to: '/agendamentos?tab=pagina',
+        cta: 'Escrever',
+      },
+      {
+        kind: 'melhoria',
+        title: 'Direto na agenda de quem marca',
+        text: 'Depois de marcar, a pessoa vê para qual e-mail o convite foi e um botão para a agenda que ela usa: Google Agenda, Outlook ou Calendário da Apple, conforme o e-mail dela.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-15-notas',
+    date: '2026-12-15',
+    title: 'Notas com tudo à mão',
+    summary: 'O que as notas já faziam agora aparece na tela, sem precisar saber atalho.',
+    items: [
+      {
+        kind: 'melhoria',
+        title: 'Barra nova com "+ Inserir"',
+        text: 'No topo da nota, "+ Inserir" abre a lista de tudo que dá para pôr na nota: tabela, lista de tarefas, destaque, código, imagem e mais. "Texto" troca o bloco para título, citação ou código, e o "..." da barra tem imagem, tabela, divisória e alinhamento.',
+        to: '/notes',
+        cta: 'Abrir notas',
+      },
+      {
+        kind: 'melhoria',
+        title: '"+" ao lado de cada bloco',
+        text: 'Passe o mouse num parágrafo: ao lado da alça de arrastar aparece um "+", que cria uma linha embaixo e abre a mesma lista.',
+      },
+      {
+        kind: 'novo',
+        title: 'Suas notas ao lado do editor',
+        text: 'Em telas largas, a lista das suas notas fica à esquerda do texto, com busca, as fixadas primeiro e a nota aberta acesa. Trocar de nota não perde o que você digitou, e o botão no topo da lista esconde e mostra.',
+      },
+      {
+        kind: 'melhoria',
+        title: 'Nota em branco começa por um modelo',
+        text: 'Uma nota vazia mostra os modelos (Reunião, 1:1, Spec, Retrospectiva, Deploy e Diário) e "Importar arquivo" para .md e .docx. Um clique preenche a nota.',
+      },
+      {
+        kind: 'melhoria',
+        title: 'Atalhos no rodapé e histórico no topo',
+        text: 'O rodapé da nota mostra os atalhos "/" blocos, "@" pessoa, "#" tarefa e "[[" outra nota, e cada um funciona com clique. O relógio ao lado de Compartilhar abre o histórico de versões.',
+      },
+      {
+        kind: 'melhoria',
+        title: 'O Nevo se atualiza sozinho',
+        text: 'Quando sai uma versão nova, aparece um aviso e a próxima tela que você abrir já vem atualizada. Não precisa mais recarregar a página para ver as novidades, e quem quiser na hora clica em "Atualizar agora".',
+      },
+    ],
+  },
+  {
     id: '2026-12-15',
     date: '2026-12-15',
     title: 'Notas novas, tarefas com ano e comentários formatados',

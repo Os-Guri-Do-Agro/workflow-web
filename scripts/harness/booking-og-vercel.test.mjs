@@ -134,6 +134,36 @@ test('o frame só é liberado em /agendar/* (o resto continua SAMEORIGIN)', () =
   assert.doesNotMatch(openCsp, /frame-ancestors/)
 })
 
+// Spec central/18, D1: link antigo do agendamento (srhub.vercel.app) termina no
+// endereço certo. Só /agendar e /reuniao, e só no host antigo: o resto do app
+// NÃO redireciona (a sessão é por domínio, quem está logado lá sairia). A agenda
+// incorporada (`?embed=`) fica onde está: o script de quem incorporou confere a
+// origem das mensagens, e o iframe redirecionado perderia a altura.
+test('link antigo do agendamento redireciona (308) para nevo.fluviotec.com', () => {
+  const redirects = vercel.redirects ?? []
+  assert.deepEqual(
+    redirects.map((r) => r.source),
+    ['/agendar/:path*', '/reuniao/:path*'],
+  )
+  for (const rule of redirects) {
+    assert.equal(rule.permanent, true, '308 (mantém o método e o corpo)')
+    assert.deepEqual(rule.has, [{ type: 'host', value: 'srhub.vercel.app' }])
+    const prefix = rule.source.replace('/:path*', '')
+    assert.equal(rule.destination, `https://nevo.fluviotec.com${prefix}/:path*`)
+  }
+  const agendar = redirects.find((r) => r.source.startsWith('/agendar'))
+  assert.deepEqual(agendar.missing, [{ type: 'query', key: 'embed' }])
+  const reuniao = redirects.find((r) => r.source.startsWith('/reuniao'))
+  assert.equal(reuniao.missing, undefined)
+  const any = redirects.map((r) => new RegExp(`^${r.source.replace('/:path*', '/(.*)')}$`))
+  for (const path of ['/agendar/emilio', '/agendar/emilio/30min', '/reuniao/tok123']) {
+    assert.ok(any.some((re) => re.test(path)), `devia redirecionar: ${path}`)
+  }
+  for (const path of ['/', '/login', '/agendamentos', '/board', '/embed/nevo-agenda.js', '/version.json']) {
+    assert.ok(!any.some((re) => re.test(path)), `não pode redirecionar: ${path}`)
+  }
+})
+
 test('o HTML que a API devolve (destino da regra) tem og completo', { skip: !process.env.API }, async () => {
   const slug = process.env.AGENDA_SLUG ?? 'nao-existe'
   const res = await fetch(`${process.env.API}/public/booking/og/${slug}`, { headers: { 'user-agent': BOTS[0] } })

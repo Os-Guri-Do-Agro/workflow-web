@@ -98,9 +98,46 @@ export interface BookingPage {
   sharedAt?: string | null
   /** Já recebeu alguma reserva (qualquer status). */
   everBooked?: boolean
+  /** Foto PRÓPRIA da agenda (spec central/18, D3). Null = usa a do perfil. */
+  photoUrl?: string | null
+  /** A foto do perfil, para a prévia e para "Usar a foto do perfil". */
+  profilePhotoUrl?: string | null
+  /** false = a página não mostra foto de pessoa (uso como empresa). */
+  showPhoto?: boolean
+  /** Logo da empresa no topo da página (D4). */
+  logoUrl?: string | null
+  /** Cor da marca `#rrggbb`; null = a cor do Nevo. */
+  brandColor?: string | null
+  /** Nome da agenda ("Agenda Sentia"), até 80 caracteres. */
+  pageTitle?: string | null
+  /**
+   * Descrição da agenda, embaixo do nome (até 1000 caracteres). Texto puro: a
+   * página desenha `**negrito**` e as quebras de linha (`BrandText`).
+   */
+  welcomeMessage?: string | null
   publicUrl: string
   eventTypes: BookingEventType[]
 }
+
+/** Marca da página pública (spec central/18, D4). Vem em toda resposta pública. */
+export interface PublicBrand {
+  logoUrl: string | null
+  color: string | null
+  /** Nome da agenda ("Agenda Sentia"). */
+  title?: string | null
+  /** Descrição da agenda (texto puro com `**negrito**`). */
+  welcome: string | null
+  /**
+   * `false` = a pessoa escolheu "Não mostrar foto": a página não desenha avatar
+   * nenhum (nem as iniciais). Com `host.avatarUrl` nulo e isto `true`, a pessoa
+   * só não tem foto, e as iniciais aparecem.
+   */
+  showPhoto?: boolean
+}
+
+/** Limites do upload de foto e logo, espelhados do servidor (que é quem manda). */
+export const BRAND_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+export const BRAND_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 
 export interface GoogleHealth {
   connected: boolean
@@ -126,6 +163,10 @@ export interface UpsertPageInput {
   dateOverrides?: DateOverride[]
   dailyLimit?: number | null
   busyCalendarIds?: string[]
+  showPhoto?: boolean
+  brandColor?: string | null
+  pageTitle?: string | null
+  welcomeMessage?: string | null
 }
 
 export interface QuestionInput {
@@ -279,7 +320,8 @@ export interface PublicHost {
   name: string
   headline: string | null
   /**
-   * Foto do perfil no Nevo. Opcional porque a API pode ir ao ar depois do
+   * Foto da agenda (a própria, senão a do perfil); `null` quando o anfitrião
+   * escolheu não mostrar foto. Opcional porque a API pode ir ao ar depois do
    * front (deploys separados): sem o campo, a página mostra as iniciais.
    */
   avatarUrl?: string | null
@@ -288,6 +330,8 @@ export interface PublicHost {
 export interface PublicPage {
   slug: string
   host: PublicHost
+  /** Opcional pelo mesmo motivo do `avatarUrl`: sem ele, a página fica com a cor do Nevo. */
+  brand?: PublicBrand
   timezone: string
   /** false = anfitrião sem Google conectado: a página existe, mas não marca. */
   accepting: boolean
@@ -297,6 +341,7 @@ export interface PublicPage {
 export interface PublicEventTypeView {
   slug: string
   host: PublicHost
+  brand?: PublicBrand
   timezone: string
   accepting: boolean
   eventType: PublicEventType
@@ -325,6 +370,7 @@ export interface PublicBooking {
   canReschedule?: boolean
   cutoffAt?: string | null
   host: PublicHost & { timezone: string }
+  brand?: PublicBrand
   page: { slug: string }
   eventType: PublicEventType
   /** Só na resposta de marcar: destino configurado pelo anfitrião. */
@@ -347,6 +393,17 @@ export interface CreateBookingInput {
 /** Segmento de URL vindo do router: reencoda para nunca virar caminho relativo. */
 const seg = (value: string) => encodeURIComponent(value)
 
+async function uploadBrandImage(path: string, file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  const { data } = await api.post<BookingOverview>(path, form, {
+    // O axios do app força JSON global; sem esta sobrescrita o FormData sai
+    // serializado como JSON e o servidor não acha o arquivo.
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return data
+}
+
 export const bookingService = {
   async overview(fresh = false) {
     const { data } = await api.get<BookingOverview>('/booking/page', {
@@ -357,6 +414,27 @@ export const bookingService = {
 
   async upsertPage(input: UpsertPageInput) {
     const { data } = await api.put<BookingOverview>('/booking/page', input)
+    return data
+  },
+
+  /** Foto própria da agenda (JPG, PNG ou WebP até 5 MB; o servidor corta em 512). */
+  async uploadPagePhoto(file: File) {
+    return uploadBrandImage('/booking/page/photo', file)
+  },
+
+  /** Volta a usar a foto do perfil. */
+  async removePagePhoto() {
+    const { data } = await api.delete<BookingOverview>('/booking/page/photo')
+    return data
+  },
+
+  /** Logo da empresa (mantém proporção e transparência). */
+  async uploadPageLogo(file: File) {
+    return uploadBrandImage('/booking/page/logo', file)
+  },
+
+  async removePageLogo() {
+    const { data } = await api.delete<BookingOverview>('/booking/page/logo')
     return data
   },
 

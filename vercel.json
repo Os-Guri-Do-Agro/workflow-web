@@ -1,4 +1,19 @@
 {
+  "redirects": [
+    {
+      "source": "/agendar/:path*",
+      "has": [{ "type": "host", "value": "srhub.vercel.app" }],
+      "missing": [{ "type": "query", "key": "embed" }],
+      "destination": "https://nevo.fluviotec.com/agendar/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/reuniao/:path*",
+      "has": [{ "type": "host", "value": "srhub.vercel.app" }],
+      "destination": "https://nevo.fluviotec.com/reuniao/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/agendar/:slug",

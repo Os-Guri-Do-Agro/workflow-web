@@ -39,7 +39,7 @@ onMounted(async () => {
       return
     }
     page.value = data
-    document.title = `Agendar com ${data.host.name}`
+    document.title = data.brand?.title?.trim() || `Agendar com ${data.host.name}`
   } catch (e) {
     error.value = bookingErrorMessage(e, 'Não foi possível abrir esta página agora.')
   } finally {
@@ -64,6 +64,7 @@ onMounted(async () => {
     :host-name="page.host.name"
     :headline="page.host.headline"
     :avatar-url="page.host.avatarUrl"
+    :brand="page.brand"
     :embed="embedMode === 'inline'"
     :popup="embedMode === 'popup'"
     :force-theme="forceTheme"
@@ -172,8 +173,8 @@ onMounted(async () => {
 }
 
 .pb-types {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -337,6 +338,27 @@ onMounted(async () => {
   color: var(--text-3);
   font-size: 13.5px;
   line-height: 1.55;
+}
+
+/* Tela cheia: duas colunas quando o passo é largo (a partir de ~1200 px de janela). */
+@container bk-step (min-width: 680px) {
+  .pb-types {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .pb-type {
+    height: 100%;
+    align-items: flex-start;
+  }
+
+  .pb-type__go {
+    align-self: center;
+  }
+
+  .pb-head h2 {
+    font-size: 20px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
