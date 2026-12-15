@@ -170,14 +170,14 @@ const bodyText = (page) => page.locator('main').first().innerText().catch(() => 
     // setas atravessando o ano
     await page.goto(`${WEB}/tasks/${dezNow.id}`, { waitUntil: 'domcontentloaded' })
     await sleep(2500)
-    const next = page.locator('button[aria-label^="Próximo mês"], button[aria-label^="Mês seguinte"]').first()
+    const next = page.locator('[data-testid="month-next"]').first()
     const nextOk = (await next.count()) > 0 && (await next.isEnabled())
     check(`setas: em Dezembro de ${Y} a seta de próximo está ativa`, nextOk, await next.getAttribute('aria-label').catch(() => ''))
     if (nextOk) {
       await next.click()
       await waitFor(async () => page.url().includes(janNext.id), 8000)
       check(`setas: o próximo leva a Janeiro de ${NEXT}`, page.url().includes(janNext.id), page.url())
-      const prev = page.locator('button[aria-label^="Mês anterior"]').first()
+      const prev = page.locator('[data-testid="month-prev"]').first()
       await prev.click()
       await waitFor(async () => page.url().includes(dezNow.id), 8000)
       check(`setas: o anterior volta a Dezembro de ${Y}`, page.url().includes(dezNow.id), page.url())
