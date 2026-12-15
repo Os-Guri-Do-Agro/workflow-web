@@ -29,6 +29,8 @@ import { taskKey, matchesTaskKey } from '@/features/tasks/task-key'
 import { statusSpec } from '@/features/tasks/task-meta'
 import { myDayTaskLink, type WorkspaceActivityLite } from '@/features/dashboard/my-day'
 import aiService, { type SearchHit } from '@/service/ai/ai-service'
+import notesService from '@/service/notes/notes-service'
+import type { NoteListRow } from '@/features/notes/organize-types'
 import { requestLogout } from '@/composables/useLogout'
 import { useActiveCompanyId } from '@/stores/authStores'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
@@ -54,6 +56,8 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const companies = ref<{ id: string; name: string }[]>([])
 const recentIds = ref<string[]>(loadRecents())
 const workspaceHits = ref<SearchHit[]>([])
+/** Notas pela busca da API (título e texto, sem acento; spec notas-v2, item 15). */
+const noteHits = ref<NoteListRow[]>([])
 const workspaceSearchLoading = ref(false)
 let workspaceSearchTimer: number | null = null
 let workspaceSearchSeq = 0
@@ -273,6 +277,26 @@ const workspaceCommands = computed<Command[]>(() =>
   })),
 )
 
+function shortHint(text: string, max = 56): string | undefined {
+  const clean = text.replace(/^…/, '').trim()
+  if (!clean) return undefined
+  return clean.length > max ? `${clean.slice(0, max).trimEnd()}…` : clean
+}
+
+const noteCommands = computed<Command[]>(() =>
+  noteHits.value.map((note) => ({
+    id: `note-${note.id}`,
+    label: note.title || 'Sem título',
+    // A dica não encolhe na linha: trecho curto para o título caber.
+    hint: shortHint(note.snippet ?? note.preview ?? ''),
+    icon: NotebookPen,
+    section: 'Notas',
+    // Achada no texto também: destacar letras soltas do título confundiria.
+    plainLabel: true,
+    action: () => go(`/notes/${note.id}`),
+  })),
+)
+
 // Fuzzy subsequence match with score (lower = better)
 function fuzzyScore(text: string, q: string): number | null {
   const t = text.toLowerCase()
@@ -312,6 +336,7 @@ const groups = computed(() => {
   const groupsMap = new Map<string, Command[]>()
   // Tarefa achada pela chave ou título vem primeiro: é o que se procura mais.
   if (taskCommands.value.length) groupsMap.set('Tarefas', taskCommands.value)
+  if (q && noteCommands.value.length) groupsMap.set('Notas', noteCommands.value)
   if (!q && recentIds.value.length) {
     const recents = recentIds.value
       .map((id) => searchableCommands.value.find((c) => c.id === id))
@@ -370,6 +395,7 @@ function close() {
   isOpen.value = false
   query.value = ''
   workspaceHits.value = []
+  noteHits.value = []
   workspaceSearchLoading.value = false
   if (workspaceSearchTimer) window.clearTimeout(workspaceSearchTimer)
 }
@@ -417,6 +443,7 @@ function scheduleWorkspaceSearch(value: string) {
   const q = value.trim()
   if (q.length < 2) {
     workspaceHits.value = []
+    noteHits.value = []
     workspaceSearchLoading.value = false
     return
   }
@@ -424,12 +451,22 @@ function scheduleWorkspaceSearch(value: string) {
   workspaceSearchLoading.value = true
   const seq = ++workspaceSearchSeq
   workspaceSearchTimer = window.setTimeout(async () => {
+    // As notas vêm em paralelo e por conta própria: uma busca falhar não apaga a outra.
+    const notes = notesService
+      .searchNotes(q, 6)
+      .then((hits) => {
+        if (seq === workspaceSearchSeq) noteHits.value = hits
+      })
+      .catch(() => {
+        if (seq === workspaceSearchSeq) noteHits.value = []
+      })
     try {
       const hits = await aiService.search(q, 8)
       if (seq === workspaceSearchSeq) workspaceHits.value = hits
     } catch {
       if (seq === workspaceSearchSeq) workspaceHits.value = []
     } finally {
+      await notes
       if (seq === workspaceSearchSeq) workspaceSearchLoading.value = false
     }
   }, 250)

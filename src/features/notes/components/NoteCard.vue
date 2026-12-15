@@ -1,26 +1,43 @@
 <script setup lang="ts">
 /**
- * Card de nota da listagem. Arrastável para dentro de uma pasta e com o toggle
- * de fixar direto aqui - antes o pin era só um ícone decorativo, sem ação.
+ * Card de nota da listagem. Arrastável para dentro de uma pasta (ou para a
+ * Lixeira) e com fixar e mandar para a lixeira direto aqui.
+ *
+ * Com busca (spec notas-v2, item 16): o termo aparece destacado no título e,
+ * quando a nota casou pelo TEXTO, o trecho com o termo entra no lugar da
+ * prévia. Destaque por `v-for` de pedaços, nunca `v-html`.
  */
 import { computed } from 'vue'
-import { Pin, Users } from 'lucide-vue-next'
+import { Pin, Trash2, Users } from 'lucide-vue-next'
 import { stripHtmlPreview } from '@/utils/html-preview'
+import { highlightSegments } from '../note-search'
 import type { NoteListItem, NoteViewMode } from '../types'
 
 const props = defineProps<{
-  note: NoteListItem
+  note: NoteListItem & { snippet?: string | null }
   mode: NoteViewMode
+  /** Termos da busca (já dobrados, de `searchTerms`), para destacar. */
+  terms?: string[]
 }>()
 
 const emit = defineEmits<{
   open: [string]
   togglePin: [NoteListItem]
   tag: [string]
+  trash: [NoteListItem]
 }>()
 
 const preview = computed(
   () => props.note.preview || stripHtmlPreview(props.note.content ?? '') || 'Nota vazia',
+)
+
+const terms = computed(() => props.terms ?? [])
+const titleSegs = computed(() => highlightSegments(props.note.title || 'Sem título', terms.value))
+/** Achou no texto: o trecho com o termo; senão, a prévia de sempre. */
+const bodySegs = computed(() =>
+  props.note.snippet && terms.value.length
+    ? highlightSegments(props.note.snippet, terms.value)
+    : [{ text: preview.value, hit: false }],
 )
 
 /** Compartilhada COMIGO (não sou o dono). */
@@ -34,6 +51,13 @@ const updatedLabel = computed(() =>
     month: 'short',
   }),
 )
+
+/** Delete com o card em foco manda para a lixeira (com Desfazer). Backspace não. */
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Delete' || sharedWithMe.value) return
+  event.preventDefault()
+  emit('trash', props.note)
+}
 
 function onDragStart(event: DragEvent) {
   event.dataTransfer?.setData('text/note-id', props.note.id)
@@ -50,15 +74,24 @@ function onDragStart(event: DragEvent) {
     tabindex="0"
     role="button"
     :aria-label="`Abrir nota ${note.title}`"
+    data-testid="note-card"
+    :data-note-id="note.id"
     @click="emit('open', note.id)"
     @keydown.enter="emit('open', note.id)"
+    @keydown.self="onKey"
     @dragstart="onDragStart"
   >
     <img v-if="note.coverImage && mode === 'grid'" :src="note.coverImage" alt="" class="card__cover" />
 
     <div class="card__head">
       <span v-if="note.emoji" class="card__emoji" aria-hidden="true">{{ note.emoji }}</span>
-      <h3 class="card__title">{{ note.title || 'Sem título' }}</h3>
+      <h3 class="card__title">
+        <span
+          v-for="(seg, i) in titleSegs"
+          :key="i"
+          :class="{ 'card__hit': seg.hit }"
+        >{{ seg.text }}</span>
+      </h3>
       <button
         v-if="!sharedWithMe"
         type="button"
@@ -70,9 +103,26 @@ function onDragStart(event: DragEvent) {
       >
         <Pin :size="13" />
       </button>
+      <button
+        v-if="!sharedWithMe"
+        type="button"
+        class="card__pin card__trash"
+        aria-label="Mover para a lixeira"
+        title="Mover para a lixeira"
+        data-testid="note-card-trash"
+        @click.stop="emit('trash', note)"
+      >
+        <Trash2 :size="13" />
+      </button>
     </div>
 
-    <p class="card__preview">{{ preview }}</p>
+    <p class="card__preview" :class="{ 'card__preview--snippet': !!note.snippet && terms.length }" data-testid="note-card-preview">
+      <span
+        v-for="(seg, i) in bodySegs"
+        :key="i"
+        :class="{ 'card__hit': seg.hit }"
+      >{{ seg.text }}</span>
+    </p>
 
     <footer class="card__foot">
       <span class="card__date">{{ updatedLabel }}</span>
@@ -211,6 +261,22 @@ function onDragStart(event: DragEvent) {
 .card__pin:hover {
   background: var(--surface-2);
   color: var(--text);
+}
+
+.card__trash:hover {
+  color: var(--err);
+}
+
+/* Termo da busca: marca-texto discreto, legível no claro e no escuro. */
+.card__hit {
+  background: color-mix(in srgb, var(--warn) 30%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent);
+}
+
+.card__preview--snippet {
+  color: var(--text-2);
 }
 
 .card__preview {

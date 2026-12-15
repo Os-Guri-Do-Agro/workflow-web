@@ -1,0 +1,140 @@
+/**
+ * Impressão de nota / "Exportar PDF" (spec notas-v2-deliciosa, item 18).
+ *
+ * `printNote()` (note-print.ts) põe um `.note-print-root` direto no `<body>`
+ * com o título e o HTML da nota, liga `body.note-printing` e chama
+ * `window.print()`. Enquanto imprime, o resto da página some e só ela fica:
+ * funciona igual em qualquer moldura, no modo imersivo e no celular, sem
+ * conhecer as classes de cada tela (o mesmo jeito do RoadmapPrint).
+ *
+ * Papel é claro em qualquer tema: os tokens que o `note-content.css` lê são
+ * trocados aqui dentro por preto, branco e cinzas misturados (sem hex: as
+ * cores saem de palavra-chave e `color-mix`).
+ */
+
+.note-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 16mm 16mm 18mm;
+  }
+
+  html,
+  body.note-printing {
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+
+  body.note-printing > *:not(.note-print-root) {
+    display: none !important;
+  }
+
+  body.note-printing .note-print-root {
+    display: block;
+    --text: black;
+    --text-2: color-mix(in srgb, black 78%, white);
+    --text-3: color-mix(in srgb, black 58%, white);
+    --text-4: color-mix(in srgb, black 42%, white);
+    --bg: white;
+    --surface: white;
+    --surface-2: color-mix(in srgb, black 4%, white);
+    --surface-3: color-mix(in srgb, black 8%, white);
+    --border: color-mix(in srgb, black 16%, white);
+    --border-strong: color-mix(in srgb, black 28%, white);
+    --accent: color-mix(in srgb, black 80%, white);
+    --accent-ink: black;
+    --accent-soft: color-mix(in srgb, black 6%, white);
+    color: black;
+    font-family: var(--font-family);
+    font-size: 11pt;
+    line-height: 1.6;
+  }
+
+  .note-print-head {
+    margin: 0 0 6mm;
+    padding-bottom: 4mm;
+    border-bottom: 1px solid color-mix(in srgb, black 18%, white);
+  }
+
+  .note-print-title {
+    margin: 0;
+    font-size: 22pt;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+
+  .note-print-emoji {
+    margin-right: 2mm;
+  }
+
+  .note-print-meta {
+    margin: 2mm 0 0;
+    color: color-mix(in srgb, black 55%, white);
+    font-size: 9pt;
+  }
+
+  /* O conteúdo usa a tipografia da nota (`.note-prose`), em tamanho de papel. */
+  .note-print-root .note-prose {
+    font-size: 11pt;
+    line-height: 1.6;
+  }
+
+  .note-print-root .note-prose h1,
+  .note-print-root .note-prose h2,
+  .note-print-root .note-prose h3,
+  .note-print-root .note-prose h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .note-print-root .note-prose pre,
+  .note-print-root .note-prose blockquote,
+  .note-print-root .note-prose table,
+  .note-print-root .note-prose img,
+  .note-print-root .note-prose figure,
+  .note-print-root .note-prose li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .note-print-root .note-prose pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid color-mix(in srgb, black 14%, white);
+  }
+
+  .note-print-root .note-prose img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .note-print-root .note-prose table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .note-print-root .note-prose th,
+  .note-print-root .note-prose td {
+    border: 1px solid color-mix(in srgb, black 20%, white);
+  }
+
+  /* O que só faz sentido na tela (alça de arrastar, botões de bloco). */
+  .note-print-root button,
+  .note-print-root [data-drag-handle],
+  .note-print-root .note-print-hide {
+    display: none !important;
+  }
+
+  .note-print-foot {
+    margin-top: 8mm;
+    padding-top: 3mm;
+    border-top: 1px solid color-mix(in srgb, black 12%, white);
+    color: color-mix(in srgb, black 50%, white);
+    font-size: 8pt;
+  }
+}

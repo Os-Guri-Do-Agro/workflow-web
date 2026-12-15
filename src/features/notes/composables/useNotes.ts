@@ -1,6 +1,9 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import notesService from '@/service/notes/notes-service'
+import { getApiErrorMessage } from '@/service/api'
+import { undoToast } from '@/composables/ux'
+import { useToast } from '@/composables/useToast'
 import type {
   NoteFilters,
   NoteFolder,
@@ -8,6 +11,7 @@ import type {
   NoteFolderNode,
   NoteListItem,
 } from '../types'
+import type { NoteTrashItem } from '../organize-types'
 
 export const noteKeys = {
   all: ['notes'] as const,
@@ -15,6 +19,13 @@ export const noteKeys = {
   list: (filters: NoteFilters) => ['notes', 'list', filters] as const,
   detail: (id: string) => ['notes', 'detail', id] as const,
   folders: ['notes', 'folders'] as const,
+  /** Lixeira (spec notas-v2, item 13). */
+  trash: ['notes', 'trash'] as const,
+  /** Histórico de uma nota (item 12). */
+  versions: (id: string) => ['notes', 'versions', id] as const,
+  version: (id: string, versionId: string) => ['notes', 'versions', id, versionId] as const,
+  /** "Mencionada em" (item 14). */
+  backlinks: (id: string) => ['notes', 'backlinks', id] as const,
 }
 
 export function useNotesList(filters: MaybeRefOrGetter<NoteFilters>) {
@@ -121,11 +132,16 @@ export function useNoteMutations() {
     onSettled: () => Promise.all([invalidateLists(), invalidateFolders()]),
   })
 
+  /** Manda para a lixeira (a API só carimba `deletedAt`; volta por 30 dias). */
   const removeNote = useMutation({
     mutationFn: (id: string) => notesService.deleteNote(id),
     onSuccess: (_data, id) => {
       queryClient.removeQueries({ queryKey: noteKeys.detail(id) })
-      return Promise.all([invalidateLists(), invalidateFolders()])
+      return Promise.all([
+        invalidateLists(),
+        invalidateFolders(),
+        queryClient.invalidateQueries({ queryKey: noteKeys.trash }),
+      ])
     },
   })
 
@@ -154,4 +170,164 @@ export function useNoteMutations() {
     updateFolder,
     removeFolder,
   }
+}
+
+// ─── Lixeira (spec notas-v2, item 13) ──────────────────────────────────────
+
+/** As minhas notas na lixeira. `enabled` para só buscar com a visão aberta. */
+export function useNoteTrash(enabled: MaybeRefOrGetter<boolean> = true) {
+  return useQuery({
+    queryKey: noteKeys.trash,
+    queryFn: () => notesService.getTrash(),
+    enabled: computed(() => toValue(enabled)),
+    staleTime: 1000 * 30,
+  })
+}
+
+/**
+ * Ações da lixeira com o padrão da casa (spec central/09, X3): apagar some na
+ * hora e oferece "Desfazer" por 6 s (Ctrl+Z também); restaurar idem; só
+ * "Apagar de vez" pede confirmação, na tela.
+ *
+ * O editor usa o mesmo `trash` (com `onUndone` para voltar à nota).
+ */
+export function useNoteTrashActions() {
+  const queryClient = useQueryClient()
+  const { error: showError, success } = useToast()
+
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: noteKeys.lists }),
+      queryClient.invalidateQueries({ queryKey: noteKeys.folders }),
+      queryClient.invalidateQueries({ queryKey: noteKeys.trash }),
+    ])
+
+  /** Tira a nota das listas em cache (devolve o retrato para voltar). */
+  const hideInLists = async (id: string) => {
+    await queryClient.cancelQueries({ queryKey: noteKeys.lists })
+    const snapshot = queryClient.getQueriesData<NoteListItem[]>({ queryKey: noteKeys.lists })
+    queryClient.setQueriesData<NoteListItem[]>({ queryKey: noteKeys.lists }, (old) =>
+      old?.filter((n) => n.id !== id),
+    )
+    return () => snapshot.forEach(([key, data]) => queryClient.setQueryData(key, data))
+  }
+
+  const hideInTrash = async (id: string) => {
+    await queryClient.cancelQueries({ queryKey: noteKeys.trash })
+    const before = queryClient.getQueryData<NoteTrashItem[]>(noteKeys.trash)
+    queryClient.setQueryData<NoteTrashItem[]>(noteKeys.trash, (old) => old?.filter((n) => n.id !== id))
+    return () => queryClient.setQueryData(noteKeys.trash, before)
+  }
+
+  /** "Nota movida para a lixeira" com Desfazer. Devolve false se a API recusou. */
+  async function trash(
+    note: { id: string; title?: string | null },
+    options: { onUndone?: () => void } = {},
+  ): Promise<boolean> {
+    const rollback = await hideInLists(note.id)
+    try {
+      await notesService.deleteNote(note.id)
+    } catch (err) {
+      rollback()
+      showError(getApiErrorMessage(err, 'Não foi possível mover a nota para a lixeira'))
+      return false
+    }
+    queryClient.removeQueries({ queryKey: noteKeys.detail(note.id) })
+    void refresh()
+    undoToast({
+      message: 'Nota movida para a lixeira',
+      description: note.title?.trim() || 'Sem título',
+      undo: async () => {
+        await notesService.restoreNote(note.id)
+        await refresh()
+        options.onUndone?.()
+      },
+    })
+    return true
+  }
+
+  /** Tira da lixeira, com Desfazer (que manda de volta). */
+  async function restore(note: { id: string; title?: string | null }): Promise<boolean> {
+    const rollback = await hideInTrash(note.id)
+    try {
+      await notesService.restoreNote(note.id)
+    } catch (err) {
+      rollback()
+      showError(getApiErrorMessage(err, 'Não foi possível restaurar a nota'))
+      return false
+    }
+    void refresh()
+    undoToast({
+      message: 'Nota restaurada',
+      description: note.title?.trim() || 'Sem título',
+      undo: async () => {
+        await notesService.deleteNote(note.id)
+        await refresh()
+      },
+    })
+    return true
+  }
+
+  /** Apaga de vez (sem volta: a tela confirma antes). */
+  async function purge(notes: { id: string }[]): Promise<number> {
+    let done = 0
+    let failure: unknown = null
+    for (const note of notes) {
+      try {
+        await notesService.deleteNotePermanently(note.id)
+        done++
+      } catch (err) {
+        failure ??= err
+      }
+    }
+    await refresh()
+    if (failure) {
+      showError(getApiErrorMessage(failure, 'Não foi possível apagar de vez'))
+    } else if (done) {
+      success(done === 1 ? 'Nota apagada de vez' : `${done} notas apagadas de vez`)
+    }
+    return done
+  }
+
+  return { trash, restore, purge }
+}
+
+// ─── Histórico e menções ───────────────────────────────────────────────────
+
+/** Versões de uma nota (sem o conteúdo). */
+export function useNoteVersions(noteId: MaybeRefOrGetter<string | null | undefined>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const id = computed(() => toValue(noteId) ?? '')
+  return useQuery({
+    queryKey: computed(() => noteKeys.versions(id.value)),
+    queryFn: () => notesService.getVersions(id.value),
+    enabled: computed(() => !!id.value && toValue(enabled)),
+    staleTime: 1000 * 10,
+  })
+}
+
+/** Uma versão com o conteúdo (para a prévia). */
+export function useNoteVersion(
+  noteId: MaybeRefOrGetter<string | null | undefined>,
+  versionId: MaybeRefOrGetter<string | null | undefined>,
+) {
+  const id = computed(() => toValue(noteId) ?? '')
+  const vid = computed(() => toValue(versionId) ?? '')
+  return useQuery({
+    queryKey: computed(() => noteKeys.version(id.value, vid.value)),
+    queryFn: () => notesService.getVersion(id.value, vid.value),
+    enabled: computed(() => !!id.value && !!vid.value),
+    // Versão não muda: guardada a sessão inteira.
+    staleTime: Infinity,
+  })
+}
+
+/** "Mencionada em": notas que a pessoa lê e que ligam a esta. */
+export function useNoteBacklinks(noteId: MaybeRefOrGetter<string | null | undefined>) {
+  const id = computed(() => toValue(noteId) ?? '')
+  return useQuery({
+    queryKey: computed(() => noteKeys.backlinks(id.value)),
+    queryFn: () => notesService.getBacklinks(id.value),
+    enabled: computed(() => !!id.value),
+    staleTime: 1000 * 30,
+  })
 }
