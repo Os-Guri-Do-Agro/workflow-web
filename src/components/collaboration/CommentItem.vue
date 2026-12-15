@@ -20,6 +20,7 @@ import CommentBody from './CommentBody'
 import CommentComposer, { type ComposerPayload } from './CommentComposer.vue'
 import { QUICK_REACTIONS, formatCommentTime, wasEdited, type CommentItem } from './comment-thread'
 import { plainText } from './comment-markdown'
+import { normalizeCommentBody } from './comment-html'
 import type { MentionCandidate } from './comment-mentions'
 
 const props = defineProps<{
@@ -202,7 +203,7 @@ async function save(payload: ComposerPayload) {
           mode="edit"
           :people="people"
           :me-id="meId"
-          :initial-text="comment.body"
+          :initial-text="normalizeCommentBody(comment.body)"
           :on-submit="save"
           autofocus
           @cancel="editing = false"

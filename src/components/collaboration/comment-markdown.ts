@@ -12,6 +12,7 @@
  * Funções puras (sem Vue) para o teste rodar a regra de verdade.
  */
 import { splitMentions } from './comment-mentions'
+import { normalizeCommentBody } from './comment-html'
 
 export type Inline =
   | { t: 'text'; v: string }
@@ -50,6 +51,8 @@ const MAX_DEPTH = 3
 
 /** Texto inteiro → blocos. `names` são os nomes mencionados (destaque do "@"). */
 export function parseComment(body: string, names: readonly string[] = [], depth = 0): Block[] {
+  // Comentário antigo ou de integração gravado em HTML: traduz antes (comment-html.ts).
+  if (depth === 0) body = normalizeCommentBody(body)
   const lines = body.replace(/\r\n?/g, '\n').split('\n')
   const blocks: Block[] = []
   let i = 0
