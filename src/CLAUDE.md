@@ -189,6 +189,19 @@ Na home: `features/dashboard/components/StreakHero.vue` (primeiro módulo, ânco
 - Aviso de comentário leva `&comment=<id>`; o `ActivityResolverView` repassa e o painel rola e destaca. Menção e resposta também vão por push (`kind: 'comment'`).
 - `composables/useCompanyFeed.ts`: timeline da empresa com `/feed` e `feed:new`.
 
+## O que há de novo (dez/2026)
+
+Botão de presente ao lado do sino em todas as molduras (`core/components/shells/shared/WhatsNewButton.vue`). No computador abre um popover; no celular, a folha de baixo.
+
+- O ponto verde aparece quando há entrada não vista. A última vista fica em `localStorage` `whatsNew.seen`, por aparelho, e abrir o painel marca tudo como visto.
+- Catálogo: `features/whats-new/releases.ts` (`RELEASES`, da mais nova para a mais antiga).
+- **Regra: toda publicação que muda algo que a pessoa VÊ ganha uma entrada no topo, antes do push.**
+  - O texto é para quem usa o Nevo: o que mudou, onde achar e como usar, em 1 a 3 frases.
+  - Sem jargão e sem travessão.
+  - O `id` (`AAAA-MM-DD`, com sufixo se houver duas no mesmo dia) nunca muda depois de publicado.
+  - Cada item tem `kind`: Novo, Melhoria ou Correção. Se tiver `to`, ganha o botão "Abrir".
+- `scripts/harness/whats-new.test.mjs` segura o formato: id único, ordem por data, link interno e nenhum travessão.
+
 ## Assistente do Nevo (dez/2026)
 
 Spec: [16-assistente-da-plataforma.md](../docs/specs/2026/q4/q4-3/central/16-assistente-da-plataforma.md). É o agente da plataforma: tira dúvida pelo guia, lê o workspace com as regras de acesso de cada módulo e PROPÕE ações. Quem grava é a pessoa, no cartão.
