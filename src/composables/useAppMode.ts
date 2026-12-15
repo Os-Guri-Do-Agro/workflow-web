@@ -221,7 +221,8 @@ function useAppModeImpl() {
   const adminAnywhere = useIsAdminAnywhere()
   const marketing = useMarketing()
   const finance = useFinanceMe()
-  const { quarters } = useNavQuarters()
+  // Menu: os trimestres do ano em vista; o mês corrente sai de todos os anos.
+  const { quarters, allQuarters, currentYear, years: taskYears } = useNavQuarters()
 
   // A pessoa da sessão: relida quando a sessão muda e a cada navegação (o
   // login grava o token e navega; outra conta no mesmo navegador troca tudo).
@@ -347,8 +348,15 @@ function useAppModeImpl() {
   const canSwitch = computed(() => availableModes.value.length >= 2)
 
   // ── Menu do modo ────────────────────────────────────────────────────────
+  // O mês do ANO corrente (spec tarefas-com-ano, D7): com dois anos no cache,
+  // "Janeiro" existe duas vezes e quem decide é o ano.
   const tasksTo = computed(() => {
-    const id = currentMonthId(quarters.value) ?? quarters.value[0]?.months[0]?.id ?? null
+    const ofCurrentYear = allQuarters.value.filter((q) => q.year === currentYear.value)
+    const id =
+      currentMonthId(allQuarters.value) ??
+      ofCurrentYear[0]?.months[0]?.id ??
+      allQuarters.value[0]?.months[0]?.id ??
+      null
     return id ? `/tasks/${id}` : null
   })
 
@@ -356,14 +364,20 @@ function useAppModeImpl() {
     return prefsState.value.pins[m] ?? []
   }
 
+  /** O que a árvore de Tarefas precisa: os trimestres do ano em vista, o destino e os anos. */
+  const tasksOptions = computed(() => ({
+    quarters: quarters.value,
+    tasksTo: tasksTo.value,
+    currentYear: currentYear.value,
+    taskYears: taskYears.value,
+  }))
+
   const menu = computed(() =>
-    buildModeMenu(mode.value, access.value, { pins: pinsOf(mode.value), quarters: quarters.value, tasksTo: tasksTo.value }),
+    buildModeMenu(mode.value, access.value, { pins: pinsOf(mode.value), ...tasksOptions.value }),
   )
 
   /** Menu do modo Tudo (Canvas e Modo XP leem este, sem mudança visual, M11). */
-  const allMenu = computed(() =>
-    buildModeMenu('all', access.value, { pins: [], quarters: quarters.value, tasksTo: tasksTo.value }),
-  )
+  const allMenu = computed(() => buildModeMenu('all', access.value, { pins: [], ...tasksOptions.value }))
 
   /**
    * A tela aberta quando ela não está no menu do modo (spec central/15, D1):

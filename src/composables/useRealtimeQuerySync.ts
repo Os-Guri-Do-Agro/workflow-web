@@ -54,6 +54,8 @@ function invalidateActivityScopedQueries() {
   invalidate(['metrics'])
   if (companyId) {
     invalidate(['backlog', companyId])
+    // Prefixo: pega `['quarters', empresa, ano]` de todos os anos e a lista
+    // `['quarters', empresa, 'years']` (spec tarefas-com-ano).
     invalidate(['quarters', companyId])
   }
   refreshWorkspaceStore()

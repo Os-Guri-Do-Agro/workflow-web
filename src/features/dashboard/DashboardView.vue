@@ -119,7 +119,7 @@ const todayLabel = computed(() =>
 )
 
 // "Nova tarefa" abre no mês CORRENTE da empresa ativa (nunca em janeiro).
-const { firstMonth, quarters } = useNavQuarters()
+const { firstMonth, allQuarters: quarters } = useNavQuarters()
 const canCreateTask = computed(() => !!firstMonth.value)
 function handleNewTask() {
   const monthId = currentMonthId(quarters.value) ?? firstMonth.value?.id

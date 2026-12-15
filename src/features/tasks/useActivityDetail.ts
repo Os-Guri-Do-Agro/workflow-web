@@ -105,6 +105,8 @@ export function useActivityDetail(
     if (patch.dueDate !== undefined) card.dueDate = patch.dueDate
     if (patch.monthId) card.monthId = patch.monthId
     if (patch.month?.name) card.month = patch.month.name
+    // O ano do mês vai junto (spec tarefas-com-ano): o filtro de mês do /board é por mês E ano.
+    if (patch.month?.year) card.monthYear = patch.month.year
     if (patch.responsibles !== undefined) {
       const myId = getUserToken()?.sub ?? null
       card.responsibles = (patch.responsibles ?? []).map((r) => {

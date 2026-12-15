@@ -1,10 +1,12 @@
 /**
  * Traduz o mês do board (`/tasks/:month`, um uuid) para `'YYYY-MM'`.
  *
- * É a costura entre o protótipo de recorrência e o board real, e ela existe por
- * uma lacuna do contrato atual: `GET /company/:id/quarters` devolve o mês como
- * `{ id, name }` — sem intervalo de datas e sem ano. O motor de recorrência,
- * por outro lado, só sabe trabalhar com calendário de verdade.
+ * É a costura entre o protótipo de recorrência (o modo LOCAL) e o board real.
+ * Desde a spec tarefas-com-ano (docs/specs/2026/q4/q4-3/tarefas-com-ano.md) o
+ * trimestre tem ano e `GET /company/:id/quarters?year=` devolve cada mês com
+ * `number` e `year`: a CHAVE LEVA O ANO ('2027-01' para Janeiro de 2027, nunca
+ * '2026-01'), e o `TasksView` passa o mês com os dois. As outras regras ficam
+ * só de rede de segurança para a API de antes do ano.
  *
  * **Some quando o backend existir.** A §8 do contrato
  * (`docs/specs/tarefas-recorrentes-backend-contract.md`) pede que a resolução
@@ -13,8 +15,8 @@
  *
  * Ordem de preferência, da mais confiável para a menos:
  *
- * 1. `year` + `number` vindos da API, quando vierem (o payload do roadmap e o
- *    do picker já têm `number`);
+ * 1. `year` + `number` vindos da API (a lista de trimestres com ano; o payload
+ *    do roadmap e o do picker já têm `number`);
  * 2. o ano das atividades REAIS que já estão no board — se as tarefas de
  *    "Setembro" vencem em 2026, o mês é setembro/2026, e não há o que adivinhar;
  * 3. o nome do mês em pt-BR + o ano em que ele cai mais perto de hoje.

@@ -57,6 +57,8 @@ import {
   draftProblem,
   htmlToText,
   kindTitle,
+  proposalMonthItems,
+  proposalMonthLabel,
   sendingVerbFor,
   statusLabel,
   verbFor,
@@ -71,7 +73,8 @@ const assistant = useAssistant()
 const queryClient = useQueryClient()
 const workspace = useWorkspaceStore()
 const phone = usePhoneViewport()
-const { quarters } = useNavQuarters()
+// Os meses de todos os anos: a tarefa pode ser de janeiro de 2027 (spec tarefas-com-ano).
+const { allQuarters: quarters, currentYear } = useNavQuarters()
 
 const entry = computed<ProposalEntry | undefined>(() => assistant.findProposal(props.messageId, props.proposalId))
 const kind = computed<AssistantProposalKind | null>(() => entry.value?.proposal.kind ?? null)
@@ -159,21 +162,20 @@ const peopleItems = computed(() => people.value.map((p) => ({ label: p.name, val
 // ── Opções dos selects ──────────────────────────────────────────────────────
 const statusItems = TASK_STATUSES.map((s) => ({ label: statusLabel(s), value: s }))
 
+/** Meses agrupados por ano, com o ano no rótulo fora do ano corrente. */
 const monthItems = computed(() => {
-  const items = quarters.value.flatMap((q) => q.months.map((m) => ({ label: `${m.name} (${q.label})`, value: m.id })))
   const p = entry.value?.proposal
-  if (p?.kind === 'create_task' && !items.some((i) => i.value === p.data.monthId)) {
-    items.unshift({ label: p.data.monthLabel, value: p.data.monthId })
-  }
-  return items
+  return proposalMonthItems(
+    quarters.value,
+    currentYear.value,
+    p?.kind === 'create_task' ? { monthId: p.data.monthId, monthLabel: p.data.monthLabel } : null,
+  )
 })
 
+/** "Dezembro" no ano corrente, "Janeiro de 2027" fora dele; `null` fora da lista. */
 function monthName(monthId: string): string | null {
-  for (const q of quarters.value) {
-    const m = q.months.find((x) => x.id === monthId)
-    if (m) return m.name
-  }
-  return null
+  const label = proposalMonthLabel(quarters.value, monthId, '', currentYear.value)
+  return label || null
 }
 
 const scopeItems = computed(() => [

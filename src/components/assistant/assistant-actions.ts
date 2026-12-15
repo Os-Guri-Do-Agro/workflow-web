@@ -587,6 +587,68 @@ export function confirmationText(entry: ProposalEntry, result: ProposalResult): 
   }
 }
 
+// ─── Mês da tarefa com ano (spec tarefas-com-ano, D7) ────────────────────────
+
+/** O mínimo de trimestre que o cartão lê (o `allQuarters` do `useNavQuarters`). */
+export interface ProposalQuarter {
+  label: string
+  year?: number | null
+  months: readonly { id: string; name: string; year?: number | null }[]
+}
+
+/** "Dezembro" no ano corrente, "Janeiro de 2027" fora dele. */
+function monthWithYear(month: { name: string; year?: number | null }, currentYear: number): string {
+  return month.year && month.year !== currentYear ? `${month.name} de ${month.year}` : month.name
+}
+
+/**
+ * Rótulo do mês no cartão e no "criada em": com o ano quando não é o
+ * corrente. Mês fora da lista (lista carregando, outra empresa): o rótulo que
+ * veio da API.
+ */
+export function proposalMonthLabel(
+  quarters: readonly ProposalQuarter[],
+  monthId: string,
+  fallback: string,
+  currentYear: number,
+): string {
+  for (const quarter of quarters) {
+    const month = quarter.months.find((m) => m.id === monthId)
+    if (month) return monthWithYear({ name: month.name, year: month.year ?? quarter.year }, currentYear)
+  }
+  return fallback
+}
+
+/**
+ * Opções do select de mês do cartão: na ordem do calendário, com o ano no
+ * rótulo fora do ano corrente ("Janeiro de 2027 (Q1)") e agrupadas por ano
+ * quando há mais de um. O mês da proposta que não está na lista entra no topo
+ * com o rótulo da API.
+ */
+export function proposalMonthItems(
+  quarters: readonly ProposalQuarter[],
+  currentYear: number,
+  proposed?: { monthId: string; monthLabel: string } | null,
+): { label: string; value: string; group?: string }[] {
+  const ordered = [...quarters].sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.label.localeCompare(b.label))
+  const years = new Set(ordered.map((q) => q.year ?? null))
+  const grouped = years.size > 1
+  const items: { label: string; value: string; group?: string }[] = ordered.flatMap((q) =>
+    q.months.map((m) => {
+      const year = m.year ?? q.year ?? null
+      return {
+        label: `${monthWithYear({ name: m.name, year }, currentYear)} (${q.label})`,
+        value: m.id,
+        ...(grouped && year ? { group: String(year) } : {}),
+      }
+    }),
+  )
+  if (proposed?.monthId && !items.some((i) => i.value === proposed.monthId)) {
+    items.unshift({ label: proposed.monthLabel, value: proposed.monthId })
+  }
+  return items
+}
+
 /** Rota do painel da tarefa no board do mês (o mesmo link do roadmap e do Hoje). */
 export function taskRoute(monthId: string, taskId: string): string {
   return `/tasks/${encodeURIComponent(monthId)}?task=${encodeURIComponent(taskId)}`

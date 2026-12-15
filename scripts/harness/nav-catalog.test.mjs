@@ -191,6 +191,55 @@ test('Tarefas traz os trimestres, o relatório e os meses, como o NavList', () =
   )
 })
 
+// ── Tarefas com ano (spec docs/specs/2026/q4/q4-3/tarefas-com-ano.md, D7) ──
+const Q1_2027 = {
+  id: 'q1-27',
+  label: 'Q1',
+  year: 2027,
+  monthsLabel: 'Jan-Fev-Mar',
+  months: [
+    { id: 'jan27', name: 'Janeiro', number: 1, year: 2027 },
+    { id: 'fev27', name: 'Fevereiro', number: 2, year: 2027 },
+    { id: 'mar27', name: 'Março', number: 3, year: 2027 },
+  ],
+}
+
+test('Tarefas no ano em vista fora do corrente: "Q1 2027 • Jan-Fev-Mar" e "Relatório Q1 2027"', () => {
+  const tasks = buildModeMenu('all', WORKER, { quarters: [Q1_2027], tasksTo: '/tasks/m12', currentYear: 2026, taskYears: [2026, 2027] })[0].items.find(
+    (i) => i.id === 'tasks',
+  )
+  assert.equal(tasks.yearPicker, true, 'dois anos: o seletor aparece')
+  assert.equal(tasks.children[0].title, 'Q1 2027 • Jan-Fev-Mar')
+  assert.deepEqual(
+    tasks.children[0].children.map((c) => [c.title, c.to]),
+    [
+      ['Relatório Q1 2027', '/relatorio/q1-27'],
+      ['Janeiro', '/tasks/jan27'],
+      ['Fevereiro', '/tasks/fev27'],
+      ['Março', '/tasks/mar27'],
+    ],
+  )
+})
+
+test('Tarefas no ano corrente: rótulos sem o ano, mesmo com o seletor', () => {
+  const q4 = { ...QUARTERS[0], year: 2026 }
+  const tasks = buildModeMenu('all', WORKER, { quarters: [q4], currentYear: 2026, taskYears: [2026, 2027] })[0].items.find(
+    (i) => i.id === 'tasks',
+  )
+  assert.equal(tasks.children[0].title, 'Q4 • Out-Nov-Dez')
+  assert.equal(tasks.children[0].children[0].title, 'Relatório Q4')
+})
+
+test('Tarefas com um ano só: sem seletor; ano escolhido carregando: a Tarefas fica com o seletor', () => {
+  const one = buildModeMenu('all', WORKER, { ...opts, currentYear: 2026, taskYears: [2026] })[0].items.find((i) => i.id === 'tasks')
+  assert.equal(one.yearPicker, undefined)
+  const loading = buildModeMenu('all', WORKER, { quarters: [], tasksTo: '/tasks/m12', currentYear: 2026, taskYears: [2026, 2027] })[0]
+  const tasks = loading.items.find((i) => i.id === 'tasks')
+  assert.ok(tasks, 'a Tarefas não some enquanto o ano carrega')
+  assert.equal(tasks.yearPicker, true)
+  assert.deepEqual(tasks.children, [])
+})
+
 // ── Board, Marketing, Financeiro ────────────────────────────────────────────
 test('Board: Trabalho e Pessoal do dia a dia, e o Drive em Fixados (padrão)', () => {
   const menu = buildModeMenu('board', WORKER, { ...opts, pins: ['drive'] })

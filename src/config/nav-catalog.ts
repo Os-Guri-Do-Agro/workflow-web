@@ -36,6 +36,7 @@ import {
   type LucideIcon,
 } from 'lucide-vue-next'
 import { MARKETING_SECTIONS } from '@/features/marketing/marketing-nav'
+import { quarterMenuTitle, reportTitle } from '@/features/tasks/task-years'
 import { hasMarketingRole, type MarketingGroupSummary, type MarketingRole } from '@/service/marketing/marketing-core'
 import { CANVAS_ENABLED } from './feature-flags'
 import { isNavHidden } from './nav-visibility'
@@ -374,12 +375,14 @@ export function toolsByGroup(tools: readonly NavTool[]): { group: NavGroup; tool
 
 // ─── Menu de um modo ─────────────────────────────────────────────────────────
 
-/** Trimestre como o `useNavQuarters` entrega. */
+/** Trimestre como o `useNavQuarters` entrega (os do ano em vista do menu). */
 export interface NavQuarterLike {
   id: string
   label: string
+  /** Ano do trimestre (spec tarefas-com-ano). Sem ele, o rótulo fica sem ano. */
+  year?: number
   monthsLabel: string
-  months: { id: string; name: string }[]
+  months: { id: string; name: string; number?: number; year?: number }[]
 }
 
 export interface MenuItem {
@@ -392,6 +395,11 @@ export interface MenuItem {
   pinned?: boolean
   /** Acende só na própria tela (ver `NavTool.exact`). */
   exact?: boolean
+  /**
+   * Tarefas com mais de um ano: a moldura desenha o seletor de ano
+   * (`TasksYearPicker`) no topo da árvore (spec tarefas-com-ano, D7).
+   */
+  yearPicker?: boolean
 }
 
 export interface MenuSection {
@@ -409,6 +417,13 @@ export interface BuildMenuOptions {
   quarters?: readonly NavQuarterLike[]
   /** Destino da Tarefas sem filhos (Focus, fixado, celular): o mês corrente ou o primeiro. */
   tasksTo?: string | null
+  /**
+   * Ano corrente: fora dele o trimestre e o relatório ganham o ano ("Q1 2027 •
+   * Jan-Fev-Mar", "Relatório Q1 2027"). Sem ele, os rótulos ficam sem ano.
+   */
+  currentYear?: number
+  /** Anos do seletor de Tarefas. Com dois ou mais, a árvore ganha o seletor. */
+  taskYears?: readonly number[]
 }
 
 /** Ferramentas do menu padrão do modo, na ordem do catálogo (sem os fixados). */
@@ -429,18 +444,24 @@ export function isDefaultInMode(id: string, mode: ModeId, access: NavAccess): bo
 
 function tasksItem(tool: NavTool, opts: BuildMenuOptions): MenuItem | null {
   const quarters = opts.quarters ?? []
-  if (!quarters.length) return null
+  const yearPicker = (opts.taskYears?.length ?? 0) > 1
+  // Sem trimestres e sem seletor, a Tarefas some (como antes). Com o seletor,
+  // ela fica enquanto o ano escolhido carrega: o seletor não pisca.
+  if (!quarters.length && !yearPicker) return null
+  // Sem o ano corrente, o rótulo não ganha ano (o `year` do trimestre é igual a ele mesmo).
+  const current = (q: NavQuarterLike) => opts.currentYear ?? q.year ?? 0
   return {
     id: tool.id,
     title: tool.title,
     icon: tool.icon,
     to: opts.tasksTo ?? undefined,
+    ...(yearPicker ? { yearPicker } : {}),
     children: quarters.map((quarter) => ({
       id: `tasks-${quarter.id}`,
-      title: `${quarter.label} • ${quarter.monthsLabel}`,
+      title: quarterMenuTitle(quarter, quarter.monthsLabel, current(quarter)),
       icon: ListTodo,
       children: [
-        { id: `report-${quarter.id}`, title: `Relatório ${quarter.label}`, icon: BarChart3, to: `/relatorio/${quarter.id}` },
+        { id: `report-${quarter.id}`, title: reportTitle(quarter, current(quarter)), icon: BarChart3, to: `/relatorio/${quarter.id}` },
         ...quarter.months.map((month) => ({
           id: `month-${month.id}`,
           title: month.name,

@@ -39,6 +39,7 @@ import { useUiStore } from '@/stores/uiStores'
 import {
   monthLabel,
   normalize,
+  pickerQuarterLabel,
   recentTaskIds,
   rememberTask,
   useTaskPicker,
@@ -275,7 +276,7 @@ const rows = computed<Row[]>(() => {
     ...quarters.map((q, i) => ({
       kind: 'quarter' as const,
       id: q.id,
-      label: q.label,
+      label: pickerQuarterLabel(q),
       ...(i === 0 ? { section: 'quarters' as const } : {}),
     })),
   ]
@@ -553,7 +554,7 @@ const STATUS_META: Record<PickerStatus, { icon: unknown; token: string; label: s
           <template v-if="openQuarter">
             <ChevronRight :size="12" class="tp-crumb-sep" />
             <button class="tp-crumb" type="button" @click="openMonthId = null">
-              {{ openQuarter.label }}
+              {{ pickerQuarterLabel(openQuarter) }}
             </button>
           </template>
           <template v-if="openMonth">

@@ -37,8 +37,10 @@ export interface BulkPerson {
 
 export interface BulkMonthGroup {
   key: string
+  /** "Q4" no ano corrente, "Q1 2027" fora dele (spec tarefas-com-ano). */
   label: string
-  months: Array<{ id: string; name: string }>
+  /** `number` e `year` levam o aviso a dizer o prazo novo quando o ano muda. */
+  months: Array<{ id: string; name: string; number?: number; year?: number }>
 }
 
 withDefaults(
@@ -59,7 +61,7 @@ const emit = defineEmits<{
   status: [status: ActivityStatus]
   priority: [level: PriorityLevel]
   person: [person: BulkPerson]
-  month: [month: { id: string; name: string }]
+  month: [month: { id: string; name: string; number?: number; year?: number }]
   delete: []
   clear: []
 }>()

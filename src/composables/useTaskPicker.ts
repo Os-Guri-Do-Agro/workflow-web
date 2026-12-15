@@ -49,6 +49,14 @@ export function monthLabel(number: number, fallback: string): string {
   return MONTHS_PT[number - 1] ?? fallback
 }
 
+/**
+ * Rótulo do trimestre: "Q1" no ano corrente, "Q1 2027" fora dele (spec
+ * tarefas-com-ano). Com a árvore de dois anos, "Q1" sozinho seria ambíguo.
+ */
+export function pickerQuarterLabel(quarter: { label: string; year?: number }, now: Date = new Date()): string {
+  return quarter.year && quarter.year !== now.getFullYear() ? `${quarter.label} ${quarter.year}` : quarter.label
+}
+
 /** Minúsculas sem acento: "relatorio" acha "Relatório". */
 export function normalize(text: string): string {
   return text
@@ -112,7 +120,7 @@ export function useTaskPicker(companyId: MaybeRef<string | null>) {
           result.push({
             ...activity,
             quarterId: quarter.id,
-            quarterLabel: quarter.label,
+            quarterLabel: pickerQuarterLabel(quarter),
             monthId: month.id,
             monthName: monthLabel(month.number, month.name),
             monthNumber: month.number,

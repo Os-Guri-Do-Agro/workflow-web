@@ -14,11 +14,14 @@ import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
 import InboxBell from './shared/InboxBell.vue'
+import WhatsNewButton from './shared/WhatsNewButton.vue'
 import TimerWidget from './shared/TimerWidget.vue'
 import StreakChip from './shared/StreakChip.vue'
+import TasksYearPicker from './shared/TasksYearPicker.vue'
 import { useNavQuarters } from '@/composables/useNavQuarters'
 import { useAppMode } from '@/composables/useAppMode'
 import { canUseTool, toolById } from '@/config/nav-catalog'
+import { quarterTitle, reportTitle } from '@/features/tasks/task-years'
 
 const emit = defineEmits<{
   'open-command-palette': []
@@ -28,7 +31,9 @@ const route = useRoute()
 const router = useRouter()
 const app = useAppMode()
 
-const { quarters } = useNavQuarters()
+// O menu de Tarefas mostra o ANO EM VISTA, com o seletor no topo (spec tarefas-com-ano, D7).
+const { quarters, currentYear, years: taskYears } = useNavQuarters()
+const hasTaskTree = computed(() => quarters.value.length > 0 || taskYears.value.length > 1)
 
 type TabItem = { to: string; icon: Component; label: string }
 type TabGroup = { name: string; items: TabItem[] }
@@ -160,7 +165,7 @@ const onTabsWheel = (event: WheelEvent) => {
 
           <!-- Tarefas with quarter/month dropdown -->
           <div
-            v-if="quarters.length"
+            v-if="hasTaskTree"
             ref="tasksWrap"
             class="tab-wrap"
           >
@@ -175,9 +180,10 @@ const onTabsWheel = (event: WheelEvent) => {
             </button>
 
             <div v-if="tasksOpen" class="tasks-pop">
+              <TasksYearPicker class="pop-year" />
               <div v-for="q in quarters" :key="q.id" class="pop-group">
                 <div class="pop-head">
-                  <span class="pop-q">{{ q.label }}</span>
+                  <span class="pop-q">{{ quarterTitle(q, currentYear) }}</span>
                   <span class="pop-q-meta">{{ q.monthsLabel }}</span>
                 </div>
                 <button
@@ -186,7 +192,7 @@ const onTabsWheel = (event: WheelEvent) => {
                   @click="goTask(`/relatorio/${q.id}`)"
                 >
                   <BarChart3 :size="12" class="pop-icon" />
-                  <span>Relatório {{ q.label }}</span>
+                  <span>{{ reportTitle(q, currentYear) }}</span>
                 </button>
                 <button
                   v-for="m in q.months"
@@ -215,6 +221,7 @@ const onTabsWheel = (event: WheelEvent) => {
                Ajuda, Tema e Modo XP moram no menu do avatar (spec central/15, D3). -->
           <StreakChip compact />
           <TimerWidget />
+          <WhatsNewButton />
           <InboxBell />
           <UserMenu :show-name="false" />
         </div>
@@ -401,6 +408,11 @@ const onTabsWheel = (event: WheelEvent) => {
   box-shadow: var(--shadow-overlay);
   padding: 6px;
   z-index: 50;
+}
+
+.pop-year {
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--border);
 }
 
 .pop-group {

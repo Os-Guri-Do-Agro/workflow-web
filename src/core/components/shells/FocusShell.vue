@@ -7,12 +7,15 @@ import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
 import InboxBell from './shared/InboxBell.vue'
+import WhatsNewButton from './shared/WhatsNewButton.vue'
 import TimerWidget from './shared/TimerWidget.vue'
 import StreakChip from './shared/StreakChip.vue'
 import ModeSwitcher from './shared/ModeSwitcher.vue'
 import AppLauncher from './shared/AppLauncher.vue'
 import OpenNowSection from './shared/OpenNowSection.vue'
+import TasksYearPicker from './shared/TasksYearPicker.vue'
 import { useNavQuarters } from '@/composables/useNavQuarters'
+import { quarterTitle, reportTitle } from '@/features/tasks/task-years'
 import { useAppMode } from '@/composables/useAppMode'
 import { unpinWithUndo } from '@/features/modes/unpin-with-undo'
 import { cancelPrefetchRoute, prefetchRoute } from '@/composables/ux/prefetch'
@@ -42,7 +45,9 @@ provide(
   computed(() => app.mode.value === 'marketing'),
 )
 
-const { quarters } = useNavQuarters()
+// A árvore mostra os trimestres do ANO EM VISTA, com o seletor de ano no topo
+// (spec tarefas-com-ano, D7).
+const { quarters, currentYear, years: taskYears } = useNavQuarters()
 
 /**
  * Rail e coluna de contexto saem do MESMO menu do modo (catálogo único,
@@ -100,16 +105,24 @@ function unpin(item: MenuItem) {
 
 const openQuarter = ref<string | null>(null)
 
+/**
+ * O trimestre da tela aberta, no ano em vista. Primitivo de propósito: o
+ * watch abaixo roda quando ele muda (navegar, ou o ano do mês aberto chegar),
+ * não a cada refetch da lista, que fecharia o trimestre que a pessoa abriu.
+ */
+const routeQuarterId = computed(() => {
+  const p = route.path
+  if (!p.startsWith('/tasks/') && !p.startsWith('/relatorio/')) return null
+  const q = quarters.value.find(
+    (qq) => qq.months.some((m) => p === `/tasks/${m.id}` || p.startsWith(`/tasks/${m.id}/`)) || p === `/relatorio/${qq.id}`,
+  )
+  return q?.id ?? null
+})
+
 watch(
-  () => route.path,
-  (p) => {
-    if (!p.startsWith('/tasks/') && !p.startsWith('/relatorio/')) return
-    const q = quarters.value.find(
-      (qq) =>
-        qq.months.some((m) => p === `/tasks/${m.id}`) ||
-        p === `/relatorio/${qq.id}`,
-    )
-    if (q) openQuarter.value = q.id
+  routeQuarterId,
+  (id) => {
+    if (id) openQuarter.value = id
   },
   { immediate: true },
 )
@@ -120,6 +133,8 @@ const isReportActive = (quarterId: string) => route.path === `/relatorio/${quart
 const showTasks = computed(() =>
   route.path.startsWith('/tasks/') || route.path.startsWith('/relatorio/'),
 )
+/** Com o seletor, a árvore fica mesmo com o ano escolhido ainda carregando. */
+const hasTaskTree = computed(() => quarters.value.length > 0 || taskYears.value.length > 1)
 </script>
 
 <template>
@@ -173,11 +188,12 @@ const showTasks = computed(() =>
       </div>
       <div class="context-scroll">
         <!-- Tasks drill-down (when in /tasks or /relatorio) -->
-        <template v-if="showTasks && quarters.length">
+        <template v-if="showTasks && hasTaskTree">
           <div class="eyebrow">
             <ListTodo :size="11" />
             Tarefas
           </div>
+          <TasksYearPicker class="tree-year" />
           <div class="tree">
             <div v-for="q in quarters" :key="q.id" class="tree-group">
               <button
@@ -186,7 +202,7 @@ const showTasks = computed(() =>
                 @click="openQuarter = openQuarter === q.id ? null : q.id"
               >
                 <ChevronRight :size="11" class="tree-chev" />
-                <span class="tree-q">{{ q.label }}</span>
+                <span class="tree-q">{{ quarterTitle(q, currentYear) }}</span>
                 <span class="tree-q-meta">{{ q.monthsLabel }}</span>
               </button>
               <div v-if="openQuarter === q.id" class="tree-children">
@@ -196,7 +212,7 @@ const showTasks = computed(() =>
                   @click="router.push(`/relatorio/${q.id}`)"
                 >
                   <BarChart3 :size="11" class="tree-icon" />
-                  <span>Relatório {{ q.label }}</span>
+                  <span>{{ reportTitle(q, currentYear) }}</span>
                 </button>
                 <button
                   v-for="m in q.months"
@@ -275,6 +291,7 @@ const showTasks = computed(() =>
         <AppLauncher />
         <StreakChip />
         <TimerWidget />
+        <WhatsNewButton />
         <InboxBell />
       </header>
       <div class="main-scroll">
@@ -529,6 +546,10 @@ const showTasks = computed(() =>
 }
 
 /* ── Tasks tree ── */
+.tree-year {
+  padding: 0 4px 6px;
+}
+
 .tree {
   display: flex;
   flex-direction: column;

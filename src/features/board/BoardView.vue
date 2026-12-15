@@ -18,6 +18,7 @@ import { ACTIVITY_STATUSES, PRIORITY_OPTIONS, priorityLevel, statusSpec } from '
 import type { ActivityDetail, ActivityStatus } from '@/features/tasks/activity-types'
 import { checksAfterMove, reviewBlockReason } from '@/features/tasks/test-platforms'
 import { taskKey } from '@/features/tasks/task-key'
+import { localCurrentYear } from '@/features/tasks/task-years'
 import { useCollapsedColumns } from '@/features/tasks/composables/useCollapsedColumns'
 import { useBoardPager } from '@/features/tasks/composables/useBoardPager'
 import { useCardLongPress } from '@/features/tasks/composables/useCardLongPress'
@@ -99,11 +100,12 @@ const allActivities = computed(() => {
   }
 
   if (filterMonth.value) {
-    // Compara por nome canônico do mês. Aceita monthId também, para não quebrar
-    // link antigo que tenha sido compartilhado com o id na query string.
+    // Compara pelo mês E o ano ("janeiro-2027", spec tarefas-com-ano). Aceita
+    // o nome sem ano (link antigo, `?mes=janeiro`: todos os janeiros) e o
+    // monthId, para não quebrar link compartilhado com o id na query string.
     const wanted = filterMonth.value
     activities = activities.filter(
-      (a) => monthKey(a.month || '') === wanted || a.monthId === wanted,
+      (a) => activityMonthKey(a) === wanted || monthKey(a.month || '') === wanted || a.monthId === wanted,
     )
   }
 
@@ -263,6 +265,16 @@ function monthKey(name: string): string {
     .replace(/[̀-ͯ]/g, '')
 }
 
+/**
+ * Chave do filtro de mês com o ano (`monthYear` do `/dashboard/workspace`,
+ * spec tarefas-com-ano): "Janeiro" de 2026 e de 2027 são meses diferentes.
+ * Sem o ano (API de antes), só o nome, como antes.
+ */
+function activityMonthKey(a: { month?: string | null; monthYear?: number | null }): string {
+  const base = monthKey(a.month || '')
+  return a.monthYear ? `${base}-${a.monthYear}` : base
+}
+
 const monthRank = (key: string) => {
   const i = MONTH_ORDER.indexOf(key)
   return i === -1 ? 99 : i
@@ -277,16 +289,31 @@ const capitalize = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).to
  * calendário, não alfabética (que colocava Junho antes de Maio).
  */
 const monthItems = computed(() => {
-  const byMonth = new Map<string, { label: string; count: number }>()
+  // Com o ano (spec tarefas-com-ano): um item por mês de cada ano, em ordem de
+  // calendário, e o ano no rótulo fora do ano corrente ("Janeiro de 2027").
+  const currentYear = localCurrentYear()
+  const byMonth = new Map<string, { label: string; count: number; base: string; year: number }>()
   for (const a of scopeForOptions.value) {
     if (!a.month) continue
-    const key = monthKey(a.month)
+    const key = activityMonthKey(a)
     const cur = byMonth.get(key)
     if (cur) cur.count++
-    else byMonth.set(key, { label: capitalize(a.month.trim()), count: 1 })
+    else {
+      const name = capitalize(a.month.trim())
+      const year = a.monthYear ?? 0
+      byMonth.set(key, {
+        label: year && year !== currentYear ? `${name} de ${year}` : name,
+        count: 1,
+        base: monthKey(a.month),
+        year,
+      })
+    }
   }
   const months = [...byMonth.entries()]
-    .sort(([ka], [kb]) => monthRank(ka) - monthRank(kb) || ka.localeCompare(kb, 'pt-BR'))
+    .sort(
+      ([ka, a], [kb, b]) =>
+        a.year - b.year || monthRank(a.base) - monthRank(b.base) || ka.localeCompare(kb, 'pt-BR'),
+    )
     .map(([key, v]) => ({ label: `${v.label} (${v.count})`, value: key as string | null }))
   return [{ label: 'Todos os meses', value: null as string | null }, ...months]
 })

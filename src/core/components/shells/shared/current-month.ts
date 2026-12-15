@@ -1,5 +1,3 @@
-import type { NavQuarter } from '@/composables/useNavQuarters'
-
 /**
  * Nome do mês (como a API grava em `Month.name`) para o número 1 a 12.
  * A API grava em português ("Novembro"); o inglês fica de reserva porque o
@@ -22,13 +20,31 @@ export function monthNumberFromName(name: string): number | null {
   return MONTH_NUMBER[key] ?? null
 }
 
-/** Id do mês corrente na lista do menu, ou `null` se a empresa não tem ele. */
-export function currentMonthId(quarters: NavQuarter[], today = new Date()): string | null {
-  const wanted = today.getMonth() + 1
+/** O mínimo de trimestre que a busca usa (o do menu, o do quadro, o da API). */
+export interface CurrentMonthQuarter {
+  year?: number | null
+  months: readonly { id: string; name: string; number?: number | null; year?: number | null }[]
+}
+
+/**
+ * Id do mês corrente: o mês do ANO corrente (spec tarefas-com-ano, D7). Com
+ * dois anos carregados, "Janeiro" existe duas vezes; quem decide é o `year` e
+ * o `number` do mês (o nome só quando o número não vem). Mês sem ano (a API de
+ * antes) casa só pelo número, como antes, e só quando nenhum mês do ano certo
+ * apareceu. `null` se a empresa não tem o mês.
+ */
+export function currentMonthId(quarters: readonly CurrentMonthQuarter[], today = new Date()): string | null {
+  const wantedMonth = today.getMonth() + 1
+  const wantedYear = today.getFullYear()
+  let withoutYear: string | null = null
   for (const quarter of quarters) {
     for (const month of quarter.months) {
-      if (monthNumberFromName(month.name) === wanted) return month.id
+      const number = month.number ?? monthNumberFromName(month.name)
+      if (number !== wantedMonth) continue
+      const year = month.year ?? quarter.year ?? null
+      if (year === wantedYear) return month.id
+      if (year === null && withoutYear === null) withoutYear = month.id
     }
   }
-  return null
+  return withoutYear
 }

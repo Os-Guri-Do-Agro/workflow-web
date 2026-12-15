@@ -56,6 +56,8 @@ import { useTaskSelection } from '../composables/useTaskSelection'
 import { isOverlayOverPanel } from '../composables/useTaskKeyboard'
 import type { ActivityDetail, ActivityResponsible, ActivityStatus, TestCheckView } from '../activity-types'
 import { reviewBlockReason } from '../test-platforms'
+import { monthLabelFor, withYear, yearMoveNote } from '../task-years'
+import { dateOnlyInMonth, isoToDateOnly } from '@/utils/date'
 import TaskBulkBar, { type BulkMonthGroup, type BulkPerson } from './TaskBulkBar.vue'
 
 /** O mínimo do card do board que a linha lê (o `BoardTask` do TasksView cabe aqui). */
@@ -85,7 +87,9 @@ interface ListQuarter {
   id?: string
   label?: string
   name?: string
-  months?: Array<{ id: string; name: string }>
+  /** Ano do trimestre (spec tarefas-com-ano): a lista recebe os trimestres de todos os anos. */
+  year?: number
+  months?: Array<{ id: string; name: string; number?: number; year?: number }>
 }
 
 const props = withDefaults(
@@ -98,6 +102,8 @@ const props = withDefaults(
     readonly?: boolean
     members?: ListMember[]
     quarters?: ListQuarter[]
+    /** Ano corrente: fora dele o trimestre e o mês ganham o ano ("Q1 2027", "Janeiro de 2027"). */
+    currentYear?: number
     /** Mês do board: o menu "Mês" oferece os outros meses do trimestre e os vizinhos. */
     monthId: string
     /** Tarefa aberta no painel (`?task=`): a linha fica marcada e recebe o foco ao fechar. */
@@ -113,7 +119,14 @@ const props = withDefaults(
      */
     refresh: () => Promise<unknown>
   }>(),
-  { companyName: null, readonly: false, members: () => [], quarters: () => [], openTaskId: null },
+  {
+    companyName: null,
+    readonly: false,
+    members: () => [],
+    quarters: () => [],
+    currentYear: () => new Date().getFullYear(),
+    openTaskId: null,
+  },
 )
 
 const emit = defineEmits<{
@@ -423,14 +436,20 @@ const bulkPeople = computed<BulkPerson[]>(() => {
   })
 })
 
-/** Os outros meses do trimestre e os dois vizinhos (que podem ser de outro trimestre). */
+/**
+ * Os outros meses do trimestre e os dois vizinhos (que podem ser de outro
+ * trimestre, ou de outro ano: o vizinho de Dezembro de 2026 é Janeiro de 2027).
+ * O trimestre de fora do ano corrente aparece com o ano ("Q1 2027").
+ */
 const monthGroups = computed<BulkMonthGroup[]>(() => {
   const flat = (props.quarters ?? []).flatMap((q, qi) =>
     (q.months ?? []).map((m) => ({
       id: m.id,
       name: m.name,
+      number: m.number,
+      year: m.year ?? q.year,
       groupKey: q.id ?? `q${qi}`,
-      groupLabel: q.label ?? q.name ?? '',
+      groupLabel: withYear(q.label ?? q.name ?? '', q.year, props.currentYear),
     })),
   )
   const at = flat.findIndex((m) => m.id === props.monthId)
@@ -445,9 +464,18 @@ const monthGroups = computed<BulkMonthGroup[]>(() => {
       group = { key: m.groupKey, label: m.groupLabel, months: [] }
       out.push(group)
     }
-    group.months.push({ id: m.id, name: m.name })
+    group.months.push({ id: m.id, name: m.name, number: m.number, year: m.year })
   })
   return out
+})
+
+/** O mês deste board (com o ano), para o aviso de mover para outro ano. */
+const boardMonth = computed(() => {
+  for (const q of props.quarters ?? []) {
+    const m = q.months?.find((x) => x.id === props.monthId)
+    if (m) return { ...m, year: m.year ?? q.year }
+  }
+  return null
 })
 
 // ── Aplicar em massa ────────────────────────────────────────────────────────
@@ -673,7 +701,7 @@ async function bulkPerson(person: BulkPerson) {
  * tarefas saem deste board na hora; a que falhar volta para a coluna e a
  * posição de onde saiu (o `applyPatch` guarda o card), e o refetch confirma.
  */
-async function bulkMonth(month: { id: string; name: string }) {
+async function bulkMonth(month: { id: string; name: string; number?: number; year?: number }) {
   if (busy.value || month.id === props.monthId) return
   const targets = selectedRows()
   if (!targets.length) return
@@ -686,12 +714,18 @@ async function bulkMonth(month: { id: string; name: string }) {
       (id) => props.applyPatch(id, { monthId: props.monthId }),
     )
     await refreshAfterBulk()
-    finish(
-      outcome,
-      `${plural(outcome.ok.length, 'movida', 'movidas')} para ${month.name}`,
-      UPDATED,
-      targets.map((r) => r.id),
-    )
+    // Outro ano: a API leva o prazo para o mesmo dia no mês e no ano do
+    // destino (spec tarefas-com-ano, D4), e o aviso diz para onde ele foi.
+    const single = outcome.ok.length === 1 ? targets.find((r) => r.id === outcome.ok[0]) : undefined
+    const due = single?.task.dueDate
+    const note = yearMoveNote({
+      count: outcome.ok.length,
+      fromYear: boardMonth.value?.year,
+      toYear: month.year,
+      newDue: due && month.number && month.year ? dateOnlyInMonth(isoToDateOnly(due), month.number, month.year) : null,
+    })
+    const head = `${plural(outcome.ok.length, 'movida', 'movidas')} para ${monthLabelFor(month, props.currentYear)}`
+    finish(outcome, note ? `${head}. ${note}` : head, UPDATED, targets.map((r) => r.id))
   } finally {
     busy.value = false
   }

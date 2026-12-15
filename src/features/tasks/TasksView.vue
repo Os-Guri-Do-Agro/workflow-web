@@ -37,7 +37,8 @@ import { dateOnlyToUtcNoonIso, isoToDateOnly, todayDateOnly } from '@/utils/date
 import { normalizePriority } from '@/utils/priority'
 import { useToast } from '@/composables/useToast'
 import { useCompanyBoards } from '@/composables/useCompanyBoards'
-import { useCompanyQuarters } from '@/composables/useCompanyQuarters'
+import { useTaskQuarters } from '@/composables/useCompanyQuarters'
+import { findMonth, monthTitle, neighborMonths, type TaskMonth, type TaskQuarter } from '@/features/tasks/task-years'
 import { useBacklog } from '@/composables/useBacklog'
 import { useActivityBoardRealtime } from '@/composables/useActivityBoardRealtime'
 import { useBoardFilters } from '@/features/tasks/composables/useBoardFilters'
@@ -195,22 +196,6 @@ const EMPTY_FORM = (): ActivityFormModel => ({
   rule: emptyRule(),
 })
 
-interface RawMonth {
-  id: string
-  name: string
-  /** Nem toda resposta traz; quando traz, é a fonte mais confiável do mês. */
-  number?: number | null
-  year?: number | null
-}
-
-interface RawQuarter {
-  id?: string
-  /** A API manda `label` ("Q3"). Ler `name` era o que sumia com o trimestre. */
-  label?: string
-  name?: string
-  months?: RawMonth[]
-}
-
 /** Erro de request (axios-like) — usado para extrair a mensagem do backend. */
 interface RequestError {
   response?: { data?: { message?: string } }
@@ -336,7 +321,9 @@ const {
   error: tasksErrorCause,
   refetch: refetchBoards,
 } = useCompanyBoards(monthId)
-const { data: quartersData } = useCompanyQuarters(companyId)
+// Os trimestres de todos os anos (cada ano na chave `['quarters', empresa, ano]`):
+// o mês aberto pode ser de 2027 e as setas atravessam o ano (spec tarefas-com-ano, D7).
+const { quarters: allQuarters, currentYear } = useTaskQuarters(companyId)
 const { data: backlogData } = useBacklog(companyId)
 
 /**
@@ -388,35 +375,27 @@ const loading = computed(() => tasksLoading.value)
 
 const backLog = computed(() => backlogData.value ?? [])
 
-const quartersList = computed<RawQuarter[]>(() => {
-  const raw = quartersData.value as RawQuarter[] | { data?: RawQuarter[] } | undefined
-  return Array.isArray(raw) ? raw : (raw?.data ?? [])
-})
+/** Todos os trimestres carregados, de todos os anos, na ordem do calendário. */
+const quartersList = computed<TaskQuarter[]>(() => allQuarters.value)
 
-/** Mês atual + rótulo do trimestre que o contém (vai no breadcrumb, não num eyebrow). */
-const currentMonthInfo = computed<{ month: RawMonth; quarterName: string | null } | null>(() => {
-  for (const quarter of quartersList.value) {
-    const month = quarter.months?.find((m) => m.id === monthId.value)
-    if (month) return { month, quarterName: quarter.label ?? quarter.name ?? null }
-  }
-  return null
+/** Mês atual (com `number` e `year`) + rótulo do trimestre que o contém. */
+const currentMonthInfo = computed<{ month: TaskMonth; quarterName: string | null } | null>(() => {
+  const found = findMonth(quartersList.value, monthId.value)
+  return found ? { month: found.month, quarterName: found.quarter.label || null } : null
 })
 
 /**
- * Meses em sequência, na ordem do menu lateral (trimestres por rótulo, meses
- * por número, como a API já devolve). É o que o `‹ Setembro ›` percorre: do
- * último mês de um trimestre ele passa para o primeiro do seguinte.
+ * O `‹ Dezembro de 2026 ›` percorre os meses em ordem de calendário e
+ * ATRAVESSA o ano: o próximo de Dezembro de 2026 é Janeiro de 2027, com a
+ * lista do ano vizinho (a API cria o ano sob demanda). Fora do intervalo
+ * 2026..corrente+1 não há lista, e a seta some (`neighborMonths`).
  */
-const monthSequence = computed(() =>
-  quartersList.value.flatMap((q) => (q.months ?? []).map((m) => ({ id: m.id, name: m.name }))),
-)
-const monthIndex = computed(() => monthSequence.value.findIndex((m) => m.id === monthId.value))
-const prevMonth = computed(() =>
-  monthIndex.value > 0 ? monthSequence.value[monthIndex.value - 1] ?? null : null,
-)
-const nextMonth = computed(() =>
-  monthIndex.value >= 0 ? monthSequence.value[monthIndex.value + 1] ?? null : null,
-)
+const neighbors = computed(() => neighborMonths(quartersList.value, monthId.value))
+const prevMonth = computed(() => neighbors.value.prev)
+const nextMonth = computed(() => neighbors.value.next)
+/** "Dezembro de 2026": o mês com o ano, no título, nas setas e nos vazios. */
+const titleOf = (month: { name: string; year?: number | null } | null | undefined) =>
+  month ? monthTitle(month) : ''
 
 // ── Repetição: o mês do board em calendário de verdade ──────────────────────
 //
@@ -469,14 +448,19 @@ const agendaDeadlines = computed<AgendaDeadline[]>(() => {
   )
 })
 
-const monthCalendarKey = computed(
-  () =>
+const monthCalendarKey = computed(() => {
+  const month = currentMonthInfo.value?.month ?? null
+  // O trimestre tem ano (spec tarefas-com-ano): mês com ano e número é a
+  // chave certa, inclusive no modo LOCAL das rotinas ('2027-01', nunca '2026-01').
+  if (month?.year && month.number) return resolveBoardMonthKey(month)
+  return (
     monthKeyFromBoard(boardPayload.value) ??
     resolveBoardMonthKey(
-      currentMonthInfo.value?.month ?? null,
+      month,
       STATUSES.flatMap((s) => (tasks.value[s] ?? []).map((t) => t.dueDate)),
-    ),
-)
+    )
+  )
+})
 
 const {
   templates: recurrenceTemplates,
@@ -1550,7 +1534,8 @@ const openCreateIn = (status: BoardStatus) => {
   dialog.value = true
 }
 
-const monthName = computed(() => currentMonthInfo.value?.month.name ?? '')
+/** "Janeiro de 2027": o ano vem do mês, e o corrente também aparece ("Dezembro de 2026"). */
+const monthName = computed(() => titleOf(currentMonthInfo.value?.month))
 
 /**
  * Erro honesto (spec central/15, D7): link de mês que não existe (404) não é
@@ -1558,15 +1543,13 @@ const monthName = computed(() => currentMonthInfo.value?.month.name ?? '')
  * a falha é da rede ou do servidor, tentar de novo; quando o mês não existe,
  * ir para o mês atual.
  */
-const currentMonthTarget = computed(() =>
-  currentMonthId(
-    quartersList.value.map((q) => ({
-      id: q.id ?? '',
-      label: q.label ?? q.name ?? '',
-      monthsLabel: '',
-      months: (q.months ?? []).map((m) => ({ id: m.id, name: m.name })),
-    })),
-  ) ?? monthSequence.value[0]?.id ?? null,
+const currentMonthTarget = computed(
+  () =>
+    // O mês do ANO corrente (com dois anos carregados, "Janeiro" existe duas vezes).
+    currentMonthId(quartersList.value) ??
+    quartersList.value.find((q) => q.year === currentYear.value)?.months[0]?.id ??
+    quartersList.value[0]?.months[0]?.id ??
+    null,
 )
 
 const loadError = computed(() => {
@@ -1739,19 +1722,21 @@ const skeletonLanes = [
           type="button"
           class="icon-btn hit"
           :disabled="!prevMonth"
-          :aria-label="prevMonth ? `Mês anterior, ${prevMonth.name}` : 'Não há mês anterior'"
-          :title="prevMonth?.name"
+          :aria-label="prevMonth ? `Mês anterior, ${titleOf(prevMonth)}` : 'Não há mês anterior'"
+          :title="titleOf(prevMonth) || undefined"
+          data-testid="month-prev"
           @click="prevMonth && goToMonth(prevMonth.id)"
         >
           <ChevronLeft :size="16" :stroke-width="1.8" />
         </button>
-        <h1 class="board-title">{{ boardTitle }}</h1>
+        <h1 class="board-title" data-testid="month-title">{{ boardTitle }}</h1>
         <button
           type="button"
           class="icon-btn hit"
           :disabled="!nextMonth"
-          :aria-label="nextMonth ? `Próximo mês, ${nextMonth.name}` : 'Não há próximo mês'"
-          :title="nextMonth?.name"
+          :aria-label="nextMonth ? `Próximo mês, ${titleOf(nextMonth)}` : 'Não há próximo mês'"
+          :title="titleOf(nextMonth) || undefined"
+          data-testid="month-next"
           @click="nextMonth && goToMonth(nextMonth.id)"
         >
           <ChevronRight :size="16" :stroke-width="1.8" />
@@ -2032,6 +2017,7 @@ const skeletonLanes = [
             :readonly="!isWorkerRole"
             :members="members"
             :quarters="quartersList"
+            :current-year="currentYear"
             :month-id="monthId"
             :open-task-id="openTaskId"
             :apply-patch="applyPanelPatch"

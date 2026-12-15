@@ -136,7 +136,8 @@ export function useDashboardOrchestration() {
   const route = useRoute()
   const activeCompanyStore = useActiveCompanyId()
   const assistant = useAssistant()
-  const { firstMonth, quarters: navQuarters } = useNavQuarters()
+  // Todos os anos: o mês corrente é o do ANO corrente (spec tarefas-com-ano).
+  const { firstMonth, allQuarters: navQuarters } = useNavQuarters()
   const { error: showError, success } = useToast()
 
   // ── Mode (company / workspace) ──

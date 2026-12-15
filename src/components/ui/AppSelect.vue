@@ -47,6 +47,8 @@ import {
   SelectItem,
   SelectItemText,
   SelectItemIndicator,
+  SelectGroup,
+  SelectLabel,
 } from 'reka-ui'
 import { ChevronDown, Check, X } from 'lucide-vue-next'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
@@ -56,6 +58,12 @@ type SelectValuePrimitive = string | number | null
 interface SelectOption {
   label: string
   value: SelectValuePrimitive
+  /**
+   * Cabeçalho do grupo na lista (ex.: o ano, nas escolhas de mês). Itens
+   * seguidos com o mesmo `group` ficam sob um cabeçalho só; item sem `group`
+   * fica solto. Sem nenhum `group`, a lista é a de sempre.
+   */
+  group?: string
 }
 
 type ItemsProp = ReadonlyArray<string> | ReadonlyArray<SelectOption>
@@ -95,19 +103,39 @@ const emit = defineEmits<{
   'update:modelValue': [value: SelectValuePrimitive | SelectValuePrimitive[]]
 }>()
 
+interface NormalizedItem {
+  key: string
+  label: string
+  value: SelectValuePrimitive
+  group: string | null
+}
+
 // Normaliza items (string[] ou {label,value}[]) para uma forma única com chave estável.
-const normalizedItems = computed<{ key: string; label: string; value: SelectValuePrimitive }[]>(
-  () =>
-    props.items.map((item) => {
-      const opt: SelectOption =
-        typeof item === 'string' ? { label: item, value: item } : item
-      return {
-        key: keyOf(opt.value),
-        label: opt.label,
-        value: opt.value,
-      }
-    }),
+const normalizedItems = computed<NormalizedItem[]>(() =>
+  props.items.map((item) => {
+    const opt: SelectOption = typeof item === 'string' ? { label: item, value: item } : item
+    return {
+      key: keyOf(opt.value),
+      label: opt.label,
+      value: opt.value,
+      group: opt.group ?? null,
+    }
+  }),
 )
+
+/** Algum item tem grupo: a lista desenha os cabeçalhos. */
+const hasGroups = computed(() => normalizedItems.value.some((item) => item.group !== null))
+
+/** Itens seguidos com o mesmo grupo, na ordem recebida (solto = `label` nulo). */
+const sections = computed(() => {
+  const out: { key: string; label: string | null; items: NormalizedItem[] }[] = []
+  for (const item of normalizedItems.value) {
+    const last = out[out.length - 1]
+    if (last && last.label === item.group) last.items.push(item)
+    else out.push({ key: `${out.length}:${item.group ?? ''}`, label: item.group, items: [item] })
+  }
+  return out
+})
 
 function keyOf(value: SelectValuePrimitive): string {
   if (value === null) return 'null'
@@ -323,7 +351,55 @@ onBeforeUnmount(() => {
         position="popper"
         :side-offset="6"
       >
-        <SelectViewport class="app-select__viewport">
+        <!-- Com grupos (ex.: os anos nas escolhas de mês): cabeçalho por grupo. -->
+        <SelectViewport v-if="hasGroups" class="app-select__viewport">
+          <template v-for="section in sections" :key="section.key">
+            <SelectGroup v-if="section.label !== null" class="app-select__group">
+              <SelectLabel class="app-select__group-label">{{ section.label }}</SelectLabel>
+              <SelectItem
+                v-for="item in section.items"
+                :key="item.key"
+                :value="item.key"
+                class="app-select__item"
+              >
+                <SelectItemIndicator class="app-select__indicator">
+                  <Check :size="14" />
+                </SelectItemIndicator>
+                <PersonAvatar
+                  v-if="chipAvatars"
+                  :id="personIdOf(item.value)"
+                  :name="item.label"
+                  :size="20"
+                  variant="soft"
+                  decorative
+                />
+                <SelectItemText>{{ item.label }}</SelectItemText>
+              </SelectItem>
+            </SelectGroup>
+            <template v-else>
+              <SelectItem
+                v-for="item in section.items"
+                :key="item.key"
+                :value="item.key"
+                class="app-select__item"
+              >
+                <SelectItemIndicator class="app-select__indicator">
+                  <Check :size="14" />
+                </SelectItemIndicator>
+                <PersonAvatar
+                  v-if="chipAvatars"
+                  :id="personIdOf(item.value)"
+                  :name="item.label"
+                  :size="20"
+                  variant="soft"
+                  decorative
+                />
+                <SelectItemText>{{ item.label }}</SelectItemText>
+              </SelectItem>
+            </template>
+          </template>
+        </SelectViewport>
+        <SelectViewport v-else class="app-select__viewport">
           <SelectItem
             v-for="item in normalizedItems"
             :key="item.key"
@@ -561,6 +637,22 @@ onBeforeUnmount(() => {
   max-height: inherit;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+
+/* Cabeçalho de grupo (ex.: o ano): caixa normal, peso 700, sem eyebrow. */
+.app-select__group + .app-select__group,
+.app-select__item + .app-select__group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.app-select__group-label {
+  padding: 6px 10px 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .app-select__item {

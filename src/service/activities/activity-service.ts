@@ -300,6 +300,8 @@ export interface PickerMonth {
 export interface PickerQuarter {
   id: string
   label: string
+  /** Ano do trimestre (spec tarefas-com-ano); sem ele, o rótulo fica sem ano. */
+  year?: number
   months: PickerMonth[]
 }
 

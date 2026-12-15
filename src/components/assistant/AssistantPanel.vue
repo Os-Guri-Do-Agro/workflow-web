@@ -43,6 +43,7 @@ import { renderMarkdown } from '@/composables/useMarkdownRenderer'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { offMenuLabel, toolForPath } from '@/config/nav-catalog'
 import { marketingSectionTitle } from '@/features/marketing/marketing-nav'
+import { quarterTitle } from '@/features/tasks/task-years'
 import type { EntityType, SearchHit } from '@/service/ai/ai-service'
 import AssistantProposalCard from './AssistantProposalCard.vue'
 import { buildAgentContext, classifyHref, suggestionsFor, type AssistantSuggestion } from './assistant-actions'
@@ -52,7 +53,8 @@ const router = useRouter()
 const app = useAppMode()
 const workspace = useWorkspaceStore()
 const phone = usePhoneViewport()
-const { quarters } = useNavQuarters()
+// O mês aberto pode ser de outro ano: procura em todos (spec tarefas-com-ano).
+const { allQuarters: quarters, currentYear } = useNavQuarters()
 const assistant = useAssistant()
 const {
   isOpen,
@@ -92,7 +94,7 @@ function screenTitle(path: string): string {
     const monthId = typeof route.params.month === 'string' ? route.params.month : ''
     const quarter = quarters.value.find((q) => q.months.some((m) => m.id === monthId))
     const month = quarter?.months.find((m) => m.id === monthId)
-    return quarter && month ? `Tarefas / ${quarter.label} / ${month.name}` : 'Tarefas'
+    return quarter && month ? `Tarefas / ${quarterTitle(quarter, currentYear.value)} / ${month.name}` : 'Tarefas'
   }
   if (path.startsWith('/relatorio/')) return 'Tarefas / Relatório'
   const off = offMenuLabel(path)

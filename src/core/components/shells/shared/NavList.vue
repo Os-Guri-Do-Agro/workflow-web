@@ -9,6 +9,7 @@ import { cardOrigin } from '@/features/marketing/marketing-nav'
 import { unpinWithUndo } from '@/features/modes/unpin-with-undo'
 import { cancelPrefetchRoute, prefetchRoute } from '@/composables/ux/prefetch'
 import OpenNowSection from './OpenNowSection.vue'
+import TasksYearPicker from './TasksYearPicker.vue'
 
 /**
  * Menu lateral do MODO da aba (spec central/01, M2 e M8). As seções e os itens
@@ -198,6 +199,15 @@ const prefetch = {
               </v-list-item>
             </template>
 
+            <!-- Tarefas com mais de um ano: o seletor no topo da árvore
+                 (spec tarefas-com-ano, D7). -->
+            <TasksYearPicker
+              v-if="item.yearPicker"
+              class="nav-year"
+              :class="{ 'nav-year--touch': density === 'comfortable' }"
+              :touch="density === 'comfortable'"
+            />
+
             <template v-for="subItem in item.children" :key="subItem.id">
               <v-list-item
                 v-if="!subItem.children"
@@ -382,6 +392,15 @@ const prefetch = {
 
 .nav-item--deep {
   padding-left: 44px !important;
+}
+
+/* Seletor de ano no alinhamento dos trimestres (o texto do item --sub). */
+.nav-year {
+  padding: 2px 8px 4px 22px;
+}
+
+.nav-year--touch {
+  padding: 4px 8px 6px 22px;
 }
 
 .nav-icon {

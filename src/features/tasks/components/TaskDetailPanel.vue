@@ -62,7 +62,8 @@ import { formatTimer } from '@/utils/duration'
 import activityService from '@/service/activities/activity-service'
 import companiesServices from '@/service/companies/companies-services'
 import backlogService, { type BacklogEntry } from '@/service/backlog/backlog-service'
-import { useCompanyQuarters } from '@/composables/useCompanyQuarters'
+import { useTaskQuarters } from '@/composables/useCompanyQuarters'
+import { findMonth, groupByYear, monthTitle, yearMoveNote } from '@/features/tasks/task-years'
 import { getUserToken } from '@/utils/authContent'
 import { useToast } from '@/composables/useToast'
 import PersonAvatar from '@/components/ui/PersonAvatar.vue'
@@ -341,34 +342,20 @@ const memberItems = computed(() =>
     .filter((m) => m.value),
 )
 
-// ── Meses de planejamento (trimestres da empresa do card) ────────────────────
-interface PlanningMonth {
-  id: string
-  name: string
-  /** 1-12. É o que permite o prazo acompanhar a troca de mês (ver `saveMonth`). */
-  number: number
-}
-interface PlanningQuarter {
-  id: string
-  label: string
-  months?: PlanningMonth[]
-}
+// ── Meses de planejamento (trimestres da empresa do card, de todos os anos) ──
+// Cada mês tem `number` (o prazo acompanha a troca, ver `saveMonth`) e `year`
+// (spec tarefas-com-ano: Janeiro de 2026 e Janeiro de 2027 são meses diferentes).
+const { quarters: quartersList } = useTaskQuarters(companyIdRef)
 
-const { data: quartersData } = useCompanyQuarters(companyIdRef)
-
-const quartersList = computed<PlanningQuarter[]>(() => {
-  const raw = quartersData.value as PlanningQuarter[] | { data: PlanningQuarter[] } | undefined
-  if (!raw) return []
-  return Array.isArray(raw) ? raw : (raw.data ?? [])
-})
+/** A escolha de mês agrupada por ano ("2026", "2027"), com os trimestres dentro. */
+const quartersByYear = computed(() => groupByYear(quartersList.value))
 
 const currentMonthId = computed(() => activity.value?.monthId ?? '')
 
+/** "Janeiro de 2027 · Q1": o ano no rótulo, sempre (a lista tem dois Janeiros). */
 const currentMonthLabel = computed(() => {
-  for (const q of quartersList.value) {
-    const m = q.months?.find((mm) => mm.id === currentMonthId.value)
-    if (m) return `${m.name} · ${q.label}`
-  }
+  const found = findMonth(quartersList.value, currentMonthId.value)
+  if (found) return `${monthTitle(found.month)} · ${found.quarter.label}`
   return activity.value?.month?.name ?? ''
 })
 
@@ -701,10 +688,10 @@ function toggleResponsible(id: string) {
   saveResponsibles(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])
 }
 
-function saveMonth(monthId: string) {
+async function saveMonth(monthId: string) {
   if (!monthId || monthId === currentMonthId.value) return
-  const quarter = quartersList.value.find((q) => q.months?.some((m) => m.id === monthId))
-  const month = quarter?.months?.find((m) => m.id === monthId)
+  const month = findMonth(quartersList.value, monthId)?.month
+  const fromYear = findMonth(quartersList.value, currentMonthId.value)?.month.year ?? null
 
   // O prazo acompanha o mês. Quem realinha de verdade é o backend (regra única,
   // vale para qualquer cliente); aqui o `dueDate` entra no patch OTIMISTA por
@@ -715,21 +702,30 @@ function saveMonth(monthId: string) {
   //    apenas as chaves tocadas: sem isto o prazo realinhado voltaria do
   //    servidor e seria descartado, e o painel seguiria exibindo a data do mês
   //    antigo até alguém dar F5.
+  //
+  // O ano vai junto (spec tarefas-com-ano, D4): Dezembro de 2026 para Janeiro
+  // de 2027 leva 31/12/2026 a 31/01/2027, a mesma regra da API.
   const atual = activity.value?.dueDate
   const realinhado =
     atual && month
-      ? dueDatePatchValue(dateOnlyInMonth(isoToDateOnly(atual), month.number))
+      ? dueDatePatchValue(dateOnlyInMonth(isoToDateOnly(atual), month.number, month.year))
       : undefined
 
-  void saveFields(
+  await saveFields(
     'month',
     { monthId },
     {
       monthId,
-      month: month ? { id: month.id, name: month.name } : null,
+      month: month ? { id: month.id, name: month.name, number: month.number, year: month.year } : null,
       ...(realinhado !== undefined && { dueDate: realinhado }),
     },
   )
+
+  // Mudou de ano: o aviso diz o prazo novo que a API gravou (o do cache, já
+  // confirmado), para ninguém descobrir depois que a entrega pulou de ano.
+  if (fieldState.month !== 'saved' || !month) return
+  const note = yearMoveNote({ count: 1, fromYear, toYear: month.year, newDue: activity.value?.dueDate ?? null })
+  if (note) showSuccess(`Movida para ${monthTitle(month)}. ${note}`)
 }
 
 /** O menu fica aberto entre um clique e outro: marcar duas pessoas é um gesto só. */
@@ -1311,19 +1307,30 @@ onBeforeUnmount(() => {
                           :model-value="currentMonthId"
                           @update:model-value="saveMonth(String($event))"
                         >
-                          <DropdownMenuGroup v-for="q in quartersList" :key="q.id">
-                            <DropdownMenuLabel class="menu-label">{{ q.label }}</DropdownMenuLabel>
-                            <DropdownMenuRadioItem
-                              v-for="m in q.months ?? []"
-                              :key="m.id"
-                              :value="m.id"
-                              class="dd-item menu-row"
-                            >
-                              <span class="menu-row__label">{{ m.name }}</span>
-                              <DropdownMenuItemIndicator class="menu-row__check">
-                                <Check :size="14" :stroke-width="2" />
-                              </DropdownMenuItemIndicator>
-                            </DropdownMenuRadioItem>
+                          <!-- Agrupado por ano (spec tarefas-com-ano, D7): o ano
+                               no cabeçalho, os trimestres dentro. -->
+                          <DropdownMenuGroup
+                            v-for="group in quartersByYear"
+                            :key="group.year"
+                            class="menu-year"
+                            :data-year="group.year"
+                          >
+                            <DropdownMenuLabel class="menu-label menu-label--year">{{ group.year }}</DropdownMenuLabel>
+                            <template v-for="q in group.quarters" :key="q.id">
+                              <DropdownMenuLabel class="menu-label">{{ q.label }}</DropdownMenuLabel>
+                              <DropdownMenuRadioItem
+                                v-for="m in q.months"
+                                :key="m.id"
+                                :value="m.id"
+                                class="dd-item menu-row"
+                                :aria-label="`${monthTitle(m)} (${q.label})`"
+                              >
+                                <span class="menu-row__label">{{ m.name }}</span>
+                                <DropdownMenuItemIndicator class="menu-row__check">
+                                  <Check :size="14" :stroke-width="2" />
+                                </DropdownMenuItemIndicator>
+                              </DropdownMenuRadioItem>
+                            </template>
                           </DropdownMenuGroup>
                         </DropdownMenuRadioGroup>
                       </DropdownMenuContent>
@@ -2438,6 +2445,19 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-3);
+}
+
+/* Ano da escolha de mês: o cabeçalho do grupo, acima dos trimestres. */
+.task-panel-menu .menu-label--year {
+  padding-top: 8px;
+  font-weight: 700;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-panel-menu .menu-year + .menu-year {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
 }
 
 .task-panel-menu .menu-empty {

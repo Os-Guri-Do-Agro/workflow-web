@@ -110,6 +110,7 @@ export function useActivityPublish() {
     if (activity.dueDate !== undefined) card.dueDate = activity.dueDate
     if (activity.monthId) card.monthId = activity.monthId
     if (activity.month?.name) card.month = activity.month.name
+    if (activity.month?.year) card.monthYear = activity.month.year
     if (activity.responsibles !== undefined) {
       const myId = getUserToken()?.sub ?? null
       card.responsibles = activity.responsibles.map((r) => {

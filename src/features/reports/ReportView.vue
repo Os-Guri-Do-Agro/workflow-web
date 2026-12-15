@@ -8,6 +8,8 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import TiptapEditor from '@/components/reports/TiptapEditor.vue'
 import quartersService from '@/service/quarters/quarters-service'
+import { fetchAllTaskQuarters } from '@/composables/useCompanyQuarters'
+import { quarterTitle, type TaskQuarter } from '@/features/tasks/task-years'
 import { useToast } from '@/composables/useToast'
 import { renderHtml } from '@/composables/useMarkdownRenderer'
 
@@ -15,7 +17,9 @@ const route = useRoute()
 const router = useRouter()
 
 const quarterId = computed(() => route.params.quarterId as string)
-const quarter = ref<{ id: string; label: string; months?: { name: string }[] } | null>(null)
+const quarter = ref<TaskQuarter | null>(null)
+/** Ano corrente da API: fora dele o título ganha o ano ("Relatório Q1 2027"). */
+const currentYear = ref<number>(new Date().getFullYear())
 const content = ref('')
 /**
  * O que o servidor tem (depois de passar pelo editor). "Alteração não salva" é
@@ -35,8 +39,9 @@ const dirty = computed(() => !isLoading.value && content.value !== savedContent.
 
 const quarterName = computed(() => {
   if (!quarter.value) return ''
-  const monthNames = quarter.value.months?.map((m) => m.name).join(', ') || ''
-  return monthNames ? `${quarter.value.label} · ${monthNames}` : quarter.value.label
+  const title = quarterTitle(quarter.value, currentYear.value)
+  const monthNames = quarter.value.months.map((m) => m.name).join(', ')
+  return monthNames ? `${title} · ${monthNames}` : title
 })
 
 const savedLabel = computed(() => {
@@ -72,12 +77,15 @@ async function load() {
   savedContent.value = ''
   try {
     const companyId = localStorage.getItem('activeCompany')
-    const [quarters, report] = await Promise.all([
-      companyId ? quartersService.getCompanyQuarters(companyId) : Promise.resolve([]),
+    // O trimestre pode ser de qualquer ano (spec tarefas-com-ano): procura em
+    // todos, pelas mesmas chaves do menu (`['quarters', empresa, ano]`).
+    const [all, report] = await Promise.all([
+      companyId ? fetchAllTaskQuarters(companyId) : Promise.resolve(null),
       quartersService.getReport(id),
     ])
     if (id !== quarterId.value) return
-    quarter.value = (quarters as { id: string; label: string }[]).find((q) => q.id === id) ?? null
+    if (all) currentYear.value = all.current
+    quarter.value = all?.quarters.find((q) => q.id === id) ?? null
     isLoading.value = false
     // Vazio fica vazio: o placeholder do editor diz o que fazer. O texto de
     // reserva entrava como conteúdo e era gravado no primeiro Salvar.

@@ -44,6 +44,8 @@ export interface ActivityItem {
   }>
   quarter: string
   month: string
+  /** Ano do mês de planejamento (spec tarefas-com-ano, D5). API antiga não manda. */
+  monthYear?: number | null
   monthId: string
   companyId: string
   companyName: string

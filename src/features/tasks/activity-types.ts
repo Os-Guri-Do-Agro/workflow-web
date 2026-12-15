@@ -135,8 +135,11 @@ export interface ActivityDetail {
   createdAt: string
   updatedAt?: string
   monthId?: string | null
-  /** Nem toda resposta traz o mês expandido; o escalar `monthId` sempre vem. */
-  month?: { id: string; name: string } | null
+  /**
+   * Nem toda resposta traz o mês expandido; o escalar `monthId` sempre vem.
+   * `number` e `year` vêm desde a spec tarefas-com-ano (D5).
+   */
+  month?: { id: string; name: string; number?: number; year?: number } | null
   parentId?: string | null
   /** Regra que gerou a tarefa (rotina materializada). `null` na tarefa avulsa. */
   recurrenceId?: string | null

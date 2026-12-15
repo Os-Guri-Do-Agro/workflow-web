@@ -29,14 +29,17 @@ export function dueDatePatchValue(dateOnly: string | null | undefined): string |
 }
 
 /**
- * Reposiciona um 'YYYY-MM-DD' no mês informado (1-12), mantendo dia e ano.
+ * Reposiciona um 'YYYY-MM-DD' no mês informado (1-12), mantendo o dia. Com
+ * `targetYear`, vai também para o ano do destino (o trimestre tem ano desde a
+ * spec tarefas-com-ano, D4: Dezembro de 2026 para Janeiro de 2027 leva
+ * 31/12/2026 a 31/01/2027, nunca a 31/01/2026); sem ele, mantém o ano.
  *
  * Aritmética em cima da string, nunca de um `Date` local: fuso negativo não
  * pode fazer o dia recuar no caminho. Dia que não existe no mês destino
  * (31 -> fevereiro) é recortado para o último dia do mês.
  */
-export function dateOnlyInMonth(dateOnly: string, monthNumber: number): string {
-  const year = Number(dateOnly.slice(0, 4))
+export function dateOnlyInMonth(dateOnly: string, monthNumber: number, targetYear?: number | null): string {
+  const year = targetYear ?? Number(dateOnly.slice(0, 4))
   const day = Number(dateOnly.slice(8, 10))
   const monthIndex = monthNumber - 1
   const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()

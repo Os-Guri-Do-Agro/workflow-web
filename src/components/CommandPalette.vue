@@ -115,7 +115,8 @@ interface Command {
 // qualquer empresa. Vem do mesmo /dashboard/workspace do Meu dia (cacheado),
 // pedido só com a paleta aberta.
 const { data: workspaceData } = useWorkspaceDashboard(isOpen)
-const { quarters: navQuarters } = useNavQuarters()
+// O mês do ANO corrente: procura em todos os anos carregados (spec tarefas-com-ano).
+const { allQuarters: navQuarters } = useNavQuarters()
 const tasksMonthPath = computed(() => {
   const id = currentMonthId(navQuarters.value)
   return id ? `/tasks/${id}` : '/board'

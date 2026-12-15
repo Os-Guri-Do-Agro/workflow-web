@@ -7,12 +7,14 @@ import { useNavQuarters } from '@/composables/useNavQuarters'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { useAppMode } from '@/composables/useAppMode'
 import { taskKey } from '@/features/tasks/task-key'
+import { quarterTitle } from '@/features/tasks/task-years'
 import BrandMark from './shared/BrandMark.vue'
 import CompanySwitcher from './shared/CompanySwitcher.vue'
 import UserMenu from './shared/UserMenu.vue'
 import CmdKButton from './shared/CmdKButton.vue'
 import NavList from './shared/NavList.vue'
 import InboxBell from './shared/InboxBell.vue'
+import WhatsNewButton from './shared/WhatsNewButton.vue'
 import TimerWidget from './shared/TimerWidget.vue'
 import StreakChip from './shared/StreakChip.vue'
 import ModeSwitcher from './shared/ModeSwitcher.vue'
@@ -38,7 +40,8 @@ const workspace = useWorkspaceStore()
 // Só ADMIN cria empresa (regra do backend); WORKER veria um botão que sempre 403.
 const canCreateCompany = computed(() => workspace.isAdmin)
 
-const { quarters } = useNavQuarters()
+// O mês aberto pode ser de qualquer ano: o crumb procura em todos (spec tarefas-com-ano).
+const { allQuarters, currentYear } = useNavQuarters()
 
 interface Crumb {
   label: string
@@ -63,9 +66,10 @@ function taskCrumbs(): Crumb[] {
         ? route.query.task
         : ''
   const crumbs: Crumb[] = [{ label: 'Tarefas' }]
-  const quarter = quarters.value.find((q) => q.months.some((m) => m.id === monthId))
+  const quarter = allQuarters.value.find((q) => q.months.some((m) => m.id === monthId))
   const month = quarter?.months.find((m) => m.id === monthId)
-  if (quarter) crumbs.push({ label: quarter.label })
+  // "Q1 2027" fora do ano corrente, como no menu.
+  if (quarter) crumbs.push({ label: quarterTitle(quarter, currentYear.value) })
   if (month) crumbs.push({ label: month.name, to: taskId ? `/tasks/${month.id}` : undefined })
   else if (monthId) crumbs.push({ label: 'Mês' })
   if (taskId) {
@@ -250,6 +254,7 @@ watch(breadcrumbs, () => void nextTick(measureCrumbs))
       <!-- Ajuda, Tema e Modo XP moram no menu do avatar (spec central/15, D3). -->
       <StreakChip />
       <TimerWidget />
+      <WhatsNewButton />
       <InboxBell />
       <UserMenu />
     </header>

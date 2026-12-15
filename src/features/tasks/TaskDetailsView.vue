@@ -8,7 +8,7 @@ import { getApiErrorMessage } from '@/service/api'
 import companiesServices from '@/service/companies/companies-services'
 import { useWorkspaceStore } from '@/stores/workspaceStores'
 import { useToast } from '@/composables/useToast'
-import { useCompanyQuarters } from '@/composables/useCompanyQuarters'
+import { useTaskQuarters } from '@/composables/useCompanyQuarters'
 import { normalizePriority } from '@/utils/priority'
 import { PRIORITY_OPTIONS, priorityLevel, prioritySpec, statusSpec } from '@/features/tasks/task-meta'
 import {
@@ -60,6 +60,7 @@ import Skeleton from '@/components/ui/Skeleton.vue'
 import CommentsPanel from '@/components/collaboration/CommentsPanel.vue'
 import TaskDescriptionEditor from './components/TaskDescriptionEditor.vue'
 import { htmlToPlainText, plainToHtml, toEditorHtmlCached } from './description-html'
+import { withYear } from './task-years'
 import './styles/task-content.css'
 
 function getActivityMonthId(activity: any): string | undefined {
@@ -91,7 +92,8 @@ function buildActivityMovePayload(activity: any, monthId: string) {
   }
 }
 
-type PlanningMonth = { number: number }
+/** `year` desde a spec tarefas-com-ano: o prazo vai para o mês E o ano do destino. */
+type PlanningMonth = { number: number; year?: number }
 
 function findMonthInQuarters(monthId: string, quarters: any[]): PlanningMonth | null {
   for (const quarter of quarters) {
@@ -102,8 +104,9 @@ function findMonthInQuarters(monthId: string, quarters: any[]): PlanningMonth | 
 }
 
 /**
- * Sugestão de data ao trocar o mês de planejamento: mantém dia e ano, troca só
- * o mês. Vale como SUGESTÃO visível no formulário, nunca como reescrita
+ * Sugestão de data ao trocar o mês de planejamento: mantém o dia e vai para o
+ * mês e o ano do destino (Dezembro de 2026 para Janeiro de 2027 leva 31/12/2026
+ * a 31/01/2027). Vale como SUGESTÃO visível no formulário, nunca como reescrita
  * silenciosa: quem decide a data de entrega é o usuário.
  *
  * Aceita 'YYYY-MM-DD' (valor do input) ou ISO completo (valor da API) e devolve
@@ -113,7 +116,7 @@ function dueDateForPlanningMonth(
   currentDueDate: string,
   targetMonth: PlanningMonth,
 ): string {
-  return dateOnlyInMonth(isoToDateOnly(currentDueDate), targetMonth.number)
+  return dateOnlyInMonth(isoToDateOnly(currentDueDate), targetMonth.number, targetMonth.year)
 }
 
 const route = useRoute()
@@ -127,7 +130,9 @@ const month = computed(() => route.params.month as string)
 const companyId = computed(
   () => workspaceStore.activeCompanyId ?? localStorage.getItem('activeCompany') ?? '',
 )
-const { data: quartersData } = useCompanyQuarters(companyId)
+// Trimestres de todos os anos (cada ano na sua chave): a tarefa pode ir de
+// Dezembro de 2026 para Janeiro de 2027 (spec tarefas-com-ano).
+const { quarters: allQuarters, currentYear } = useTaskQuarters(companyId)
 
 const showSubtaskModal = ref(false)
 const selectedSubtask = ref<any>(null)
@@ -241,16 +246,17 @@ const loading = ref(!activityInfo.value)
 
 const activeMonthId = computed(() => getActivityMonthId(activityInfo.value) ?? month.value)
 
-const quartersList = computed(() => {
-  const raw = quartersData.value as any
-  return raw?.data ?? (Array.isArray(raw) ? raw : [])
-})
+const quartersList = computed<any[]>(() => allQuarters.value)
+
+/** Com mais de um ano, o seletor de trimestre agrupa por ano e o rótulo leva o ano. */
+const manyYears = computed(() => new Set(allQuarters.value.map((q) => q.year)).size > 1)
 
 const quarterOptions = computed(() =>
-  quartersList.value.map((q: any) => ({
+  allQuarters.value.map((q) => ({
     id: q.id,
-    label: q.label,
-    months: q.months ?? [],
+    label: manyYears.value ? `${q.label} ${q.year}` : withYear(q.label, q.year, currentYear.value),
+    group: manyYears.value ? String(q.year) : undefined,
+    months: q.months,
   })),
 )
 
@@ -261,8 +267,8 @@ const selectedQuarterMonths = computed(() => {
   return quarter?.months ?? []
 })
 
-const quarterSelectItems = computed<{ label: string; value: string }[]>(() =>
-  quarterOptions.value.map((q: any) => ({ label: q.label, value: q.id })),
+const quarterSelectItems = computed<{ label: string; value: string; group?: string }[]>(() =>
+  quarterOptions.value.map((q) => ({ label: q.label, value: q.id, ...(q.group ? { group: q.group } : {}) })),
 )
 
 const monthSelectItems = computed<{ label: string; value: string }[]>(() =>

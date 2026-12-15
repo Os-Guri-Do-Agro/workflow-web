@@ -42,7 +42,7 @@ export interface ExecuteContext {
   companyId: string | null
   /** Pessoas da empresa, para a @menção do comentário virar aviso. */
   people: () => Promise<{ id: string; name: string }[]>
-  /** Nome do mês pelo id (quando a pessoa trocou o mês no cartão). */
+  /** Rótulo do mês pelo id, com o ano fora do ano corrente ("Janeiro de 2027"). */
   monthName: (monthId: string) => string | null
   /** Liga o cronômetro pelo caminho do play da tarefa (cache do topo, sons). */
   startTimer: (input: StartTimerInput) => Promise<TimeEntry>
@@ -71,7 +71,9 @@ export async function executeProposal(entry: ProposalEntry, ctx: ExecuteContext)
       return {
         label: created.title ?? body.title,
         to: created.id ? taskRoute(monthId, created.id) : `/tasks/${encodeURIComponent(monthId)}`,
-        monthLabel: monthId === p.data.monthId ? p.data.monthLabel : (ctx.monthName(monthId) ?? ''),
+        // O rótulo da lista vem com o ano fora do ano corrente (spec tarefas-com-ano);
+        // o da API só quando o mês não está na lista.
+        monthLabel: ctx.monthName(monthId) ?? (monthId === p.data.monthId ? p.data.monthLabel : ''),
       }
     }
     case 'update_task': {

@@ -1,57 +1,60 @@
-import { computed, ref, watch } from 'vue'
-import { useActiveCompanyId } from '@/stores/authStores'
-import { useCompanyQuarters } from '@/composables/useCompanyQuarters'
+import { computed } from 'vue'
+import { useTasksYear } from '@/composables/useTasksYear'
+import { monthsShortLabel, type TaskQuarter } from '@/features/tasks/task-years'
 
+/**
+ * Trimestre como o menu desenha. Desde a spec tarefas-com-ano (D7) ele tem
+ * ano, e cada mês tem `number` e `year`.
+ */
 export type NavQuarter = {
   id: string
   label: string
+  year: number
   monthsLabel: string
-  months: { id: string; name: string }[]
+  months: { id: string; name: string; number: number; year: number }[]
 }
 
-/** Mês cru vindo de `GET /company/:id/quarters`. */
-interface RawMonth {
-  id: string
-  name: string
+function toNav(quarter: TaskQuarter): NavQuarter {
+  return {
+    id: quarter.id,
+    label: quarter.label,
+    year: quarter.year,
+    monthsLabel: monthsShortLabel(quarter.months),
+    months: quarter.months.map((m) => ({ id: m.id, name: m.name, number: m.number, year: m.year })),
+  }
 }
 
-/** Quarter cru vindo de `GET /company/:id/quarters`. `months` pode vir ausente. */
-interface RawQuarter {
-  id: string
-  label: string
-  months?: RawMonth[]
-}
-
-/** Resposta de `useCompanyQuarters`: array direto ou envelopado em `{ data }`. */
-type QuartersResponse = RawQuarter[] | { data?: RawQuarter[] } | null | undefined
-
+/**
+ * O que o menu e as telas sabem dos trimestres:
+ * - `quarters`: os do ANO EM VISTA (a árvore de Tarefas de cada moldura);
+ * - `allQuarters`: os de todos os anos carregados (procurar um mês por id,
+ *   achar o mês corrente, montar escolhas de mês);
+ * - `years`, `currentYear`, `viewYear` e `setYear`: o seletor de ano.
+ *
+ * O estado do ano é um só para o app inteiro (`useTasksYear`).
+ */
 export function useNavQuarters() {
-  const store = useActiveCompanyId()
-  const companyId = ref<string | null>(
-    store.companyId ?? localStorage.getItem('activeCompany'),
-  )
+  const tasksYear = useTasksYear()
 
-  watch(
-    () => store.companyId,
-    (v) => {
-      if (v) companyId.value = v
-    },
-  )
+  const quarters = computed<NavQuarter[]>(() => tasksYear.viewQuarters.value.map(toNav))
+  const allQuarters = computed<NavQuarter[]>(() => tasksYear.allQuarters.value.map(toNav))
 
-  const { data, isLoading } = useCompanyQuarters(companyId)
-
-  const quarters = computed<NavQuarter[]>(() => {
-    const raw = data.value as QuartersResponse
-    const list: RawQuarter[] = Array.isArray(raw) ? raw : (raw?.data ?? [])
-    return list.map((q) => ({
-      id: q.id,
-      label: q.label,
-      monthsLabel: q.months?.map((m) => m.name.slice(0, 3)).join('-') ?? '',
-      months: (q.months ?? []).map((m) => ({ id: m.id, name: m.name })),
-    }))
+  /** Reserva do "mês corrente": o 1º mês do ano corrente (ou do primeiro ano carregado). */
+  const firstMonth = computed(() => {
+    const ofCurrent = tasksYear.byYear.value.get(tasksYear.currentYear.value)
+    const list = ofCurrent?.length ? ofCurrent : tasksYear.allQuarters.value
+    const month = list[0]?.months[0]
+    return month ? { id: month.id, name: month.name } : null
   })
 
-  const firstMonth = computed(() => quarters.value[0]?.months[0] ?? null)
-
-  return { quarters, firstMonth, loading: isLoading }
+  return {
+    quarters,
+    allQuarters,
+    firstMonth,
+    loading: tasksYear.isLoading,
+    years: tasksYear.years,
+    currentYear: tasksYear.currentYear,
+    viewYear: tasksYear.viewYear,
+    setYear: tasksYear.setYear,
+  }
 }
