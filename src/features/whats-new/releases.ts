@@ -45,8 +45,20 @@ export const RELEASES: Release[] = [
   {
     id: '2026-12-15',
     date: '2026-12-15',
-    title: 'Tarefas com ano, comentários formatados e esta aba de novidades',
+    title: 'Notas novas, tarefas com ano e comentários formatados',
     items: [
+      {
+        kind: 'novo',
+        title: 'Notas: escrever ficou muito melhor',
+        text: 'Digite "/" para inserir qualquer coisa (lista de tarefas, destaque, tabela, código, vídeo, fórmula, sumário). Use @ para citar uma pessoa, # para ligar uma tarefa do Nevo e [[ para ligar outra nota. Cole markdown e ele vira texto formatado; cole ou arraste uma imagem e ela sobe sozinha. Ctrl+F busca e troca dentro da nota.',
+        to: '/notes',
+      },
+      {
+        kind: 'novo',
+        title: 'Notas: achar e organizar',
+        text: 'Ctrl+P vai para qualquer nota buscando no título e no texto. Cada nota guarda o histórico de versões (menu ..., Histórico de versões) e mostra no fim quem a menciona. Apagar manda para a Lixeira, que guarda por 30 dias. "Nova nota" tem modelos (reunião, 1:1, spec, retrospectiva, deploy, diário), e dá para importar .md e .docx arrastando para a lista.',
+        to: '/notes',
+      },
       {
         kind: 'novo',
         title: 'Tarefas com ano: 2027 já está aqui',
