@@ -1,6 +1,6 @@
 # 19. Visual da página pública de agendamento (iOS + Notion)
 
-- **Status:** Concluída (aguardando ok para commit e publicação)
+- **Status:** Em produção desde 15/12/2026 (front `672adc2`, build `mxp8ys3f-gdqxru`)
 - **Criada em:** 15/12/2026
 - **Escopo:** só a página pública: `/agendar/:slug`, `/agendar/:slug/:eventSlug` (horário, dados, confirmação) e `/reuniao/:token`. A prévia da marca no painel acompanha. Nada de API, nada de migration.
 - **Depende de:** [18-agenda-tela-cheia-e-marca.md](./18-agenda-tela-cheia-e-marca.md) (moldura em tela cheia, marca, coluna de 400 px).
@@ -57,6 +57,12 @@ Lógica, estado, chamadas de API, rotas, `postMessage` do embed, testids (`pbf-*
 - `booking-marca-e2e.cjs`: 91 ok, 0 falha (coluna de 400 px presa, logo até 48 px, `--accent-fg` do amarelo, `<html>` sem a cor, larguras sem rolagem lateral).
 - `booking-real-e2e.mjs`: 32 ok, 0 falha (prévia, frase, pausada).
 - Prints `booking-shot.mjs` claro e escuro em `d1440`, `d1024` e `m375` (lista, horário, dados, confirmada, gerenciar, marca, empresa, 404, carregando), olhados um a um.
+
+### Em produção (15/12/2026)
+
+- `nevo.fluviotec.com/version.json` trocou para `mxp8ys3f-gdqxru` depois do push de `672adc2`.
+- `/agendar/nicolas` em 1440 e 375, claro e escuro, no Edge: 200; `<html>` com `bk-public`; fonte do sistema; `--pb-side` `#f7f7f5` no claro e `#202020` no escuro; nenhuma rolagem lateral; nenhum erro de JS.
+- A lista de tipos e o passo do horário não puderam ser vistos lá. As duas páginas (`nicolas` e `luis`) ainda estão sem Google (`googleRefreshToken` nulo, leitura de 15/12), e a API responde "Agenda temporariamente indisponível", que aparece com o visual novo. Esses passos foram provados no harness (acima).
 
 ## Fora do escopo
 
